@@ -8,11 +8,11 @@ image:
     # yamllint disable-line rule:line-length
     from: ghcr.io/ansible/community-ansible-dev-tools:v26.10.1@sha256:196eb96767b8912ad6f0bbcb352312d3dfe7db8cf14bfc62e24e89c886daffd2
     run: |
-        # The GraalVM the Build's pinned-jdk step takes, by its digest: porelo-buildtools' pin in hetzner/pom.xml.
+        # The GraalVM the Build's pinned-jdk step takes, by its digest: porelo-buildtools' pin in machines/pom.xml.
         RUN set -eu \
-            && release=https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.4.4.1.1 \
-            && curl -fsSL -o /tmp/graalvm.tar.gz "$release/graalvm-community-jdk-25i4-25.0.4.1.1_linux-x64_bin.tar.gz" \
-            && echo "05ccbbe783210b6886ff7b08fcd0b061c5dce4852b05db87284fc0e24abb08e2  /tmp/graalvm.tar.gz" \
+            && release=https://github.com/graalvm/graalvm-ce-builds/releases/download/graal-25.6.5.1 \
+            && curl -fsSL -o /tmp/graalvm.tar.gz "$release/graalvm-community-jdk-25i6-25.0.5.1_linux-x64_bin.tar.gz" \
+            && echo "d792848db26f1602f0a5cf2cd9279d9a652d32ab450d891ce616c9ca67e359d0  /tmp/graalvm.tar.gz" \
                 | sha256sum -c - \
             && mkdir -p /opt/graalvm && tar -xzf /tmp/graalvm.tar.gz -C /opt/graalvm --strip-components=1 \
             && rm /tmp/graalvm.tar.gz

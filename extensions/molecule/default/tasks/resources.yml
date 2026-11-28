@@ -98,6 +98,29 @@
       ~ '/../../../roles/forge/vars/main.yml') | from_yaml).__forge_runner_jdk }}"
   when: verify_forge == 'on'
 
+# A JDK 25 below 25.0.5.1 carries CVE-2026-114938, a Base64 decoder intrinsic that writes past its buffer.
+- name: Run the JDK mounted into jobs
+  ansible.builtin.command:
+    argv: ["/opt/porelo-host/jdk-{{ verify_job_jdk.version }}/bin/java", -version]
+  vars:
+    verify_job_jdk: "{{ (lookup('ansible.builtin.file', playbook_dir
+      ~ '/../../../roles/forge/vars/main.yml') | from_yaml).__forge_runner_jdk }}"
+  register: verify_job_java
+  changed_when: false
+  when: verify_forge == 'on'
+
+- name: Assert the JDK mounted into jobs is a JDK 25 at 25.0.5.1 or later
+  ansible.builtin.assert:
+    that:
+      - verify_job_java_version is version('25.0.5.1', '>=')
+      - verify_job_java_version is version('26', '<')
+    fail_msg: "a job's java -version reports {{ verify_job_java.stderr }}, not a JDK 25 at 25.0.5.1 or later"
+  vars:
+    # The first line alone, a release's numbers alone: an early-access build or no answer reads as 0.
+    verify_job_java_pattern: '\A\S+ version "([0-9]+(?:\.[0-9]+)*)"'
+    verify_job_java_version: "{{ (verify_job_java.stderr | regex_findall(verify_job_java_pattern) + ['0']) | first }}"
+  when: verify_forge == 'on'
+
 - name: Read the runner's unit
   ansible.builtin.slurp:
     src: /home/porelo-runner/.config/containers/systemd/forgejo-runner.container

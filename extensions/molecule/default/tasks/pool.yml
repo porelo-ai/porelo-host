@@ -31,6 +31,8 @@
     verify_machines_sha256: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MACHINES_SHA256') }}"
   changed_when: false
 
+# Ubuntu's Java runs only porelo-machines' jdk command, which fetches the pinned JDK and checks its digest; every later
+# step runs the pinned JDK.
 - name: pool | Install Ubuntu's Java to bootstrap the pinned JDK
   ansible.builtin.apt:
     name: openjdk-25-jre-headless

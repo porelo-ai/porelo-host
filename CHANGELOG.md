@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Every forge job gets Temurin 25.0.5.1+2, by its digest, in place of 25.0.5+8, and the repository's task image
+  installs GraalVM CE 25.6.5.1, by the digest porelo-buildtools pins: JDK 25 releases below 25.0.5.1 and GraalVM 25.1
+  to 25.5 carry CVE-2026-114938, a Base64 decoder intrinsic that writes past its buffer.
+
 ### Added
 
 - A re-rented host keeps its identity: `up` hands the `identity.json` its preparation puts beside the machine file to
