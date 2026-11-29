@@ -3,78 +3,118 @@
 The collection's roles are tested on a VM made for the run, never in a container and never on a machine another run
 uses: a role installs packages, KVM and system services, and only a fresh machine shows what it did.
 
+## The Molecule scenario
+
     PORELO_HOST_MOLECULE_POOL=off build/molecule.sh default
 
 runs the Molecule scenario `extensions/molecule/default` against such a VM, through libvirt on the machine it is
-started on (`qemu:///system`, pool `images`, network `default`). It needs libvirt, `qemu-img`, `virt-install`,
-`xorriso`, ssh and podman there; Molecule itself runs from the image `build/tools-image` pins.
-The development machine also needs `dpkg-deb` to inspect the local packages.
+started on (`qemu:///system`, pool `images`, network `default`).
 
-Export `PORELO_HOST_PACKAGES` as the absolute directory holding Porelo's local Debian packages and `PORELO_HOST_DEB`
-as the path to the selected local `porelo-host` Debian package. The latter is required: a missing or unreadable value
-stops before a VM is made. Identical duplicate artifacts are accepted once; different artifacts with the same package
-identity are refused. Both program pins come from Debian metadata, independently of the collection version.
-The staged package manifest selects a separate root-owned directory on the VM, and up installs from there.
+### What the machine needs
 
-The default scenario without pool acceptance is:
+- libvirt, `qemu-img`, `virt-install`, `xorriso`, ssh and podman;
+- Molecule itself runs from the image `build/tools-image` pins, so nothing of it is installed;
+- `dpkg-deb` on the development machine, to inspect the local packages.
+
+### The packages it installs
+
+| Variable | Holds |
+| --- | --- |
+| `PORELO_HOST_PACKAGES` | the absolute directory holding Porelo's local Debian packages |
+| `PORELO_HOST_DEB` | the path to the selected local `porelo-host` Debian package; required |
+
+- A missing or unreadable `PORELO_HOST_DEB` stops before a VM is made.
+- Identical duplicate artifacts are accepted once; different artifacts with the same package identity are refused.
+- Both program pins come from Debian metadata, independently of the collection version.
+- The staged package manifest selects a separate root-owned directory on the VM, and up installs from there.
+- A local run takes the package from `PORELO_HOST_DEB`, a hand-over or `build/fetch-host-deb.sh`; GitHub's runner
+  fetches the pinned one.
+
+### The default and the pool scenario
+
+The default scenario, without pool acceptance:
 
     PORELO_HOST_MOLECULE_POOL=off build/molecule.sh default
 
-For the pool scenario, also export `PORELO_HOST_MACHINES` as the checked runtime JAR directory and
-`PORELO_HOST_MACHINES_SHA256` as its independently supplied `SHA256SUMS` digest, then run:
+The pool scenario also needs `PORELO_HOST_MACHINES`, the checked runtime JAR directory, and
+`PORELO_HOST_MACHINES_SHA256`, its independently supplied `SHA256SUMS` digest:
 
     PORELO_HOST_MOLECULE_POOL=on build/molecule.sh default
 
-The pool run needs KVM and the forge enabled. Package version and legacy-program absence verification are active.
-Organization follow and pool/gate acceptance use the package. The organization CLI fixture temporarily diverts the
-installed CLI at its checked system path, then restores it even if the follow act fails. Manual purge and desktop
-interaction checks remain skipped because the package supplies no corresponding commands. A local run takes the
-package from `PORELO_HOST_DEB`, a hand-over or `build/fetch-host-deb.sh`; GitHub's runner fetches the pinned one.
+- The pool run needs KVM and the forge enabled.
+- Package version and legacy-program absence verification are active.
+- Organization follow and pool/gate acceptance use the package.
+- The organization CLI fixture temporarily diverts the installed CLI at its checked system path, then restores it
+  even if the follow act fails.
+- Manual purge and desktop interaction checks remain skipped because the package supplies no corresponding commands.
 
-**What a run makes and leaves.** One domain and two volumes, its disk and its cloud-init seed, all named
-`porelo-host-molecule-<run>`. It deletes them at its end, after a failure and on an interrupt too, and believes that
-only once libvirt lists none of them; otherwise it names what it left and exits 1. It refuses to start while anything
-of that name is still there. What it keeps is a cache, named by its digest: the Ubuntu 26.04 cloud image in
-the build's cache folder in the developer's home, and its base volume `porelo-host-base-<digest>.qcow2` in the pool.
+### Options
 
-`PORELO_HOST_MOLECULE_KEEP=on` keeps the VM and its files when the run fails, so the failing scenario can be run again
-on it; a later run refuses until that VM is deleted.
-`PORELO_HOST_MOLECULE_KVM=off` runs the scenario as a host that asks for no KVM, on a VM whose CPU has `vmx` and `svm` disabled, and
-needs `PORELO_HOST_MOLECULE_POOL=off`.
+| Variable | Effect |
+| --- | --- |
+| `PORELO_HOST_MOLECULE_KEEP=on` | keeps the VM and its files when the run fails, so the failing scenario can be run again on it; a later run refuses until that VM is deleted |
+| `PORELO_HOST_MOLECULE_KVM=off` | runs the scenario as a host that asks for no KVM, on a VM whose CPU has `vmx` and `svm` disabled; needs `PORELO_HOST_MOLECULE_POOL=off` |
+| `PORELO_HOST_MOLECULE_TRANSPORT` | names a transport executable inside the checkout, as the run sees it, to install in place of the published one |
+| `PORELO_HOST_MOLECULE_MEMORY` | the VM's memory in MiB, 6144 by default |
+| `PORELO_HOST_IMAGES` | an absolute directory of the forge's pinned images as OCI archives; unset, every image is pulled |
 
-`PORELO_HOST_MOLECULE_TRANSPORT` names a transport executable inside the checkout, as the run sees it, to install in
-place of the published one.
+`PORELO_HOST_IMAGES` holds only archives named `<digest>.tar` by the image's sha256 digest, nothing else. The run
+copies them into the VM, and `up` loads each one through the forge role's `forge_image_archives` instead of pulling it
+from its registry.
 
-`PORELO_HOST_IMAGES` names an absolute directory of the forge's pinned images as OCI archives, each named
-`<digest>.tar` by the image's sha256 digest; it may hold nothing else. The run copies them into the VM, and `up` loads
-each one through the forge role's `forge_image_archives` instead of pulling it from its registry. Unset, every image is
-pulled.
+### What a run makes and leaves
 
-**The VM** is Ubuntu 26.04 from the cloud image `build/test-image` pins by URL and SHA-256, 4 vCPUs and 6 GiB (`PORELO_HOST_MOLECULE_MEMORY` in MiB, 6144 by default), with the
-host's CPU passed through so KVM runs inside it, as on a rented host. Its ssh host key is made for the run and is the
-only one accepted.
+- **It makes** one domain and two volumes, its disk and its cloud-init seed, all named `porelo-host-molecule-<run>`.
+- **It deletes them** at its end, after a failure and on an interrupt too, and believes that only once libvirt lists
+  none of them; otherwise it names what it left and exits 1.
+- **It refuses to start** while anything of that name is still there.
+- **It keeps a cache**, named by its digest: the Ubuntu 26.04 cloud image in the build's cache folder in the
+  developer's home, and its base volume `porelo-host-base-<digest>.qcow2` in the pool.
 
-**What the scenario does** is what `host up` does on a host: Ubuntu's own `ansible-core`, the collection installed from
-its tarball, and `porelo.host.up` run on the machine itself with `-c local`. A second converge must change nothing,
-and `verify` reads on the machine what `up` promises. Local packages arrive before the first up. The run's machine
-file is uploaded into the host's setup directory as the interface does; no removed stop wrapper is invoked.
+### The VM
 
-**In the Build** the same script runs on GitHub's runner, after the linters and the tarball, on `main` and on the
-project's own pull requests: about three minutes, the runner adding libvirt by pinned versions first.
+- Ubuntu 26.04 from the cloud image `build/test-image` pins by URL and SHA-256;
+- 4 vCPUs and 6 GiB (`PORELO_HOST_MOLECULE_MEMORY`);
+- the host's CPU passed through so KVM runs inside it, as on a rented host;
+- an ssh host key made for the run, the only one accepted.
 
-**The forge's images in the Build** come from a cache, so the `molecule` job stays green while codeberg.org,
-code.forgejo.org or docker.io does not answer. A step reads the three pinned references from
-`roles/forge/vars/main.yml`. `actions/cache` restores `$RUNNER_TEMP/images` under the key `forge-images-` and the hash
-of their digests. An image the cache lacks is fetched once with `skopeo copy --all --preserve-digests` as an OCI
-archive, whose index keeps the pinned digest, and the cache is saved right after, before the scenario runs. Each
-archive's digest is checked against its pin before Molecule gets it as `PORELO_HOST_IMAGES`.
+### What the scenario does
+
+It does what `host up` does on a host: Ubuntu's own `ansible-core`, the collection installed from its tarball, and
+`porelo.host.up` run on the machine itself with `-c local`.
+
+- Local packages arrive before the first up.
+- The run's machine file is uploaded into the host's setup directory as the interface does; no removed stop wrapper
+  is invoked.
+- A second converge must change nothing.
+- `verify` reads on the machine what `up` promises.
+
+### In the Build
+
+The same script runs on GitHub's runner, after the linters and the tarball, on `main` and on the project's own pull
+requests: about three minutes, the runner adding libvirt by pinned versions first.
+
+### The forge's images in the Build
+
+The images come from a cache, so the `molecule` job stays green while codeberg.org, code.forgejo.org or docker.io does
+not answer.
+
+1. A step reads the three pinned references from `roles/forge/vars/main.yml`.
+2. `actions/cache` restores `$RUNNER_TEMP/images` under the key `forge-images-` and the hash of their digests.
+3. An image the cache lacks is fetched once with `skopeo copy --all --preserve-digests` as an OCI archive, whose index
+   keeps the pinned digest, and the cache is saved right after, before the scenario runs.
+4. Each archive's digest is checked against its pin before Molecule gets it as `PORELO_HOST_IMAGES`.
 
 Only the newest pins stay cached. A new pin makes a new key, so an old key is never restored again. GitHub removes a
 cache entry that no run used for 7 days, so an old digest's entry ages out by itself. No step deletes entries.
 
-**How long it takes**, measured on this project's workstation (16 threads, AMD): about a minute from start to clean-up
-with the image cached - 52 s for a run whose `up` has no role yet, of which the VM takes about 15 s to answer ssh.
-The first run on a machine also downloads the image, 825 MB, about 70 s at the measured 12 MB/s.
+### How long it takes
+
+Measured on this project's workstation (16 threads, AMD):
+
+- about a minute from start to clean-up with the image cached;
+- 52 s for a run whose `up` has no role yet, of which the VM takes about 15 s to answer ssh;
+- the first run on a machine also downloads the image, 825 MB, about 70 s at the measured 12 MB/s.
 
 ## Rehearsing a move
 
@@ -88,112 +128,174 @@ An agent's move can be rehearsed before a host is rented, on a VM made the same 
         --central-token <program> --project <name> [--repository <name>] [--retire-host <host>]
         [--provider-keys <directory>]]
 
-`rented` runs a move on a server the operator rented: it claims the server, checks it, runs `up`
-and, on every exit, the host's `down`, and writes one line per step to a report directory outside the checkout, one per run.
-With `PORELO_HOST_DEB` set, `up` installs the staged packages; without it, the newest `porelo` and `porelo-host` the
-signed snapshots channel's index names, which `up`'s lines say, and it stops if the index cannot be read or names none.
-`--pool` names the systems of a VM pool, ubuntu and fedora at most once each, with 1 to 8 accounts each from
-`--pool-accounts` (unset 1); `--jobs` sets the forge's job capacity from 1 to 16. Both go into the host's inventory as
-`porelo_host_vm_pool` and `forge_runner_capacity`, and the check is asked for KVM and the pool, so a server that cannot
-hold them is refused before `up`. Without them the host has no pool and the forge its own job count.
-Without the phase 2 options it stops after `up`. With them it also:
+### `rented`: a move on a rented server
 
-- adds the organization operator's public key (`--org-key`, one ssh-ed25519 key; its comment is dropped) to root's
-  keys in `/etc/ssh/authorized_keys/root`, the file `up` made, unless root takes it already: `org host refresh` logs
-  in as root, and a follow later writes the host admins' keys there;
-- puts the host into the test organization as `rented`, through `<program> org host ...` run here (a wrapper that
-  runs `porelo` as the test identity, whose `--version` the report keeps in `org-client.version`): it takes `--retire-host` off first, then adds `rented` with the person as its
-  admin, files its card (the address, ssh port 22, the host key pinned at the first connection, forge ports 3000 and
-  3001), and carries the project;
-- has `org host refresh` hand the organization's token to the host, and waits for the follow to admit the person to
-  the project, read from `porelo-host org status --json`;
-- logs in as the person through their agent alone (`--person-agent`, no key files), gives the stop a new vault on
-  standard input from a passphrase made for the run, mints the person's forge token, and stores the central token
-  that `--central-token` prints in the vault as `<forge>.central`; neither secret is on a command line or in the
-  report;
-- checks as root that the host runs the packaged `porelo-host` and that no old host program is installed, nor named
-  by a unit or a sudo rule (`host-program`);
-- plays the story tests, which play each story once as a person would, each one executable
-  `build/rehearse-steps/story-*`, by the same
-  contract: a story's last line, `<story> passed`, `<story> waiting on <issue>, ...` (77) or `<story> failed at <step>:
-  ...`, goes to `<report>/stories` with its exit and to the steps as `STORY <name> <line>`, and never ends the
-  rehearsal (`story-st31` plays a key pasted at `vault put`'s prompt through a terminal, and a provider Pi does not
-  know; `story-st41` a sample Maven checkout drafted by `project init`, read again once its parent is in the local
-  repository; `story-st320` fresh checkouts of porelo-buildtools, porelo-planner and porelo from `PORELO_STORY_FORGE`,
-  default `https://github.com/porelo-ai`, read for where the work tools and the native-image checks live;
-  `story-st326` the packages of porelo-agy, porelo-codex, porelo-message-matrix, the window and porelo downloaded from
-  the host's own repository and unpacked, each THIRD-PARTY-NOTICES held to the package's bill, and the IntelliJ
-  plugin's zip from `PORELO_STORY_PLUGINS`, default the snapshots channel's `latest/updatePlugins.xml`;
-  `story-st40`, only on a host with the forge and a machine pool, porelo's and the four agent adapters' workflows
-  read for a provider named and a leg that asks for no kind, their newest legs on main on the host's forge, in the
-  organization `PORELO_STORY_FORGE_ORG` or the project's, and on GitHub through its public API);
-- runs the steps others build, each one executable under `build/rehearse-steps/`, in the order `tasks`, `busy-room`,
-  `judge`, `window`; a step not on the branch is `SKIP <name> not built yet`, and `busy-room` and `judge`, which use
-  the tasks `tasks` starts, are skipped when `tasks` is;
-- pulls and pushes the project with central, and keeps `porelo host central-state --json` in the report;
-- has the person push by the project file's name, by the central name and by an unknown name (64), then with a wrong
-  central token in the vault, which must end in `refused authentication (HTTP 401)`, and puts the real token back
-  (`refused-token`);
-- with `PORELO_REHEARSAL_HOLD_FILE` set, makes that file after push-pull and keeps the host up until it is removed, so
-  another run on the same host goes on first; the hard stop still ends the hold and runs `down`;
-- with `PORELO_REHEARSAL_HOLD_FILE` set, also holds the host after a failed step from `up` on (`HOLD failure`), so it
-  is fixed on the same server: removing the file runs `down`; writing `<hold file>.resume` instead makes the run start
-  this checkout's script again (`RESUME`), which reruns `up` and then the failed step and the steps after it (the
-  project step too when a later one failed, since the rerun `up` is followed again), and holds again on a new failure.
-  The resume file is a plain file of the run's own account; it is empty or names new packages, one
-  `PORELO_HOST_DEB=<absolute path>` line and, beside it only, one `PORELO_HOST_PACKAGES=<absolute path>` line; any
-  other line, or a script that is not executable, is refused with `FAIL resume`, the host staying held. The hard stop
-  ends a failure hold as any other;
-- before `down`, takes the project off `rented` and has the host follow that as root while the organization still
-  lists it (`org-follow`), so the persons' project memberships are gone, since `down` refuses a host where any are left;
-  then takes `rented` out of the organization, and names it if that fails.
+`rented` runs a move on a server the operator rented: it claims the server, checks it, runs `up` and, on every exit,
+the host's `down`. It writes one line per step to a report directory outside the checkout, one per run.
+
+**Packages.** With `PORELO_HOST_DEB` set, `up` installs the staged packages. Without it, `up` installs the newest
+`porelo` and `porelo-host` the signed snapshots channel's index names, which `up`'s lines say, and it stops if the
+index cannot be read or names none.
+
+**Pool and jobs.**
+
+| Option | Sets | Inventory variable |
+| --- | --- | --- |
+| `--pool` | the systems of a VM pool, ubuntu and fedora at most once each | `porelo_host_vm_pool` |
+| `--pool-accounts` | 1 to 8 accounts per pool system, unset 1 | `porelo_host_vm_pool` |
+| `--jobs` | the forge's job capacity, 1 to 16 | `forge_runner_capacity` |
+
+With them the check is asked for KVM and the pool, so a server that cannot hold them is refused before `up`. Without
+them the host has no pool and the forge its own job count.
+
+### The phase 2 steps
+
+Without the phase 2 options `rented` stops after `up`. With them it also:
+
+- **Root's keys.** Adds the organization operator's public key (`--org-key`, one ssh-ed25519 key; its comment is
+  dropped) to root's keys in `/etc/ssh/authorized_keys/root`, the file `up` made, unless root takes it already:
+  `org host refresh` logs in as root, and a follow later writes the host admins' keys there.
+- **The organization.** Puts the host into the test organization as `rented`, through `<program> org host ...` run
+  here (a wrapper that runs `porelo` as the test identity, whose `--version` the report keeps in
+  `org-client.version`): it takes `--retire-host` off first, then adds `rented` with the person as its admin, files
+  its card (the address, ssh port 22, the host key pinned at the first connection, forge ports 3000 and 3001), and
+  carries the project.
+- **The follow.** Has `org host refresh` hand the organization's token to the host, and waits for the follow to admit
+  the person to the project, read from `porelo-host org status --json`.
+- **The person's vault.** Logs in as the person through their agent alone (`--person-agent`, no key files), gives
+  the stop a new vault on standard input from a passphrase made for the run, mints the person's forge token, and
+  stores the central token that `--central-token` prints in the vault as `<forge>.central`; neither secret is on a
+  command line or in the report.
+- **The host program** (`host-program`). Checks as root that the host runs the packaged `porelo-host` and that no
+  old host program is installed, nor named by a unit or a sudo rule.
+- **The story tests**, described below.
+- **The steps others build**, each one executable under `build/rehearse-steps/`, in the order `tasks`, `busy-room`,
+  `judge`, `window`. A step not on the branch is `SKIP <name> not built yet`, and `busy-room` and `judge`, which use
+  the tasks `tasks` starts, are skipped when `tasks` is.
+- **Central.** Pulls and pushes the project with central, and keeps `porelo host central-state --json` in the report.
+- **A refused token** (`refused-token`). Has the person push by the project file's name, by the central name and by
+  an unknown name (64), then with a wrong central token in the vault, which must end in
+  `refused authentication (HTTP 401)`, and puts the real token back.
+- **Leaving** (`org-follow`). Before `down`, takes the project off `rented` and has the host follow that as root
+  while the organization still lists it, so the persons' project memberships are gone, since `down` refuses a host
+  where any are left; then takes `rented` out of the organization, and names it if that fails.
+
+### The story tests
+
+The story tests play each story once as a person would, each one executable `build/rehearse-steps/story-*`, by the
+same contract as a step. A story's last line goes to `<report>/stories` with its exit and to the steps as
+`STORY <name> <line>`, and never ends the rehearsal. The line is one of:
+
+- `<story> passed`;
+- `<story> waiting on <issue>, ...` (77);
+- `<story> failed at <step>: ...`.
+
+| Story | Plays |
+| --- | --- |
+| `story-st31` | a key pasted at `vault put`'s prompt through a terminal, and a provider Pi does not know |
+| `story-st41` | a sample Maven checkout drafted by `project init`, read again once its parent is in the local repository |
+| `story-st320` | fresh checkouts of porelo-buildtools, porelo-planner and porelo from `PORELO_STORY_FORGE`, default `https://github.com/porelo-ai`, read for where the work tools and the native-image checks live |
+| `story-st326` | the packages of porelo-agy, porelo-codex, porelo-message-matrix, the window and porelo downloaded from the host's own repository and unpacked, each THIRD-PARTY-NOTICES held to the package's bill, and the IntelliJ plugin's zip from `PORELO_STORY_PLUGINS`, default the snapshots channel's `latest/updatePlugins.xml` |
+| `story-st40` | only on a host with the forge and a machine pool: porelo's and the four agent adapters' workflows read for a provider named and a leg that asks for no kind, their newest legs on main on the host's forge, in the organization `PORELO_STORY_FORGE_ORG` or the project's, and on GitHub through its public API |
+
+### Holding the host
+
+With `PORELO_REHEARSAL_HOLD_FILE` set:
+
+- **After push-pull** the run makes that file and keeps the host up until it is removed, so another run on the same
+  host goes on first; the hard stop still ends the hold and runs `down`.
+- **After a failed step** from `up` on, it also holds the host (`HOLD failure`), so it is fixed on the same server.
+  Removing the file runs `down`. The hard stop ends a failure hold as any other.
+- **Resuming.** Writing `<hold file>.resume` instead makes the run start this checkout's script again (`RESUME`),
+  which reruns `up` and then the failed step and the steps after it (the project step too when a later one failed,
+  since the rerun `up` is followed again), and holds again on a new failure.
+- **The resume file** is a plain file of the run's own account. It is empty or names new packages: one
+  `PORELO_HOST_DEB=<absolute path>` line and, beside it only, one `PORELO_HOST_PACKAGES=<absolute path>` line. Any
+  other line, or a script that is not executable, is refused with `FAIL resume`, the host staying held.
+
+### The contract of a step
 
 A step under `build/rehearse-steps/<name>` runs once, in its own process, with standard input at `/dev/null`, the
-checkout root as its directory and umask 077. It is given, in the environment alone and nothing secret:
-`REHEARSAL_STEP`, `REHEARSAL_HOST` (the address), `REHEARSAL_HOST_NAME` (`rented`), `REHEARSAL_HOST_KEY` and
-`REHEARSAL_KNOWN_HOSTS` (the host key pinned at the first connection), `REHEARSAL_PERSON`, `REHEARSAL_PERSON_AGENT` (the
-person's agent socket, the only identity), `REHEARSAL_ORG` (the program running `porelo` here as the test identity),
-`REHEARSAL_CENTRAL_TOKEN` (the path of the program that prints the central token, never the token: a step runs it into a
-pipe only), `REHEARSAL_PROJECT`, `REHEARSAL_REPOSITORY`, `REHEARSAL_PROVIDER_KEYS` (the directory of the providers' test
-keys, read into a pipe only), `REHEARSAL_REPORT` (where it writes only `<name>.*`), `REHEARSAL_DEADLINE` (the hard stop
-in Unix seconds), `REHEARSAL_PERSON_SSH` (`build/rehearse-person-ssh.sh`, which runs one command on the host as the
-person, each argument quoted, standard input forwarded) and `REHEARSAL_SSH` (`build/rehearse-root-ssh.sh`, the same as
-root, through the person's agent alone, whose key the run put among root's keys, and with the SSH session's variables
-dropped); `busy-room`, kept in porelo-message-matrix and copied here as it is, clones that repository's main into its
-own scratch directory from `REHEARSAL_MATRIX_SOURCE` (a URL, path or bundle; by default its GitHub address), so no
-checkout on the machine is written, and a main that cannot be cloned fails the step. On a build box the run's environment names the
-JDK and Maven settings the busy room builds with (`JAVA_HOME`, `MAVEN_ARGS` without `-o`); the run's own environment,
-such as the window step's `REHEARSAL_WINDOW_VM`, `REHEARSAL_WINDOW_VM_KEY` and `REHEARSAL_WINDOW_CHECKOUT`, reaches it
-too. Beside it,
-`$REHEARSAL_REPORT/org-status.json` holds the host's last `porelo-host org status --json` answer, written by the
-`project` step when the follow admitted the person: who is an active person of the project, read by `busy-room` to tell
-the project's own people from strangers. Its exit is its answer: 0 is `OK`, 77 is `SKIP` with its last printed line as
-the reason, anything else `FAIL`, held like any failed step; both its streams go to `<report>/<name>.log`. The read keys
-at central are taken off by the operator's own script.
+checkout root as its directory and umask 077.
+
+- **Its exit is its answer:** 0 is `OK`, 77 is `SKIP` with its last printed line as the reason, anything else `FAIL`,
+  held like any failed step.
+- **Its output:** both its streams go to `<report>/<name>.log`.
+- **The read keys** at central are taken off by the operator's own script.
+
+It is given, in the environment alone and nothing secret:
+
+| Variable | Holds |
+| --- | --- |
+| `REHEARSAL_STEP` | the step's name |
+| `REHEARSAL_HOST` | the address |
+| `REHEARSAL_HOST_NAME` | `rented` |
+| `REHEARSAL_HOST_KEY`, `REHEARSAL_KNOWN_HOSTS` | the host key pinned at the first connection |
+| `REHEARSAL_PERSON` | the person |
+| `REHEARSAL_PERSON_AGENT` | the person's agent socket, the only identity |
+| `REHEARSAL_ORG` | the program running `porelo` here as the test identity |
+| `REHEARSAL_CENTRAL_TOKEN` | the path of the program that prints the central token, never the token: a step runs it into a pipe only |
+| `REHEARSAL_PROJECT`, `REHEARSAL_REPOSITORY` | the project and its repository |
+| `REHEARSAL_PROVIDER_KEYS` | the directory of the providers' test keys, read into a pipe only |
+| `REHEARSAL_REPORT` | the report directory, where it writes only `<name>.*` |
+| `REHEARSAL_DEADLINE` | the hard stop in Unix seconds |
+| `REHEARSAL_PERSON_SSH` | `build/rehearse-person-ssh.sh`, which runs one command on the host as the person, each argument quoted, standard input forwarded |
+| `REHEARSAL_SSH` | `build/rehearse-root-ssh.sh`, the same as root, through the person's agent alone, whose key the run put among root's keys, and with the SSH session's variables dropped |
+
+- **The run's own environment** reaches a step too, such as the window step's `REHEARSAL_WINDOW_VM`,
+  `REHEARSAL_WINDOW_VM_KEY` and `REHEARSAL_WINDOW_CHECKOUT`. On a build box it names the JDK and Maven settings the
+  busy room builds with (`JAVA_HOME`, `MAVEN_ARGS` without `-o`).
+- **`$REHEARSAL_REPORT/org-status.json`** holds the host's last `porelo-host org status --json` answer, written by the
+  `project` step when the follow admitted the person: who is an active person of the project, read by `busy-room` to
+  tell the project's own people from strangers.
+- **`busy-room`** is kept in porelo-message-matrix and copied here as it is. It clones that repository's main into its
+  own scratch directory from `REHEARSAL_MATRIX_SOURCE` (a URL, path or bundle; by default its GitHub address), so no
+  checkout on the machine is written, and a main that cannot be cloned fails the step.
+
+### The `tasks` step's all-repositories task
 
 Besides its three pi tasks, `tasks` starts a fourth, `rehearsal-all`, with porelo's `--all-repositories`, prompt-less
-and detached on the host. It checks that the task sees every repository `porelo project show` names as a non-empty
-`/workspace/<repository>/` without `.git`, that a write there is refused, that it has no git remote and no variable for
-a gate or a push, and that after its stop and removal no task, container, volume or workspace directory of it is left.
+and detached on the host. It checks that:
+
+- the task sees every repository `porelo project show` names as a non-empty `/workspace/<repository>/` without `.git`;
+- a write there is refused;
+- it has no git remote and no variable for a gate or a push;
+- after its stop and removal no task, container, volume or workspace directory of it is left.
+
 A porelo that does not know the option makes that part a `SKIP` line with porelo's own words, and the step stays `OK`.
 
-`start` makes one domain `porelo-host-rehearsal-<time>`, by default with 8 vCPUs, 16 GiB and an 80 GiB disk. It installs the collection
-built from the checkout and runs `porelo.host.up` on the VM with the forge on, no VM pool and no KVM asked; `up`'s lines stay
-on the VM in `/root/rehearsal-up.lines`. Without `--machine-file`, the organization is Molecule's stand-in on the
-host's own forge, and nothing outside the machine is touched. With it, the file is the machine file a person's interface
-writes for a real organization, and the follow puts the host's read keys on that organization's repositories, where
-they stay until the repositories' owner removes them, as for any host. `start` refuses while any rehearsal's domain or
-volume is still there. A failed or interrupted `start` deletes what it made and exits 1 naming anything libvirt still lists.
-`up` is believed only by its lines: none failed, none waiting, and its summary of the host written.
-The move check requires `PORELO_HOST_PACKAGE_VERSION` to name the pinned Debian host version and reads
-`porelo-host --version` with a clean environment. A different version fails the check; source-script text is not evidence.
+### `start`: a rehearsal VM
 
-`--bare` stops once the VM answers ssh, as a provider hands a server over, and prints its host key's fingerprint. Its own account's key is also pinned where the host's sshd reads keys after `up`, so `ssh` keeps its way in. A
-person then prepares it in the interface's *Prepare a server* on its address. The bootstrap line the dialog shows runs
-in the VM's own account, reached with `build/rehearse-move.sh ssh`, and from then on the interface logs in as root and
-runs `up` itself. Such a host is taken down by the interface; `down` here then only deletes the VM.
+`start` makes one domain `porelo-host-rehearsal-<time>`, by default with 8 vCPUs, 16 GiB and an 80 GiB disk. It
+installs the collection built from the checkout and runs `porelo.host.up` on the VM with the forge on, no VM pool and
+no KVM asked; `up`'s lines stay on the VM in `/root/rehearsal-up.lines`.
 
-`ssh` logs in as the VM's admin with the run's own key and host key. `down` runs
-`porelo.host.down` on a running VM first, as on a rented host, and keeps the VM when that fails. It then deletes the
-VM, its disk and its seed by the name its `start` recorded, believes that only once libvirt lists no rehearsal, and
-removes the run's files under `target/rehearsal`.
+- **Without `--machine-file`** the organization is Molecule's stand-in on the host's own forge, and nothing outside the
+  machine is touched.
+- **With it** the file is the machine file a person's interface writes for a real organization, and the follow puts the
+  host's read keys on that organization's repositories, where they stay until the repositories' owner removes them,
+  as for any host.
+- **It refuses** while any rehearsal's domain or volume is still there. A failed or interrupted `start` deletes what it
+  made and exits 1 naming anything libvirt still lists.
+- **`up` is believed only by its lines:** none failed, none waiting, and its summary of the host written.
+- **The move check** requires `PORELO_HOST_PACKAGE_VERSION` to name the pinned Debian host version and reads
+  `porelo-host --version` with a clean environment. A different version fails the check; source-script text is not
+  evidence.
+
+### `--bare`: a server as a provider hands it over
+
+`--bare` stops once the VM answers ssh, as a provider hands a server over, and prints its host key's fingerprint. Its
+own account's key is also pinned where the host's sshd reads keys after `up`, so `ssh` keeps its way in.
+
+1. A person prepares it in the interface's *Prepare a server* on its address.
+2. The bootstrap line the dialog shows runs in the VM's own account, reached with `build/rehearse-move.sh ssh`.
+3. From then on the interface logs in as root and runs `up` itself.
+
+Such a host is taken down by the interface; `down` here then only deletes the VM.
+
+### `ssh` and `down`
+
+- `ssh` logs in as the VM's admin with the run's own key and host key.
+- `down` runs `porelo.host.down` on a running VM first, as on a rented host, and keeps the VM when that fails. It then
+  deletes the VM, its disk and its seed by the name its `start` recorded, believes that only once libvirt lists no
+  rehearsal, and removes the run's files under `target/rehearsal`.

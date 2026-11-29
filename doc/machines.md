@@ -1,7 +1,7 @@
 # Which server for what
 
-**This page says what is measured so far, and that is an idle host.** It is not yet a size for a host that has work to do: what a task, an agent and a build
-take is "not measured", so nothing below recommends a machine for them.
+**This page says what is measured so far, and that is an idle host.** It is not yet a size for a host that has work
+to do: what a task, an agent and a build take is "not measured", so nothing below recommends a machine for them.
 
 ## What to take
 
@@ -13,9 +13,14 @@ take is "not measured", so nothing below recommends a machine for them.
 
 What a person gives up below a size is "not measured" too, as no size holds yet.
 
-**The one thing measured: an idle host.** By default `up` brings the room, so tasks only reads as `room`, and Forgejo as `both`; `none` and `forge` have the room turned off, which only the
-measuring run does. Each has tasks' software, no person, no project and no task. **These figures are no lower bound:** what `up` takes while it runs is not read, and no KVM or VM pool was on.
-All came up on a VM given 4 GiB, which shows 3910 MiB, with 4 CPUs. No run tried less. All three files are local VMs on one machine, differing only in memory.
+### The one thing measured: an idle host
+
+- **Shapes:** by default `up` brings the room, so tasks only reads as `room`, and Forgejo as `both`; `none` and
+  `forge` have the room turned off, which only the measuring run does.
+- **What each has:** tasks' software, no person, no project and no task.
+- **These figures are no lower bound:** what `up` takes while it runs is not read, and no KVM or VM pool was on.
+- **Smallest tried:** all came up on a VM given 4 GiB, which shows 3910 MiB, with 4 CPUs. No run tried less.
+- **Where:** all three files are local VMs on one machine, differing only in memory.
 
 <!-- sizes:start -->
 
@@ -38,68 +43,112 @@ All came up on a VM given 4 GiB, which shows 3910 MiB, with 4 CPUs. No run tried
 
 ## Parallel builds
 
-**The rule today, not yet measured:** unset, 2 jobs when two of the smallest, 1 CPU and 768 MiB each, fit within half the host beside the VM pool, otherwise 1, each up to 4 CPUs and 8 GiB.
-When not even one fits, `up` refuses. So the job count stops at 2. `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory` set it otherwise, within the same half.
-**The half is a setting:** `porelo_host_work_share`, the percent of the host's processors and memory the jobs and the VM pool may take together, from 1 to 100, unset 50.
-Above 50 `up` says so, as Forgejo, the runner and the tasks then keep less than half; it protects nothing but the host's own work, so going past it is the operator's choice. Whether 2 and a
-half are right, and what happens to tasks past them, is "not measured".
+**The rule today, not yet measured:**
+
+- **Unset:** 2 jobs when two of the smallest, 1 CPU and 768 MiB each, fit within half the host beside the VM pool,
+  otherwise 1, each up to 4 CPUs and 8 GiB. So the job count stops at 2.
+- **When not even one fits**, `up` refuses.
+- **Set otherwise** with `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`, within the same half.
+
+**The half is a setting:** `porelo_host_work_share`, the percent of the host's processors and memory the jobs and the
+VM pool may take together, from 1 to 100, unset 50.
+
+- Above 50 `up` says so, as Forgejo, the runner and the tasks then keep less than half.
+- It protects nothing but the host's own work, so going past it is the operator's choice.
+- Whether 2 and a half are right, and what happens to tasks past them, is "not measured".
 
 ## Slow networks and slow machines
 
 Every time limit of the host is a default times one of four factors, each 1.0 unless the inventory sets it:
-`porelo_host_limits_services` for answers from outside (downloads, the push judge, the check's probes),
-`porelo_host_limits_machines` for a program, container or VM starting or running a command, `porelo_host_limits_polling`
-for how long until something is looked at again, and `porelo_host_limits_retries` for how often, and after what pause,
-a failed step is tried again. A factor is a number from 0.1 to 100 with at most two digits after its dot; anything else
-stops `up` and `down` before they change the host. A waited time is rounded up to a whole second, and a number of tries
-up, never below one. A wait for a machine (the forge, the homeserver, a pool VM coming up) looks again after a fixed
-pause of 2 to 5 seconds and scales only its number of looks by `porelo_host_limits_machines`, so its whole length
-follows the factor while the pause stays as it is. `up` writes the four as Porelo's limits line, `limits: services=1.0,machines=1.0,polling=1.0,retries=1.0`,
-into `/etc/porelo-host/host.yml`, where the host program reads them and hands them on to each Porelo program it starts;
-the Matrix gate takes the same line as `--limits`. The measuring program's limits and the daily sweep of expired task
-tokens stay as they are.
 
-Two day bounds go into the same file: `porelo_host_certificate_days`, the longest a task certificate may hold on this
-host (7 unless set; a person certifies within it), and `porelo_host_lent_token_days`, how long the host program keeps
-a forge token it lent (1 unless set). Each is a whole number from 1 to 3650; anything else stops `up` and `down`
+| Factor | Scales |
+| --- | --- |
+| `porelo_host_limits_services` | answers from outside: downloads, the push judge, the check's probes |
+| `porelo_host_limits_machines` | a program, container or VM starting or running a command |
+| `porelo_host_limits_polling` | how long until something is looked at again |
+| `porelo_host_limits_retries` | how often, and after what pause, a failed step is tried again |
+
+- **Values:** a factor is a number from 0.1 to 100 with at most two digits after its dot; anything else stops `up` and
+  `down` before they change the host.
+- **Rounding:** a waited time is rounded up to a whole second, and a number of tries up, never below one.
+- **Waiting for a machine** (the forge, the homeserver, a pool VM coming up) looks again after a fixed pause of 2 to
+  5 seconds and scales only its number of looks by `porelo_host_limits_machines`, so its whole length follows the
+  factor while the pause stays as it is.
+- **Where they go:** `up` writes the four as Porelo's limits line,
+  `limits: services=1.0,machines=1.0,polling=1.0,retries=1.0`, into `/etc/porelo-host/host.yml`, where the host
+  program reads them and hands them on to each Porelo program it starts; the Matrix gate takes the same line as
+  `--limits`.
+- **Not scaled:** the measuring program's limits and the daily sweep of expired task tokens stay as they are.
+
+### Day bounds
+
+Two day bounds go into the same file. Each is a whole number from 1 to 3650; anything else stops `up` and `down`
 before they change the host.
+
+| Variable | Bounds | Unset |
+| --- | --- | --- |
+| `porelo_host_certificate_days` | the longest a task certificate may hold on this host; a person certifies within it | 7 |
+| `porelo_host_lent_token_days` | how long the host program keeps a forge token it lent | 1 |
 
 ## What `up` tells you early
 
-`up` checks the machine before it installs anything, Ansible itself being the one change before that. In a person's words, it refuses:
+`up` checks the machine before it installs anything, Ansible itself being the one change before that. In a person's
+words, it refuses:
 
 - a system other than Ubuntu 26.04, or a run that is not root;
 - an image still finishing its first start, or a package run under way;
-- a machine without cgroup v2's controllers delegated by systemd, an IPv4 default route with its address, or an ed25519 host key;
+- a machine without cgroup v2's controllers delegated by systemd, an IPv4 default route with its address, or an
+  ed25519 host key;
 - no `vmx` or `svm`, where you asked for KVM;
 - a host it cannot reach what it fetches from, or a port it needs taken by anything but this host's own forge;
-- a VM pool and jobs asking together more than the host's share, a pool without Forgejo or KVM, or a pool's shape it does not know.
+- a VM pool and jobs asking together more than the host's share, a pool without Forgejo or KVM, or a pool's shape it
+  does not know.
 
 Some things only show later, and `up` stops there: that KVM really works, an account's own controllers, root's key.
 
-**It reports free disk and refuses nothing for it:** no measured number holds yet, as idle says nothing of what work fills. The [check's README](https://github.com/porelo-ai/porelo-host/tree/main/roles/check) has
-each finding by name.
+**It reports free disk and refuses nothing for it:** no measured number holds yet, as idle says nothing of what work
+fills. The [check's README](https://github.com/porelo-ai/porelo-host/tree/main/roles/check) has each finding by name.
 
 ## Measured machines
 
 Each table below is made from one file.
 
-The measuring run is the playbook `porelo.host.measure`, run on a fresh machine that is given back; the
-[role's README](https://github.com/porelo-ai/porelo-host/tree/main/roles/measure) says its options and what it changes. Check a result for private
-names, copy it to `doc/measures/`, and run `python3 build/measure-tables.py`; `--check` refuses tables that differ from the files.
+### Making a table
 
-**Each shape is measured from a settled state:** `none` has neither a forge nor a room, `room` has the Matrix homeserver, `forge` has Forgejo and
-its runner, `both` has them all. Each reading is one `up`, a settled read, and one `down`, and all three stand here, with no average. Packages and the JDK
-stay between readings and between shapes, so a shape's first reading installs what it adds and later ones do not. A `down` removes the forge's accounts with
-their images, so every reading of `forge` and `both` fetches them again.
+1. Run the playbook `porelo.host.measure` on a fresh machine that is given back; the
+   [role's README](https://github.com/porelo-ai/porelo-host/tree/main/roles/measure) says its options and what it
+   changes.
+2. Check a result for private names and copy it to `doc/measures/`.
+3. Run `python3 build/measure-tables.py`; `--check` refuses tables that differ from the files.
 
-**In use** is the kernel's anonymous memory, summed over the top slices: what the machine cannot simply give back. **With page cache** is what its
-cgroups hold besides, which the kernel gives back when asked, so it says little of what a machine needs. In use includes the measuring run itself and
-the login it was started from, and an account's own memory is part of it, so the columns do not add up. A dash: the shape has no such account. Disk used is the whole file system's.
+### How a shape is read
 
-**What these do not say.** They are idle numbers on local VMs, with the CPUs each table names and a 20 GiB virtual disk: they show memory and disk, not a real host's time. They do not
-read what an `up` itself takes while it runs, and a job or a task needs more on top: tasks, agents and jobs are "not measured", as each table says, so a size
-that has to hold work does not rest on them.
+- **The shapes:** `none` has neither a forge nor a room, `room` has the Matrix homeserver, `forge` has Forgejo and its
+  runner, `both` has them all.
+- **Each is measured from a settled state:** each reading is one `up`, a settled read, and one `down`, and all three
+  stand here, with no average.
+- **What stays:** packages and the JDK stay between readings and between shapes, so a shape's first reading installs
+  what it adds and later ones do not.
+- **What goes:** a `down` removes the forge's accounts with their images, so every reading of `forge` and `both`
+  fetches them again.
+
+### The columns
+
+- **In use** is the kernel's anonymous memory, summed over the top slices: what the machine cannot simply give back.
+  It includes the measuring run itself and the login it was started from, and an account's own memory is part of it,
+  so the columns do not add up.
+- **With page cache** is what its cgroups hold besides, which the kernel gives back when asked, so it says little of
+  what a machine needs.
+- **A dash:** the shape has no such account.
+- **Disk used** is the whole file system's.
+
+### What these do not say
+
+- They are idle numbers on local VMs, with the CPUs each table names and a 20 GiB virtual disk: they show memory and
+  disk, not a real host's time.
+- They do not read what an `up` itself takes while it runs.
+- A job or a task needs more on top: tasks, agents and jobs are "not measured", as each table says, so a size that has
+  to hold work does not rest on them.
 
 <!-- measures:start -->
 

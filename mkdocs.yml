@@ -5,7 +5,9 @@ nav:
     - Overview: index.md
     - Up and down: lifecycle.md
     - The local forge: local-forge.md
+    - The local forge in detail: local-forge-details.md
     - SSH access: ssh.md
+    - SSH access in detail: ssh-details.md
     - Matrix access: matrix.md
     - What a program reads: lines.md
     - Which server for what: machines.md
