@@ -493,6 +493,33 @@ def test_another_run_is_a_refusal_and_touches_nothing(tmp_path):
     assert machine.calls == [] and list(directory.iterdir()) == []
 
 
+def test_the_run_behind_main_refuses_a_held_lock_and_keeps_it(tmp_path):
+    """Prevent a second destructive run, or a run whose guard is reachable only through the command line."""
+    from types import SimpleNamespace
+
+    module = load()
+    machine = standin(module, prepare(tmp_path / "machine"))
+    machine.obstruction = lambda fresh: None
+    lock = machine.path("/run/porelo-host-measure.lock")
+    lock.parent.mkdir(exist_ok=True)
+    lock.write_text("held")
+    directory = tmp_path / "out"
+    directory.mkdir()
+    options = SimpleNamespace(
+        out=str(directory / "result.json"),
+        given=json.dumps(GIVEN),
+        steps=["idle"],
+        fresh=True,
+        distribution="releases",
+        tasks=2,
+        raised=False,
+        packages=None,
+    )
+    assert module.measure(options, machine) == 1
+    assert lock.read_text() == "held", "the lock of the other run stays"
+    assert machine.calls == [] and list(directory.iterdir()) == [], "nothing runs and nothing is published"
+
+
 def test_a_clean_down_after_an_interrupt_gives_the_lock_back_and_a_second_signal_cannot_stop_it(tmp_path):
     """Prevent a clean machine reading as leftovers, and a second signal cutting a down in two."""
     import signal

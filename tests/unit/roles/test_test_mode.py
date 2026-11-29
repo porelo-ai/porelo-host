@@ -79,8 +79,10 @@ def test_down_takes_the_test_mode_away_first_and_plainly_and_the_people_may_ask_
     role = yaml.safe_load((ROOT / "roles/porelo/tasks/down.yml").read_text())
     assert role[0].get("ansible.builtin.file") == first, role[0]
     tasks = yaml.safe_load((ROOT / "playbooks/down.yml").read_text())[0]["tasks"]
-    checks = next(i for i, task in enumerate(tasks) if "block" in task)
-    assert any(task.get("ansible.builtin.file") == first for task in tasks[:checks]), "before any check may refuse"
+    called = [task.get("ansible.builtin.include_role", {}).get("tasks_from") for task in tasks]
+    away = tasks[called.index("test_mode")]
+    assert away["vars"] == {"__porelo_test_switches": []}, "the role's own empty list takes the test mode away"
+    assert called.index("test_mode") < called.index("give_back_check"), "before any check may refuse"
     rules = (ROOT / "roles/porelo/templates/porelo-host-person.sudoers.j2").read_text()
     assert re.search(r"(?m)^%porelo-people ALL=\(root\) NOPASSWD: /usr/sbin/porelo-host test-switches --json$", rules)
 

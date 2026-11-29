@@ -24,3 +24,7 @@ porelo_machine_file: /etc/porelo-host/setup/machine.yml
 # None by default, and down always takes them away.
 porelo_host_test_switches: []
 porelo_host_test_why: "set by porelo.host's up from porelo_host_test_switches"
+
+# Whether the give-back check also refuses while a person still holds a membership: down asks it; an uninstall of the
+# forge alone, on a host that keeps running and keeps its people, asks only for the work at central.
+porelo_host_give_back_people: true

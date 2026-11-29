@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `porelo` role's `tasks_from: give_back_check` holds down's refusal before anything is stopped: work not at its
+  central forge and, unless `porelo_host_give_back_people` is false, people still admitted, asked again with the
+  follow paused, which resumes on a refusal; so another teardown can share it instead of keeping a copy.
 - A re-rented host keeps its identity: `up` hands the `identity.json` its preparation puts beside the machine file to
   `porelo-host identity import` on standard input, before any read key is made or the follow runs, removes the file
   whatever the outcome, and reloads sshd when the import answered `imported`; so the read keys stay registered at the

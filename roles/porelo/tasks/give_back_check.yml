@@ -1,0 +1,51 @@
+---
+# Whether this host may go down: every project's work is at its central forge and, unless porelo_host_give_back_people
+# is false, no person still holds a membership. Asked once, then again with the follow paused, since a follow finishing
+# after the first answer can change both; on a refusal the follow resumes and the refusal's own text fails the play.
+- name: give_back_check | Read whether the host has projects to check
+  ansible.builtin.stat:
+    path: /etc/porelo-host/projects
+  register: __porelo_project_helper
+
+- name: give_back_check | Check central work and people before changing the host
+  block: &host_teardown_checks
+    # Asked afresh, since the follow's last answer may predate a merge; giving the host back anyway skips this.
+    - name: give_back_check | Stop while any project's work on the host's forge is not at its central forge
+      ansible.builtin.command:
+        argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, project, give-back-check]
+      changed_when: false
+      when: __porelo_project_helper.stat.exists
+
+    - name: give_back_check | Stop while any person still holds a membership on the host
+      ansible.builtin.include_tasks: people.yml
+      when: porelo_host_give_back_people | bool
+  rescue:
+    - name: give_back_check | Keep the refusal without changing the host
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}"
+
+- name: give_back_check | Read the follow's installed units before pausing it
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+  loop: [porelo-host-follow.timer, porelo-host-follow.service]
+  register: __porelo_follow_units
+
+- name: give_back_check | Stop the follow timer and wait for an active follow to finish
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}"
+    state: stopped
+  loop: "{{ __porelo_follow_units.results }}"
+  when: item.stat.exists
+
+- name: give_back_check | Check work and memberships again with the follow paused
+  block: *host_teardown_checks
+  rescue:
+    - name: give_back_check | Resume following on a host that cannot be taken down
+      ansible.builtin.systemd_service:
+        name: porelo-host-follow.timer
+        state: started
+      when: __porelo_follow_units.results[0].stat.exists
+
+    - name: give_back_check | Keep the refusal after resuming the follow
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}"

@@ -1217,7 +1217,11 @@ def main(arguments=None, machine=None):
     options = parser.parse_args(arguments)
     if options.raised and "task" not in options.steps:
         parser.error("--raise raises developers in the task step; give --steps task with it")
-    machine = machine or Machine()
+    return measure(options, machine or Machine())
+
+
+def measure(options, machine):
+    """One run on the machine, guarded and published as main maps it: 1 a refusal, 2 incomplete, 0 published."""
     lock = None
     try:
         given = json.loads(options.given)

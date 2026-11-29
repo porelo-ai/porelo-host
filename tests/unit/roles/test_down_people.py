@@ -5,7 +5,7 @@ import os
 import subprocess
 
 
-def run_down(tmp_path, people_dir):
+def run_down(tmp_path, people_dir, **given):
     """Runs porelo.host.down with the lines callback against a test people directory."""
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
@@ -21,7 +21,7 @@ def run_down(tmp_path, people_dir):
             str(inventory),
             "porelo.host.down",
             "-e",
-            json.dumps({"__porelo_people_dir": str(people_dir)}),
+            json.dumps({"__porelo_people_dir": str(people_dir), **given}),
         ],
         env=dict(os.environ, ANSIBLE_STDOUT_CALLBACK="porelo.host.lines", ANSIBLE_NOCOLOR="1"),
         capture_output=True,
@@ -54,7 +54,11 @@ def test_down_refuses_teardown_while_people_hold_memberships(tmp_path):
     assert code == 2, output
     plan = next(line for line in lines if line["state"] == "plan")
     texts = [step["text"].lower() for step in plan["steps"]]
-    assert "central" in texts[0] and "people" in texts[1], f"down must check work, then people, first: {plan}"
+    assert "central" in texts[0] and "people" in texts[0], f"down must check work and people first: {plan}"
+    started = [line["task"] for line in lines if line["state"] == "started"]
+    work = next(i for i, task in enumerate(started) if "not at its central forge" in task)
+    people = next(i for i, task in enumerate(started) if "still holds a membership" in task)
+    assert work < people, f"down must check work, then people: {started}"
     failed = [line for line in lines if line["state"] == "failed"]
     assert len(failed) == 2, output
     started_tasks = [line["task"] for line in lines if line["state"] == "started"]
@@ -144,7 +148,8 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
 
     import yaml
 
-    tasks = yaml.safe_load((Path(__file__).resolve().parents[3] / "playbooks/down.yml").read_text())[0]["tasks"]
+    root = Path(__file__).resolve().parents[3]
+    tasks = yaml.safe_load((root / "roles/porelo/tasks/give_back_check.yml").read_text())
     pause = next(task for task in tasks if "ansible.builtin.systemd_service" in task)
     first, check = [task for task in tasks if "block" in task]
     facts = next(task for task in tasks if task.get("register") == "__porelo_follow_units")
@@ -168,13 +173,36 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     ]
     project_state = next(task for task in tasks if task.get("register") == "__porelo_project_helper")
     assert project_state["ansible.builtin.stat"]["path"] == "/etc/porelo-host/projects"
-    assert people["ansible.builtin.include_role"]["tasks_from"] == "people"
+    assert people["ansible.builtin.include_tasks"] == "people.yml"
+    assert people["when"] == "porelo_host_give_back_people | bool"
     restart, refuse = check["rescue"]
     assert restart["ansible.builtin.systemd_service"] == {"name": "porelo-host-follow.timer", "state": "started"}
     assert restart["when"] == "__porelo_follow_units.results[0].stat.exists"
     assert refuse["ansible.builtin.fail"]["msg"] == (
         "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}"
     ), "the give-back check's refusal is on its stderr; the people check's is its msg"
-    assert tasks.index(check) < next(
-        i for i, task in enumerate(tasks) if task.get("ansible.builtin.include_role", {}).get("tasks_from") == "down"
+    down = yaml.safe_load((root / "playbooks/down.yml").read_text())[0]["tasks"]
+    called = [task.get("ansible.builtin.include_role", {}).get("tasks_from") for task in down]
+    assert called.index("give_back_check") < called.index("down"), "refused before anything is taken down"
+
+
+def test_down_takes_the_test_mode_away_even_when_the_caller_names_switches(tmp_path):
+    """Prevent a host given back with a check still switched off, because its caller passed the up's switches too."""
+    import getpass
+
+    people = tmp_path / "people"
+    people.mkdir(mode=0o700)
+    record = people / "alice.conf"
+    record.write_text("member=alpha developer\nlocked=false\nssh=ssh-ed25519 AAAA\nexpires=\n")
+    record.chmod(0o600)
+    mode = tmp_path / "test-mode.json"
+    mode.write_text('{"v": 1, "switches": ["start-uncertified"], "why": "fixture"}\n')
+    code, _, output = run_down(
+        tmp_path,
+        people,
+        porelo_host_test_switches=["start-uncertified"],
+        __porelo_test_mode_path=str(mode),
+        __porelo_test_mode_owner=getpass.getuser(),
     )
+    assert code == 2, output
+    assert not mode.exists(), f"the test mode must go before the refusal: {output}"

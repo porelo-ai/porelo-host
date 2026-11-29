@@ -69,6 +69,17 @@ argument_specs:
         type: path
         default: /etc/porelo-host/setup/machine.yml
         description: The machine file whose organization mapping supplies settings, known_hosts and pin text.
+  give_back_check:
+    short_description: >-
+      Refuse while any project's work is not at its central forge or a person holds a membership, asked again with the
+      follow paused, which resumes on a refusal.
+    options:
+      porelo_host_give_back_people:
+        type: bool
+        default: true
+        description: >-
+          Whether a person's membership refuses too; false for an uninstall of the forge alone on a host that keeps
+          its people.
   people:
     short_description: >-
       Refuse at the start of down while any person record still holds a membership on the host.

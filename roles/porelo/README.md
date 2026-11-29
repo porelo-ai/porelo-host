@@ -32,6 +32,11 @@ anything is stopped while any record in `/etc/porelo-host/people/` holds a proje
 their memberships with `"Take the project off"` and `"Purge"`. A host admin's own membership does not stop it: down is
 the host admin's act, and an organization never lacks one.
 
+`tasks_from: give_back_check` is down's refusal before anything is stopped: it asks
+`porelo-host project give-back-check` and, unless `porelo_host_give_back_people` is false, the people check; then it
+pauses the follow, waiting for an active one, and asks both again. On a refusal it resumes the follow and fails with
+the refusal's text.
+
 Root's `porelo-host-follow.timer` runs `org follow` a minute after boot and then five minutes after each run ended,
 times `porelo_host_limits_polling`. It fetches the organization using
 the host's deploy key in an isolated unit with network access, reconciles cards and project memberships, and publishes
@@ -127,6 +132,7 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_repository_url` | in `defaults/main.yml` | Porelo's apt repository. |
 | `porelo_account` | required (account entry points only) | The account Porelo's tasks run as when an account entry point is called directly. |
 | `porelo_machine_file` | `/etc/porelo-host/setup/machine.yml` | The machine file read by `project` and `down` when called directly. |
+| `porelo_host_give_back_people` | `true` | Whether `give_back_check` also refuses while a person holds a membership. |
 
 ## Example
 
