@@ -1,8 +1,9 @@
 # A release carries the one tarball built for its tag and its digest, so host up can refuse any other file.
 # The tag must match the collection's plain release version, read first from its version line and then from the
 # tarball's name, before anything is attached; the digest names this build, since a rebuild may differ in its bytes.
-# A push to main publishes the collection as a snapshot instead, on the rolling pre-release `snapshot`, so whatever
-# Porelo snapshot is used finds the collection it needs as a snapshot too; the Build checks the same commit beside it.
+# A push to main, or a manual run on main with publish_only, publishes the collection as a snapshot instead, on the
+# rolling pre-release `snapshot`, so whatever Porelo snapshot is used finds the collection it needs as a snapshot too;
+# the Build checks the same commit beside it.
 # Separate jobs keep the publishing token away from the checkout, build tools, and fetched actions.
 name: Release
 
@@ -12,12 +13,23 @@ on:
         branches: [main]
         # What the Build leaves out builds no snapshot either: the collection's tarball holds none of it.
         paths-ignore: ['porelo.yml', 'mkdocs.yml', 'doc/**', '**/*.md', '.github/**']
+    # This workflow runs no tests; the Build checks each push beside it. A dispatch publishes main's snapshot alone.
+    workflow_dispatch:
+        inputs:
+            publish_only:
+                description: Publish a snapshot from main without any tests
+                type: boolean
+                default: false
 
 permissions:
     contents: read
 
 jobs:
     build:
+        # A dispatch does nothing without publish_only, nor on any branch but main.
+        if: >-
+            github.event_name != 'workflow_dispatch'
+            || (inputs.publish_only && github.ref == 'refs/heads/main')
         runs-on: ubuntu-26.04
         timeout-minutes: 20
         outputs:
