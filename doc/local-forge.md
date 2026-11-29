@@ -108,7 +108,7 @@ before there is a local build to review.
 
 The forge is off by default. The host setting `porelo_host_forge: true` turns on Forgejo, its registry and its runner.
 Forgejo Actions is enabled by the role. The forge and runner use separate system accounts and rootless containers, apart
-from Porelo's account. Their resource bounds are in the [host lifecycle](index.md).
+from Porelo's account. Their resource bounds are in [Up and down](lifecycle.md).
 
 A VM pool is optional. Defining `porelo_host_vm_pool` turns it on, with `systems` chosen from `ubuntu` and `fedora`, and
 `accounts` from 1 to 8 for each system. It requires the forge and `porelo_host_kvm: true`, and gives each run account a VM of

@@ -65,7 +65,7 @@ none through the host program's person lifecycle. Its credentials stay in memory
 [project registration](../../doc/local-forge.md#registering-a-project)
 describes the records, refusal checks and failure behavior. Down removes project records.
 
-The [resource bounds](../../doc/index.md) are set by `forge_cpus`, `forge_memory`, `forge_pids_limit`,
+The [resource bounds](../../doc/lifecycle.md) are set by `forge_cpus`, `forge_memory`, `forge_pids_limit`,
 `forge_runner_cpus`, `forge_runner_memory` and `forge_runner_pids_limit`; job bounds use `forge_job_cpus`,
 `forge_job_memory`, `forge_job_pids_limit` and `forge_job_omp_num_threads`. Their defaults and types are in
 [`defaults/main.yml`](defaults/main.yml) and [`meta/argument_specs.yml`](meta/argument_specs.yml).

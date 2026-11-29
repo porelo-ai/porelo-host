@@ -3,6 +3,7 @@ docs_dir: doc
 strict: true
 nav:
     - Overview: index.md
+    - Up and down: lifecycle.md
     - The local forge: local-forge.md
     - SSH access: ssh.md
     - Matrix access: matrix.md
