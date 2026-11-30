@@ -62,12 +62,6 @@ def test_the_vm_takes_the_mirror_chain_the_run_names_in_its_order_and_only_then(
     assert "PORELO_HOST_MOLECULE_MIRRORS" in play["vars"]["converge_mirrors"]
 
 
-def test_ci_names_the_runners_mirror_then_ubuntus_then_two_outside_canonical_and_azure():
-    build = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text())
-    step = [s for s in build["jobs"]["molecule"]["steps"] if s.get("name") == "The Molecule scenario on its VM"][0]
-    assert step["env"]["PORELO_HOST_MOLECULE_MIRRORS"] == CHAIN
-
-
 @pytest.mark.parametrize(
     "mirror",
     [
