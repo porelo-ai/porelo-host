@@ -41,6 +41,9 @@ another agent. Change no file and push nothing. After $answer_minutes minutes, s
 for name in a b c; do
     bounded 300 "$REHEARSAL_PERSON_SSH" porelo task stop "rehearsal-$name" < /dev/null > /dev/null 2>&1 || true
 done
+# The all-repositories task is made anew below, so one an earlier try kept for a look is removed, not only stopped.
+bounded 300 "$REHEARSAL_PERSON_SSH" porelo task stop rehearsal-all < /dev/null > /dev/null 2>&1 || true
+bounded 300 "$REHEARSAL_PERSON_SSH" porelo task remove rehearsal-all < /dev/null > /dev/null 2>&1 || true
 
 # The client starts a task with --host only on a host key it holds: the one the run pinned at its first connection, which
 # trust-host records only where the host offers that very key.
@@ -129,7 +132,7 @@ done
 echo "rehearsal-a and rehearsal-b run and read their messages for $answer_minutes minutes; rehearsal-c is stopped"
 
 # A fourth task reads every repository of the project, read only, and leaves nothing behind.
-# Started prompt-less and detached on the host itself: B619 removes a prompt run of a reading task only from its fix on.
+# Started prompt-less and detached on the host itself, so it still runs while the step looks into it and ends it.
 all_task=rehearsal-all
 container="porelo-${REHEARSAL_PROJECT}_$all_task"
 on_host() { bounded 300 "$REHEARSAL_PERSON_SSH" "$@" < /dev/null; }
@@ -147,41 +150,75 @@ if ! bounded 1800 "$REHEARSAL_PERSON_SSH" porelo task start --all-repositories -
     exit 1
 fi
 cat "$REHEARSAL_REPORT/tasks-all.start"
+# Every check below looks into the container, so it must be up: a check that only failed to reach it proves nothing.
+running=$(on_host podman inspect --format '{{.State.Running}}' "$container") \
+    || { echo "the container $container of $all_task cannot be inspected"; exit 1; }
+[ "$running" = true ] || { echo "the container $container of $all_task is not up after its start: $running"; exit 1; }
 # Every repository the project names, and its own, which the start names; one it could not read fails here.
 on_host porelo project show --json "$REHEARSAL_PROJECT" > "$REHEARSAL_REPORT/tasks-all.project.json"
 own=$(sed -n 's/^repository  *\([^ ]*\) (the project.s own)$/\1/p' "$REHEARSAL_REPORT/tasks-all.start")
 [ -n "$own" ] || { echo "the start of $all_task names no own repository of $REHEARSAL_PROJECT"; exit 1; }
-expected=$(python3 -I -c 'import json, sys
+python3 -I -c 'import json, sys
 for each in json.load(open(sys.argv[1]))["repositories"]["names"]:
     print(each["name"])
-print(sys.argv[2])' "$REHEARSAL_REPORT/tasks-all.project.json" "$own") || { echo "no repositories in porelo project show"; exit 1; }
+print(sys.argv[2])' "$REHEARSAL_REPORT/tasks-all.project.json" "$own" > "$REHEARSAL_REPORT/tasks-all.expected" \
+    || { echo "no repositories in porelo project show"; exit 1; }
+# The own repository may be among those the project names; each is looked at once.
+expected=$(awk '!seen[$0]++' "$REHEARSAL_REPORT/tasks-all.expected")
 [ -n "$expected" ] || { echo "porelo project show names no repository of $REHEARSAL_PROJECT"; exit 1; }
 in_task ls -1 /workspace > "$REHEARSAL_REPORT/tasks-all.workspace" \
     || { echo "/workspace of $all_task cannot be listed"; exit 1; }
 for repository in $expected; do
-    grep -qx "$repository" "$REHEARSAL_REPORT/tasks-all.workspace" \
+    grep -qxF "$repository" "$REHEARSAL_REPORT/tasks-all.workspace" \
         || { echo "$all_task has no /workspace/$repository; it has: $(tr '\n' ' ' < "$REHEARSAL_REPORT/tasks-all.workspace")"; exit 1; }
-    [ -n "$(in_task ls -A "/workspace/$repository")" ] || { echo "/workspace/$repository is empty"; exit 1; }
-    ! in_task test -e "/workspace/$repository/.git" || { echo "/workspace/$repository holds a .git"; exit 1; }
+    [ -n "$(in_task ls -A "/workspace/$repository")" ] || { echo "/workspace/$repository is empty or cannot be listed"; exit 1; }
+    # Answered by the task's shell, so a container that cannot be reached never reads as "no .git".
+    # shellcheck disable=SC2016 # expanded in the task's shell
+    git_dir=$(in_task sh -c 'if test -e "$1/.git"; then echo present; else echo absent; fi' sh "/workspace/$repository") \
+        || { echo "/workspace/$repository cannot be looked into"; exit 1; }
+    [ "$git_dir" = absent ] || { echo "/workspace/$repository holds a .git: $git_dir"; exit 1; }
 done
 echo "$all_task reads $(echo "$expected" | wc -l) repositories under /workspace: $(echo "$expected" | tr '\n' ' ')"
-first=$(echo "$expected" | head -n 1)
-! in_task touch "/workspace/$first/.rehearsal-write" 2> /dev/null || { echo "a write under /workspace/$first went through"; exit 1; }
-echo "a write under /workspace/$first is refused"
-# No push target and no gate token: no git remote anywhere under /workspace, no variable named for a gate or token.
+# A write is refused only when the file system says so: a write that failed for another reason, a missing directory
+# or a container out of reach, proves nothing. A write in the task's /tmp shows the shell could write at all.
+in_task touch /tmp/.rehearsal-write > "$REHEARSAL_REPORT/tasks-all.write" 2>&1 \
+    || { echo "$all_task cannot write even its /tmp:"; cat "$REHEARSAL_REPORT/tasks-all.write"; exit 1; }
+for target in /workspace $(echo "$expected" | sed 's|^|/workspace/|'); do
+    if in_task touch "$target/.rehearsal-write" > "$REHEARSAL_REPORT/tasks-all.write" 2>&1; then
+        echo "a write under $target went through"
+        exit 1
+    fi
+    grep -qiE 'read-only file system|permission denied' "$REHEARSAL_REPORT/tasks-all.write" \
+        || { echo "a write under $target failed for another reason:"; cat "$REHEARSAL_REPORT/tasks-all.write"; exit 1; }
+done
+echo "a write under /workspace and under each repository there is refused"
+# No push target: no repository has a .git, as checked above, and no git configuration of the task names a remote or a
+# URL rewrite. The shell's last line proves it ran, so a container out of reach never reads as "none".
 # shellcheck disable=SC2016 # expanded in the task's shell
-! in_task sh -c 'for d in /workspace/*/; do git -C "$d" remote 2>/dev/null | grep -q . && exit 0; done; exit 1' \
-    || { echo "a repository under /workspace has a git remote"; exit 1; }
-in_task env | sed 's/=.*//' > "$REHEARSAL_REPORT/tasks-all.env-names"
+in_task sh -c 'git config --system --get-regexp "^(remote|url)\." 2>&1; git config --global --get-regexp "^(remote|url)\." 2>&1; echo checked' \
+    > "$REHEARSAL_REPORT/tasks-all.remotes" || { echo "the git configuration of $all_task cannot be read"; exit 1; }
+[ "$(tail -n 1 "$REHEARSAL_REPORT/tasks-all.remotes")" = checked ] \
+    || { echo "the git configuration check of $all_task did not end"; exit 1; }
+! grep -qE '^(remote|url)\.' "$REHEARSAL_REPORT/tasks-all.remotes" \
+    || { echo "$all_task's git configuration names a remote: $(grep -E '^(remote|url)\.' "$REHEARSAL_REPORT/tasks-all.remotes" | tr '\n' ' ')"; exit 1; }
+# No gate: no variable of the task's environment is named for a gate or a push. Only the names leave the task, never a
+# value; PATH among them shows the environment was read.
+in_task sh -c 'env | cut -d= -f1' > "$REHEARSAL_REPORT/tasks-all.env-names" \
+    || { echo "the environment of $all_task cannot be read"; exit 1; }
+grep -qx PATH "$REHEARSAL_REPORT/tasks-all.env-names" || { echo "the environment of $all_task names no PATH"; exit 1; }
 ! grep -qiE 'gate|push' "$REHEARSAL_REPORT/tasks-all.env-names" \
     || { echo "$all_task holds a variable for a gate or a push: $(grep -iE 'gate|push' "$REHEARSAL_REPORT/tasks-all.env-names" | tr '\n' ' ')"; exit 1; }
 echo "$all_task has no push target and no gate variable"
 on_host porelo task stop "$all_task" > "$REHEARSAL_REPORT/tasks-all.stop" 2>&1 \
     || { echo "$all_task did not stop:"; cat "$REHEARSAL_REPORT/tasks-all.stop"; exit 1; }
 on_host porelo task remove "$all_task" > "$REHEARSAL_REPORT/tasks-all.remove" 2>&1 || true
-on_host porelo task list > "$REHEARSAL_REPORT/tasks-all.list"
+on_host porelo task list > "$REHEARSAL_REPORT/tasks-all.list" \
+    || { echo "porelo task list failed after the removal of $all_task"; exit 1; }
 ! grep -qw "$all_task" "$REHEARSAL_REPORT/tasks-all.list" || { echo "porelo still lists $all_task"; exit 1; }
-left_over=$(on_host sh -c "podman ps -a --format '{{.Names}}'; podman volume ls --format '{{.Name}}'; \
-find ~/.local/state/porelo ~/.local/share/porelo -type d -name '*$all_task*' 2>/dev/null" | grep -F "$all_task" || true)
+# Listed into a file first, so a host out of reach fails here and never reads as "nothing left".
+on_host sh -c "podman ps -a --format '{{.Names}}' && podman volume ls --format '{{.Name}}' && \
+{ find ~/.local/state/porelo ~/.local/share/porelo -type d -name '*$all_task*' 2>/dev/null || true; }" \
+    > "$REHEARSAL_REPORT/tasks-all.left" || { echo "what $all_task left on the host cannot be listed"; exit 1; }
+left_over=$(grep -F "$all_task" "$REHEARSAL_REPORT/tasks-all.left" || true)
 [ -z "$left_over" ] || { echo "$all_task left behind: $(echo "$left_over" | tr '\n' ' ')"; exit 1; }
 echo "$all_task is gone: no task, container, volume or workspace of it is left"

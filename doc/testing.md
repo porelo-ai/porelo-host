@@ -255,14 +255,18 @@ It is given, in the environment alone and nothing secret:
 ### The `tasks` step's all-repositories task
 
 Besides its three pi tasks, `tasks` starts a fourth, `rehearsal-all`, with porelo's `--all-repositories`, prompt-less
-and detached on the host. It checks that:
+and detached on the host. Once its container is up, it checks that:
 
-- the task sees every repository `porelo project show` names as a non-empty `/workspace/<repository>/` without `.git`;
-- a write there is refused;
-- it has no git remote and no variable for a gate or a push;
+- the task sees every repository `porelo project show` names, and its own, as a non-empty `/workspace/<repository>/`
+  without `.git`;
+- a write to `/workspace` and to each repository there is refused by the file system, while one to the task's `/tmp`
+  goes through;
+- no git configuration of the task names a remote, and no variable of its environment is named for a gate or a push;
 - after its stop and removal no task, container, volume or workspace directory of it is left.
 
-A porelo that does not know the option makes that part a `SKIP` line with porelo's own words, and the step stays `OK`.
+Each check fails when it cannot reach the task, never reading that as a pass. One that fails keeps the task for a look
+on the held host; a resumed run removes it before it starts it anew. A porelo that does not know the option makes
+that part a `SKIP` line with porelo's own words, and the step stays `OK`, since the step's three other tasks passed.
 
 ### `start`: a rehearsal VM
 
