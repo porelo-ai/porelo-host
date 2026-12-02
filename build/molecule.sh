@@ -23,21 +23,6 @@ vm=$root/build/porelo-vm
 say() { printf '%s\n' "$*" >&2; }
 fail() { say "FAILED: $*"; exit 1; }
 
-# Ubuntu mirrors the VM's apt tries in this order instead of the image's own, where the caller knows ones that answer;
-# they go into a file.
-if [ -n "${PORELO_HOST_MOLECULE_MIRRORS+set}" ]; then
-    mirrors=$PORELO_HOST_MOLECULE_MIRRORS
-    [ "$(printf '%s' "$mirrors" | wc -l)" -eq 0 ] \
-        || fail 'PORELO_HOST_MOLECULE_MIRRORS must be http or https addresses on one line'
-    named=0
-    for mirror in $mirrors; do
-        printf '%s' "$mirror" | grep -Eqx 'https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?' \
-            || fail "PORELO_HOST_MOLECULE_MIRRORS must be http or https addresses of letters, digits and ._~/-: $mirror"
-        named=$((named + 1))
-    done
-    [ "$named" -gt 0 ] || fail 'PORELO_HOST_MOLECULE_MIRRORS must be http or https addresses, at least one'
-fi
-
 # Refuse missing local artifacts before libvirt, downloads or a rented resource can be touched.
 packages_stage=$(mktemp -d)
 if ! sh "$root/build/stage-packages.sh" "$packages_stage/packages"; then
@@ -141,17 +126,10 @@ trap 'exit 130' INT TERM
 read -r url digest < "$root/build/test-image"
 printf '%s\n' "$digest" | grep -Eqx '[0-9a-f]{64}' || fail "build/test-image names no SHA-256: $digest"
 image=$cache/${url##*/}.$digest
-if [ ! -f "$image" ]; then
-    # Ubuntu's sums are read only for a download: a cached image is held to its pinned digest below.
-    sums=$(curl -fsSL "${url%/*}/SHA256SUMS") || fail "could not read ${url%/*}/SHA256SUMS"
-    printf '%s\n' "$sums" | grep -qx "$digest \*${url##*/}" \
-        || fail "Ubuntu's SHA256SUMS does not name $digest for ${url##*/}"
-    mkdir -p "$cache"
-    say "downloading ${url##*/} once, about 865 MB"
-    curl -fsSL --retry 3 -o "$image.part" "$url" || fail "could not download $url"
-    mv "$image.part" "$image"
-fi
-[ "$(sha256sum "$image" | cut -d' ' -f1)" = "$digest" ] || fail "$image does not have the digest $digest"
+# By the one rule of the shared scripts, Artifactory second; an image already there that matches is kept.
+mkdir -p "$cache"
+bash -c '. "$1/.github/actions/porelo-fetch/pinned.sh" && pinned_fetch "$2" "$3" "$4"' fetch "$root" "$url" "$digest" "$image" \
+    || fail "could not fetch $url by its digest $digest"
 base=porelo-host-base-$(printf '%s' "$digest" | cut -c1-12).qcow2
 "$vm" base "$image" "$digest" "$base" >/dev/null
 
@@ -193,6 +171,7 @@ say "$name is up at $address after $(($(date +%s) - started)) s"
 
 # --- the scenario -----------------------------------------------------------------------------------------------------
 work=/work/ansible_collections/porelo/host
+"$root/build/stage-fetch.sh"
 "$root/build/tools.sh" ansible-galaxy collection build --output-path "target/molecule/$run" >/dev/null
 version=$(sed -n 's/^version: *//p' "$root/galaxy.yml")
 cat > "$dir/inventory.yml" <<EOF

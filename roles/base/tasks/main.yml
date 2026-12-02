@@ -16,6 +16,9 @@
 - name: Check the CPU before anything is installed
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/cpu.yml"
 
+- name: Put the shared download scripts on the host and its Ubuntu sources on the shared mirrors
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/fetch.yml"
+
 - name: Install the packages
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/install.yml"
 

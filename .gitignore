@@ -14,3 +14,4 @@
 *.retry
 __pycache__/
 /target/
+/roles/base/files/porelo-fetch/

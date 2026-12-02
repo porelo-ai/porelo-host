@@ -29,7 +29,10 @@ description: porelo-host's programs and build: the files that are not Java, the 
   collection itself is YAML.
 - **Only four collection programs may reach a host:** the forge's pre-receive hook, `porelo-host-check`,
   `porelo-host-measure` and a pool VM's `porelo-pool-give-back`. Host administration belongs to the pinned
-  `porelo-host` package; systemd units and sudo rules remain collection configuration.
+  `porelo-host` package; systemd units and sudo rules remain collection configuration. The one further exception is the
+  folder `porelo-fetch`, the shared fetch scripts, copied by `roles/base/tasks/fetch.yml` to
+  `/usr/local/lib/porelo-fetch`; `check-shared` holds its bytes in `.github/actions/porelo-fetch`, from which
+  `build/stage-fetch.sh` takes them.
 - **Host program units set no extra environment variables or environment files.** Its sudo rules name only task
   start, end and show, the two forge token verbs and `org follow-now`, with `env_reset`, `!setenv` and `!env_keep`
   command defaults.

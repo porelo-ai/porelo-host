@@ -31,7 +31,8 @@ jobs:
             github.event_name != 'workflow_dispatch'
             || (inputs.publish_only && github.ref == 'refs/heads/main')
         runs-on: ubuntu-26.04
-        timeout-minutes: 20
+        # Its usual 20 minutes plus the 15 the downloads' rule may spend before it gives up.
+        timeout-minutes: 35
         outputs:
             version: ${{ steps.version.outputs.version }}
             artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -90,9 +91,25 @@ jobs:
                   grep -qx "version: $version" galaxy.yml || { echo "::error::galaxy.yml did not take $version"; exit 1; }
                   echo "VERSION=$version" >> "$GITHUB_ENV"
 
+            # The Ansible tools run from this image, as in the Build: its archive from the cache, or from its registry and
+            # then Artifactory; build/tools.sh loads it where podman lacks it.
+            - name: The tools image and where its archive lies
+              id: tools-image
+              run: |
+                  set -eu
+                  echo "reference=$(cat build/tools-image)" >> "$GITHUB_OUTPUT"
+                  echo "HOST_TOOLS_IMAGES=$RUNNER_TEMP/tools-images" >> "$GITHUB_ENV"
+
+            - uses: ./.github/actions/porelo-fetch/image
+              with:
+                  references: ${{ steps.tools-image.outputs.reference }}
+                  directory: ${{ runner.temp }}/tools-images
+                  skopeo-version: 1.21.0~pre1-2build1
+
             - name: The tarball, holding only what the collection ships
               run: |
                   set -eu
+                  build/stage-fetch.sh
                   build/tools.sh ansible-galaxy collection build --output-path target
                   build/check-tarball.sh target/porelo-host-*.tar.gz
                   [ -f "target/porelo-host-$VERSION.tar.gz" ] || {
@@ -214,13 +231,94 @@ jobs:
                       fi
                   done
 
+    # Each published tarball also goes to Artifactory's porelo-files under its digest, where a repository that takes
+    # the collection by that digest finds a second source; latest.json stays on GitHub alone, a moving pointer. On main
+    # the pinned files and images of downloads.yml go there too. Of its own job so that the token reaches this one's
+    # steps alone, with no write access to the repository; the tools come from the Build's pinned version, never from
+    # a step of the publish job. Only on github.com, whose Artifactory it is.
+    mirror:
+        needs: [build, publish]
+        if: github.server_url == 'https://github.com'
+        runs-on: ubuntu-26.04
+        timeout-minutes: 45
+        permissions:
+            contents: read
+            actions: read
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The shared build tools and the pinned GraalVM
+              id: pinned-jdk
+              uses: ./.github/actions/pinned-jdk
+
+            - name: The artifact this build uploaded
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  ARTIFACT: ${{ needs.build.outputs.artifact }}
+              run: |
+                  set -eu
+                  [[ "$ARTIFACT" =~ ^[0-9]+$ ]] || { echo "::error::no artifact id: $ARTIFACT"; exit 1; }
+                  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > release.zip
+                  mkdir release
+                  unzip -q release.zip -d release
+                  cd release
+                  sha256sum -c SHA256SUMS
+
+            # The command reads the token from its environment and sends it to the platform's own address alone.
+            - name: The tarball in porelo-files under its digest
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: |
+                  set -eu
+                  [ -n "$JF_URL" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
+                  [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
+                  shopt -s nullglob
+                  tarballs=(release/porelo-host-*.tar.gz)
+                  [ "${#tarballs[@]}" -eq 1 ] && [ ! -L "${tarballs[0]}" ] \
+                      || { echo "::error::expected one tarball in release"; exit 1; }
+                  file=${tarballs[0]##*/}
+                  digest=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
+                  "$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" org.fuin.porelo.release.Main \
+                      artifactory put "${tarballs[0]}" "porelo-files/pinned/$digest/$file"
+
+            # Fetches the images before they are copied; it never sees the token.
+            - name: skopeo, by version
+              if: github.ref == 'refs/heads/main'
+              uses: ./.github/actions/porelo-fetch/packages
+              with:
+                  packages: skopeo=1.21.0~pre1-2build1
+
+            # What is already there is left alone; anything else is fetched from its pinned address, checked against
+            # its digest and uploaded with it.
+            - name: The pinned files and images in the mirrors
+              if: github.ref == 'refs/heads/main'
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: |
+                  set -eu
+                  [ -n "$JF_URL" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
+                  [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
+                  "$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" org.fuin.porelo.release.Main \
+                      pinned-mirror
+
+            # Even after a failure, so what the job fetched is not asked of Central again.
+            - if: always()
+              uses: ./.github/actions/maven-cache-save
+              with:
+                  key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
+
     # As the window's build fetches it: anonymously, following GitHub's redirect, tried again while the new assets
     # settle; with a checkout for the check, and no token.
     snapshot-check:
         needs: publish
         if: github.ref_type == 'branch'
         runs-on: ubuntu-26.04
-        timeout-minutes: 10
+        # Its usual 10 minutes plus the 15 the downloads' rule may spend before it gives up.
+        timeout-minutes: 25
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -229,16 +327,22 @@ jobs:
             - name: The published snapshot, fetched anonymously and checked
               run: |
                   set -euo pipefail
+                  . .github/actions/porelo-fetch/pinned.sh
                   base=$(sed -n 's/^version:[[:blank:]]*\([^[:blank:]#]*\).*/\1/p' galaxy.yml)
                   file=porelo-host-$base.$GITHUB_RUN_NUMBER.tar.gz
                   url=https://github.com/$GITHUB_REPOSITORY/releases/download/snapshot
+                  # Each download by the one rule, which also waits out a server's error; the loop is for a pointer
+                  # that still names the older snapshot while the new assets settle.
                   for attempt in 1 2 3 4 5 6; do
                       got=$RUNNER_TEMP/fetched-$attempt
                       mkdir "$got"
-                      if curl -fsSL --proto '=https' --proto-redir '=https' -o "$got/latest.json" "$url/latest.json" \
+                      if pinned_retry "latest.json" curl -fsSL --proto '=https' --proto-redir '=https' \
+                          -o "$got/latest.json" "$url/latest.json" \
                           && grep -qF "\"file\": \"$file\"" "$got/latest.json" \
-                          && curl -fsSL --proto '=https' --proto-redir '=https' -o "$got/SHA256SUMS" "$url/SHA256SUMS" \
-                          && curl -fsSL --proto '=https' --proto-redir '=https' -o "$got/$file" "$url/$file" \
+                          && pinned_retry "SHA256SUMS" curl -fsSL --proto '=https' --proto-redir '=https' \
+                              -o "$got/SHA256SUMS" "$url/SHA256SUMS" \
+                          && pinned_retry "$file" curl -fsSL --proto '=https' --proto-redir '=https' \
+                              -o "$got/$file" "$url/$file" \
                           && python3 build/check-snapshot.py "$got"; then
                           exit 0
                       fi

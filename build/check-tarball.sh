@@ -18,7 +18,9 @@ if [ -n "$hidden" ]; then
     printf '    %s\n' $hidden >&2
     exit 1
 fi
-for needed in MANIFEST.json FILES.json README.md LICENSE meta/runtime.yml; do
+for needed in MANIFEST.json FILES.json README.md LICENSE meta/runtime.yml roles/base/files/porelo-fetch/pinned.sh \
+    roles/base/files/porelo-fetch/porelo-image.sh roles/base/files/porelo-fetch/porelo-packages.sh \
+    roles/base/files/porelo-fetch/mirrors/ubuntu.list; do
     printf '%s\n' "$listing" | grep -qx "$needed" || { echo "REFUSED: $1 lacks $needed" >&2; exit 1; }
 done
 echo "OK    $1: $(printf '%s\n' "$listing" | wc -l) entries, each one the collection ships"

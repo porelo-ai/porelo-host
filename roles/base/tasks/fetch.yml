@@ -1,0 +1,65 @@
+---
+# The shared download scripts, from the collection's one staged copy into a root-owned folder, and the shared Ubuntu
+# mirror list in the host's package sources, before any other role installs or downloads.
+- name: fetch | Read whether the collection carries the shared download scripts
+  ansible.builtin.stat:
+    path: "{{ role_path }}/files/porelo-fetch/pinned.sh"
+    get_checksum: false
+  register: __base_fetch_staged
+  check_mode: false
+
+- name: fetch | Stop on a collection built without them
+  ansible.builtin.assert:
+    that: __base_fetch_staged.stat.exists
+    fail_msg: >-
+      asked for {{ role_path }}/files/porelo-fetch/pinned.sh, which build/stage-fetch.sh puts there before the
+      collection is built; got none, so nothing was installed
+    quiet: true
+
+- name: fetch | Put the scripts and the mirror lists where every role of up calls them
+  ansible.builtin.copy:
+    src: "{{ role_path }}/files/porelo-fetch/"
+    dest: "{{ __porelo_host_fetch }}/"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+
+# The script's own words are none; the files it writes are what changes, so the run says so by their digest, which
+# leaves out the mirrors' order and priorities, as a mirror that answers late moves in the list and changes nothing. The
+# lists are fetched again when the sources changed or the stamp is missing; the stamp is removed before the change and
+# written after a successful update, so a run that died in between is healed by the next.
+- name: fetch | Point the host's Ubuntu sources at the shared mirror list, with apt's limits, and update the lists
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        root=${PORELO_PACKAGES_ROOT:-}
+        stamp=$1/apt-updated.stamp
+        digest() {
+            {
+                cut -f1 "$root/etc/apt/porelo-mirrors/ubuntu.list" 2>/dev/null | sort || true
+                cat "$root/etc/apt/apt.conf.d/80porelo-fetch" "$root/etc/apt/sources.list.d/ubuntu.sources" \
+                    "$root/etc/apt/sources.list" 2>/dev/null || true
+            } | sha256sum
+        }
+        before=$(digest)
+        stamped=no
+        [ ! -e "$stamp" ] || stamped=yes
+        rm -f "$stamp"
+        bash "$1/porelo-packages.sh" mirrors "$2" >&2
+        after=$(digest)
+        if [ "$before" != "$after" ] || [ "$stamped" = no ]; then
+            . "$1/pinned.sh"
+            pinned_retry "apt-get update" apt-get update -qq -o APT::Update::Error-Mode=any >&2
+            echo lists-updated
+        fi
+        touch "$stamp"
+      - porelo-mirrors
+      - "{{ __porelo_host_fetch }}"
+      - "ubuntu-{{ ansible_facts['distribution_version'] }}"
+  register: __base_fetch_mirrors
+  changed_when: "'lists-updated' in __base_fetch_mirrors.stdout"
+  when: not ansible_check_mode

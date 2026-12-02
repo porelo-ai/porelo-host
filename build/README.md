@@ -2,10 +2,11 @@
 
 What builds and checks the collection; none of it ships. `pom.xml` builds nothing: it names the shared build tools, so
 `../mvnw` takes them from Central by version for the documents' checks. `tools-image` pins the Ansible tools' image by
-digest, and `tools.sh` runs a tool from it on this checkout, through podman, or directly with `HOST_TOOLS_IN_IMAGE=1`
-inside that image, as a Porelo task built from `../porelo.yml` is; `check-tarball.sh` refuses a collection tarball that
+digest, and `tools.sh` runs a tool from it on this checkout, through podman, which loads the image from an archive
+(`HOST_TOOLS_IMAGES`, fetched from its registry and then Artifactory where it is not there) when it lacks it, or
+directly with `HOST_TOOLS_IN_IMAGE=1` inside that image, as a Porelo task built from `../porelo.yml` is; `check-tarball.sh` refuses a collection tarball that
 holds anything the collection does not ship; `molecule.sh` runs the Molecule scenario on a VM it makes and deletes,
-from the cloud image `test-image` pins. `sanity.sh` runs `ansible-test sanity` offline on a copy of the
+from the cloud image `test-image` pins, fetched by its digest with Artifactory second. `sanity.sh` runs `ansible-test sanity` offline on a copy of the
 collection, in an image `sanity/Containerfile` builds on the tools image with the wheels `sanity/requirements.txt`
 takes by hash. `ansible-lint.yml` is ansible-lint's settings; `yamllint-ansible.yml`
 holds the collection's Ansible YAML to two spaces and `yamllint.yml` every other YAML file to four, as `.editorconfig`
@@ -18,6 +19,11 @@ the collection tarball, and no host role installs it. The pool VM's give-back sc
 identities and records exact versions and checksums. Molecule and the move rehearsal copy this set before the first
 up; remote package directories are keyed by its manifest to prevent old artifacts from being reused.
 
+`stage-fetch.sh` copies the shared download scripts and mirror lists from `../.github/actions/porelo-fetch` into the base
+role's untracked `files/porelo-fetch`, so the tarball carries the one copy and `up` puts it on the host; run it before
+each `ansible-galaxy collection build`, which `check-tarball.sh` refuses without it.
+
 `fetch-host-deb.sh <directory>` fetches the newest published `porelo-host` not below the role's floor, with `porelo`
-of the same version, from Porelo's repository, signed by the key with the role's pinned fingerprint, for a Molecule run
-with no local hand-over, as GitHub's runner has none; it prints the `porelo-host` package for `PORELO_HOST_DEB`.
+of the same version, from Porelo's repository, signed by the key with the role's pinned digest and fingerprint, for a
+Molecule run with no local hand-over, as GitHub's runner has none; it prints the `porelo-host` package for
+`PORELO_HOST_DEB`.

@@ -99,7 +99,7 @@ start() {
         status=$?
         trap - EXIT INT TERM
         if [ "$status" != 0 ]; then
-            [ -z "$image" ] || rm -f "$image.part"
+            [ -z "$image" ] || rm -f "$image".??????
             [ -z "$made" ] || "$vm" delete "$name" || true
             left=$(listed)
             if [ -n "$left" ]; then
@@ -117,15 +117,10 @@ start() {
     read -r url digest < "$root/build/test-image"
     printf '%s\n' "$digest" | grep -Eqx '[0-9a-f]{64}' || fail "build/test-image names no SHA-256: $digest"
     image=$cache/${url##*/}.$digest
-    if [ ! -f "$image" ]; then
-        sums=$(curl -fsSL "${url%/*}/SHA256SUMS") || fail "could not read ${url%/*}/SHA256SUMS"
-        printf '%s\n' "$sums" | grep -qx "$digest \*${url##*/}" \
-            || fail "Ubuntu's SHA256SUMS does not name $digest for ${url##*/}"
-        mkdir -p "$cache"
-        curl -fsSL --retry 3 -o "$image.part" "$url" || fail "could not download $url"
-        mv "$image.part" "$image"
-    fi
-    [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$digest" ] || fail "$image does not have the digest $digest"
+    # By the one rule of the shared scripts, Artifactory second; an image already there that matches is kept.
+    mkdir -p "$cache"
+    bash -c '. "$1/.github/actions/porelo-fetch/pinned.sh" && pinned_fetch "$2" "$3" "$4"' fetch "$root" "$url" "$digest" "$image" \
+        || fail "could not fetch $url by its digest $digest"
     base=porelo-host-base-$(printf '%s' "$digest" | cut -c1-12).qcow2
     "$vm" base "$image" "$digest" "$base" >/dev/null
 
@@ -136,6 +131,7 @@ start() {
     ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$state/host_ed25519"
     "$vm" seed "$state" "$name" "$account" "$state/id_ed25519.pub" "$state/host_ed25519"
     if [ -z "$bare" ]; then
+        "$root/build/stage-fetch.sh"
         "$root/build/tools.sh" ansible-galaxy collection build --force --output-path target/rehearsal >/dev/null
         tarball=$(ls "$state"/porelo-host-*.tar.gz)
         stage_packages
@@ -215,6 +211,15 @@ EOF
     else
         on_vm 'cat > /tmp/porelo-host.tar.gz' < "$tarball"
     fi
+    # The shared download scripts, for the host's package calls before the collection is installed.
+    tar --owner=0 --group=0 --mode=u=rwX,go=rX -C "$root/.github/actions/porelo-fetch" -cf "$state/porelo-fetch.tar" .
+    if [ "${rented_mode:-}" = yes ]; then
+        # shellcheck disable=SC2016
+        host_root sh -c '[ "$(cat "$1/owner")" = "$2" ] && cat > "$1/porelo-fetch.tar"' sh "$staging" "$unit" \
+            < "$state/porelo-fetch.tar"
+    else
+        on_vm 'cat > /tmp/porelo-fetch.tar' < "$state/porelo-fetch.tar"
+    fi
     if [ -n "${packages_digest:-}" ]; then
         if [ "${rented_mode:-}" = yes ]; then
             # shellcheck disable=SC2016
@@ -242,8 +247,16 @@ pool_systems=${8:-} pool_accounts=${9:-} jobs=${10:-}
 if [ "$host_name" = rented ]; then [ "$(cat "$staging/owner")" = "$6" ]; fi
 # ssh passes this machine's LC_ALL=C on, and Ansible refuses any locale but UTF-8.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
-apt-get -o DPkg::Lock::Timeout=300 update -qq
-apt-get -o DPkg::Lock::Timeout=300 install -y -qq ansible-core >/dev/null
+# The shared scripts name the distribution's mirror lists and try each call again, as up does on a host.
+install -d -m 0755 /usr/local/lib/porelo-fetch
+# Root sources these, so they keep neither this machine's owner nor its mode.
+tar --no-same-owner -xf "$staging/porelo-fetch.tar" -C /usr/local/lib/porelo-fetch
+rm -f "$staging/porelo-fetch.tar"
+. /usr/local/lib/porelo-fetch/pinned.sh
+. /etc/os-release
+bash /usr/local/lib/porelo-fetch/porelo-packages.sh mirrors "$ID-$VERSION_ID"
+pinned_retry "apt-get update" apt-get -o DPkg::Lock::Timeout=300 -o APT::Update::Error-Mode=any update -qq
+pinned_retry "ansible-core" apt-get -o DPkg::Lock::Timeout=300 install -y -qq ansible-core >/dev/null
 install -m 0600 "$staging/porelo-host.tar.gz" /root/porelo-host.tar.gz
 rm -f "$staging/porelo-host.tar.gz"
 ansible-galaxy collection install --force /root/porelo-host.tar.gz >/dev/null
@@ -548,6 +561,7 @@ rented_up() {
     : > "$state/up-started"
     # A resumed run builds again, perhaps a new version; only this build's tarball may stand.
     rm -f "$state"/porelo-host-*.tar.gz
+    "$root/build/stage-fetch.sh"
     "$root/build/tools.sh" ansible-galaxy collection build --force --output-path target/rented
     tarball=$(ls "$state"/porelo-host-*.tar.gz)
     stage_packages

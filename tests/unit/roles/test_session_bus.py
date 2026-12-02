@@ -12,7 +12,8 @@ ROLES = ROOT / "roles"
 def test_every_runtime_the_roles_set_names_its_session_bus_beside_it():
     """Prevent a role from leaving podman to fall back to the cgroupfs manager, which crun refuses."""
     found = set()
-    for path in sorted([*ROLES.rglob("*.yml"), *ROLES.glob("*/files/*")]):
+    shipped = (path for path in ROLES.glob("*/files/**/*") if path.is_file())
+    for path in sorted([*ROLES.rglob("*.yml"), *shipped]):
         text = path.read_text()
         for runtime in re.findall(
             r"XDG_RUNTIME_DIR[=:] ?\"?(/run/user/(?:\{\{ [^}]+ \}\}|\$\(id -u\)|[^\s\"\\]+))", text

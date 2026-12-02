@@ -1,0 +1,4 @@
+---
+# Where the base role puts the shared download scripts and mirror lists, root's, for every role that fetches something
+# pinned; the same place porelo-machines prepares on a machine it makes.
+__porelo_host_fetch: /usr/local/lib/porelo-fetch

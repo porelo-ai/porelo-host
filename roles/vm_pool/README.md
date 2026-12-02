@@ -7,7 +7,7 @@ existing VM during up. Seed configuration and base-volume upload remain collecti
 base verb. The guest retains the small give-back exception because it has no host package installed. The native
 `pool give-back` takes no arguments and uses the sudo caller when the package is installed.
 
-The host's VM pool: one small VM per run account, made from each system's cloud image by its pinned digest, that
+The host's VM pool: one small VM per run account, made from each system's cloud image by its pinned digest, fetched from its distribution or, when that fails, from the organization's Artifactory by the same digest, that
 `porelo-machines acceptance --pool` rents from through the pool file `/etc/porelo-host/pool/pool.json`
 (porelo-buildtools' `porelo-machines-pool/1`), readable by any job user and holding nothing secret. It runs where the
 host setting `porelo_host_vm_pool` asks for it, on a host with `porelo_host_kvm` true, after the forge; the run key stays on the host (`root:root`, `0600`)

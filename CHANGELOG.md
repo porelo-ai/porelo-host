@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every download of the Build, the release, `build/molecule.sh`, `build/rehearse-move.sh`, `build/fetch-host-deb.sh`
+  and `build/tools.sh` goes through the shared download scripts: the wrapper's Maven, the cloud image and the package
+  key by their pinned digests with Artifactory's `porelo-files` second, the tools image and the forge's images as
+  archives with `porelo-images` second, and the runner's and the Molecule VM's packages from the shared Ubuntu mirror
+  lists with a cache. A mirror or a registry that is down no longer stops them while the other source or a cache holds
+  the content. `downloads.yml` names every outside host and how it is fetched, and the Build runs
+  `porelo-release check-fetches` against it. The Release workflow also writes each published tarball to `porelo-files`
+  under its digest and fills the mirror with the pinned files and images, on github.com; it needs the variable
+  `JF_URL` and the secret `JF_ACCESS_TOKEN`. `PORELO_HOST_MOLECULE_MIRRORS` is gone: the shared list replaces it.
 - The `porelo` role's `tasks_from: give_back_check` holds down's refusal before anything is stopped: work not at its
   central forge and, unless `porelo_host_give_back_people` is false, people still admitted, asked again with the
   follow paused, which resumes on a refusal; so another teardown can share it instead of keeping a copy.
@@ -31,6 +40,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `up` fetches the forge's JDK, the pool's cloud images and Porelo's package key by their digests through the shared
+  rule of the pinned downloads: its own address first, tried again on a 5xx or no answer, then the same file from
+  `porelo-files` by its digest, never a file of another digest. The forge's images are fetched into
+  `forge_image_archives`, now `/var/cache/porelo-host/images` by default, from their registry or from `porelo-images`,
+  and loaded from there. Porelo's key has a pinned digest, `porelo_key_sha256`, beside its fingerprint, and the apt
+  install of a handed-over package set is tried again by the same rule. The pool no longer reads a checksum file.
+- `base` puts the shared download scripts in `/usr/local/lib/porelo-fetch` and points the host's Ubuntu sources at the
+  shared mirror list, with apt's limits, before any package is installed; `build/stage-fetch.sh` stages the one copy
+  from `.github/actions/porelo-fetch` into the collection before it is built, and `build/check-tarball.sh` refuses a
+  tarball without it.
+- The check before `up` passes a host that does not answer when the content it serves is already on the machine, or
+  its second source answers, and says which held; it asks the shared mirror list in place of the machine's own Ubuntu
+  sources, which `up` writes over before it installs.
 - A Molecule run without a local hand-over installs the newest published `porelo-host` not below the floor, with
   `porelo` of the same version, in place of exactly the floor, and fails naming the floor when the index holds none.
 - The host program is held to at least `0.5.1~snapshot.575`, the first snapshot whose Porelo provides agent protocol

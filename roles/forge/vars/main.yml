@@ -41,10 +41,8 @@ __forge_runner_jdk:
     OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
   sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
 __forge_runner_jdk_dir: "/opt/porelo-host/jdk-{{ __forge_runner_jdk.version }}"
-# get_url's words for a fetch that got no answer: no connection, a timeout, a reply broken off, before the body or while
-# it streams ("failed to create temporary content file: " then the network's error, never the disk's).
-__forge_runner_jdk_fetch_unanswered: "^(Connection failure: |Request failed: <urlopen error |Incomplete read\
-  |failed to create temporary content file: (.*timed out|.*Connection (reset|aborted)|.*Broken pipe|IncompleteRead\
-  |EOF))"
 __forge_runner_job_hosts: /opt/porelo-host/runner-job-hosts
 __forge_runner_jdk_job_dir: /opt/porelo-jdk-25
+
+# The directory the role keeps archives in unless the caller names its own; there a damaged archive is fetched again.
+__forge_image_archives_default: /var/cache/porelo-host/images

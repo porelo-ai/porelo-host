@@ -83,36 +83,24 @@
   loop_control:
     label: "{{ item.path }}"
 
-# The pin is the digest the distribution published; a pin no published list names any more is said, not used.
-- name: Read the digests each distribution publishes beside its image
-  ansible.builtin.uri:
-    url: "{{ __vm_pool_images[item].url | dirname }}/{{ __vm_pool_images[item].sums }}"
-    return_content: true
-  loop: "{{ vm_pool_systems }}"
-  register: __vm_pool_sums
-  check_mode: false
-
-- name: Stop on an image pin its distribution does not name
-  ansible.builtin.assert:
-    that: >-
-      item.content.splitlines()
-      | select('search', __vm_pool_images[item.item].url | basename | regex_escape)
-      | select('search', __vm_pool_images[item.item].sha256) | list | length == 1
-    fail_msg: >-
-      {{ __vm_pool_images[item.item].sums }} does not name {{ __vm_pool_images[item.item].sha256 }} for
-      {{ __vm_pool_images[item.item].url | basename }}
-    quiet: true
-  loop: "{{ __vm_pool_sums.results }}"
-  loop_control:
-    label: "{{ item.item }}"
-
+# The pin is the digest the distribution published; it is checked after every fetch, whichever source served the file:
+# the distribution's own address, then the same file from porelo-files by its digest.
 - name: Fetch each system's cloud image by its pinned digest
-  ansible.builtin.get_url:
-    url: "{{ __vm_pool_images[item].url }}"
-    dest: "{{ __vm_pool_dir }}/{{ __vm_pool_images[item].url | basename }}"
-    checksum: "sha256:{{ __vm_pool_images[item].sha256 }}"
-    mode: "0600"
+  ansible.builtin.command:
+    argv:
+      - bash
+      - -c
+      - . "$1/pinned.sh" && pinned_fetch "$2" "$3" "$4"
+      - pinned-fetch
+      - "{{ __porelo_host_fetch }}"
+      - "{{ __vm_pool_images[item].url }}"
+      - "{{ __vm_pool_images[item].sha256 }}"
+      - "{{ __vm_pool_dir }}/{{ __vm_pool_images[item].url | basename }}"
   loop: "{{ vm_pool_systems }}"
+  register: __vm_pool_fetched
+  changed_when: "'taken from the cache, checked against' not in __vm_pool_fetched.stderr"
+  # A check run fetches nothing, as the image archives of the forge.
+  when: not ansible_check_mode
 
 - name: Make each image a base volume of libvirt
   ansible.builtin.shell:

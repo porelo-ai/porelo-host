@@ -19,6 +19,14 @@ if [ "${HOST_TOOLS_IN_IMAGE:-}" = 1 ]; then
     ANSIBLE_COLLECTIONS_PATH=$links PYTHONDONTWRITEBYTECODE=1 exec "$@"
 fi
 command -v podman >/dev/null || { echo "REFUSED: podman is not installed, and it runs the tools" >&2; exit 1; }
+# Where podman lacks the image it is fetched as an archive that keeps its digest, from its registry and then
+# Artifactory, by the one rule of the shared scripts, kept for the next run, and loaded. HOST_TOOLS_IMAGES names the
+# folder the archive lies in, which the Build fills from its cache.
+if ! podman image exists "$image"; then
+    archives=${HOST_TOOLS_IMAGES:-${XDG_CACHE_HOME:-$HOME/.cache}/porelo-host/tools-images}
+    bash "$root/.github/actions/porelo-fetch/porelo-image.sh" fetch "$image" "$archives" >&2
+    bash "$root/.github/actions/porelo-fetch/porelo-image.sh" load "$image" "$archives" >&2
+fi
 work=/work/ansible_collections/porelo/host
 # Only this collection's own variables pass in, so nothing else of the caller's environment reaches the tools.
 # The checkout is mounted where Ansible finds it as the collection porelo.host, so the playbooks name its roles so.

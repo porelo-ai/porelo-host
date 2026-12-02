@@ -17,8 +17,8 @@
     converge_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     converge_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     converge_kvm_asked: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_KVM', default='on') }}"
-    # Ubuntu mirrors to try in this order, checked by build/molecule.sh; none keeps the image's own.
-    converge_mirrors: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_MIRRORS', default='') | split }}"
+    # The shared download scripts of this checkout, which a host's own roles carry too.
+    converge_fetch: "{{ playbook_dir }}/../../../.github/actions/porelo-fetch/"
   tasks:
     # Whether nested virtualization reaches the Molecule VM itself, so a slow pool VM in CI can be told apart.
     - name: Read whether /dev/kvm exists on the Molecule VM
@@ -46,43 +46,32 @@
           runner; build/molecule.sh runs it locally
       when: converge_vm_pool == 'off'
 
-    # apt goes on to the next mirror when one does not answer; the host's check passes when one of them answers.
-    - name: Write the mirror chain the run names, first tried first
+    # The same mirror lists and limits `up` writes on a host, so a mirror that refuses or stalls is left for the next.
+    - name: Copy the shared download scripts onto the VM
       ansible.builtin.copy:
-        dest: /etc/apt/porelo-mirrors.txt
-        content: "{% for mirror in converge_mirrors %}{{ mirror }}\tpriority:{{ loop.index }}\n{% endfor %}"
+        src: "{{ converge_fetch }}"
+        dest: /usr/local/lib/porelo-fetch/
         owner: root
         group: root
-        mode: "0644"
-      when: converge_mirrors | length > 0
+        mode: "u=rwX,go=rX"
+        directory_mode: "0755"
 
-    # The image's own mirrors stay unless the run names a chain.
-    - name: Point the VM's Ubuntu sources at that mirror chain
-      ansible.builtin.replace:
-        path: /etc/apt/sources.list.d/ubuntu.sources
-        regexp: "^URIs: .*$"
-        replace: "URIs: mirror+file:/etc/apt/porelo-mirrors.txt"
-      when: converge_mirrors | length > 0
+    - name: Point apt at the shared Ubuntu mirror lists
+      ansible.builtin.command:
+        cmd: bash /usr/local/lib/porelo-fetch/porelo-packages.sh mirrors ubuntu-26.04
+      changed_when: false
 
-    # A mirror that does not answer fails the run within minutes with apt's own words, not at the job's limit.
-    - name: Make apt give up on a mirror that does not answer
-      ansible.builtin.copy:
-        dest: /etc/apt/apt.conf.d/80porelo-molecule-limits
-        content: |
-          Acquire::http::Timeout "20";
-          Acquire::https::Timeout "20";
-          Acquire::Retries "2";
-        owner: root
-        group: root
-        mode: "0644"
-
+    # Each apt call tried again by the one rule, 15 minutes at most before it fails with apt's own words.
     - name: Install Ubuntu's own ansible-core
-      ansible.builtin.apt:
-        name: ansible-core
-        state: present
-        update_cache: true
-        cache_valid_time: 3600
-      timeout: 600
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          . /usr/local/lib/porelo-fetch/pinned.sh
+          pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
+          pinned_retry "ansible-core" apt-get install -y -qq ansible-core
+        executable: /bin/bash
+        creates: /usr/bin/ansible-playbook
+      timeout: 1800
 
     - name: Copy the collection's tarball onto the host
       ansible.builtin.copy:

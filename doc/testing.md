@@ -96,17 +96,28 @@ requests: about three minutes, the runner adding libvirt by pinned versions firs
 
 ### The forge's images in the Build
 
-The images come from a cache, so the `molecule` job stays green while codeberg.org, code.forgejo.org or docker.io does
-not answer.
+The images come from a cache, from their registry or from Artifactory, so the `molecule` job stays green while
+codeberg.org, code.forgejo.org or docker.io does not answer.
 
 1. A step reads the three pinned references from `roles/forge/vars/main.yml`.
-2. `actions/cache` restores `$RUNNER_TEMP/images` under the key `forge-images-` and the hash of their digests.
-3. An image the cache lacks is fetched once with `skopeo copy --all --preserve-digests` as an OCI archive, whose index
-   keeps the pinned digest, and the cache is saved right after, before the scenario runs.
-4. Each archive's digest is checked against its pin before Molecule gets it as `PORELO_HOST_IMAGES`.
+2. The shared `porelo-fetch/image` action restores `$RUNNER_TEMP/images` from `actions/cache`, keyed by their digests.
+3. An image the cache lacks is fetched as an OCI archive whose index keeps the pinned digest, from its registry
+   first and then from Artifactory's `porelo-images`, each by the one rule of the shared scripts, and the cache is
+   saved right after, before the scenario runs.
+4. Each archive is checked against its digest before Molecule gets it as `PORELO_HOST_IMAGES`.
 
 Only the newest pins stay cached. A new pin makes a new key, so an old key is never restored again. GitHub removes a
 cache entry that no run used for 7 days, so an old digest's entry ages out by itself. No step deletes entries.
+
+### Every other fetch
+
+Each download of the Build, the release and the scripts goes through the shared scripts in
+`.github/actions/porelo-fetch`, and `downloads.yml` names every outside host with how it is fetched: the Ubuntu
+packages from the shared mirror lists and their cache, the cloud images and the package key by their pinned digests
+with Artifactory's `porelo-files` second, and the tools image as an archive loaded by `build/tools.sh`. Maven's
+registries have no second source: GitHub's cache holds what a build resolved, and a cold cache while one is down is a
+red Build. `porelo-release check-fetches` refuses a bare `curl`, `apt-get` or `get_url` in the Build's files and the
+roles.
 
 ### How long it takes
 

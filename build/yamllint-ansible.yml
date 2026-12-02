@@ -11,6 +11,7 @@ ignore: |
     tests/
     mkdocs.yml
     porelo.yml
+    downloads.yml
     target/
     .ansible/
 rules:

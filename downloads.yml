@@ -1,0 +1,141 @@
+# Every outside host this repository's builds, tests and hosts fetch from; the form is porelo-buildtools'
+# doc/downloads-yml.md.
+hosts:
+    # The pinned files, each kept by its digest where it lives and tried by pinned_fetch with Artifactory second. The
+    # GraalVM of the task image is fetched by porelo.yml's own RUN line, which cannot call the shared scripts; the
+    # GraalVM of the Build is porelo-machines' pin.
+    - host: github.com
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - file: roles/forge/vars/main.yml
+            key: __forge_runner_jdk
+    - host: cloud-images.ubuntu.com
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - file: build/test-image
+          - file: roles/vm_pool/vars/main.yml
+            key: __vm_pool_images.ubuntu
+    - host: dl.fedoraproject.org
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - file: roles/vm_pool/vars/main.yml
+            key: __vm_pool_images.fedora
+    # No other file holds the key's digest; the key's fingerprint is pinned beside its address in the porelo role.
+    - host: fuinorg.jfrog.io
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - url: https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public
+            sha256: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
+    - host: repo.maven.apache.org
+      kind: file
+      mechanism: pinned_fetch
+      pins:
+          - file: .mvn/wrapper/maven-wrapper.properties
+            url: distributionUrl
+            sha256: distributionSha256Sum
+
+    # The snapshot the Publish job wrote, read back as the window's build reads it: anonymously, by a call whose
+    # answer the check script judges against the tarball's digest.
+    - host: github.com
+      kind: file
+      mechanism: pinned_retry
+
+    # The images, as OCI archives that keep their digest, with Artifactory second.
+    - host: ghcr.io
+      kind: image
+      mechanism: porelo-image
+      pins:
+          - file: build/tools-image
+          - file: porelo.yml
+            key: image.from
+    - host: codeberg.org
+      kind: image
+      mechanism: porelo-image
+      pins:
+          - file: roles/forge/vars/main.yml
+            key: __forge_image
+    - host: code.forgejo.org
+      kind: image
+      mechanism: porelo-image
+      pins:
+          - file: roles/forge/vars/main.yml
+            key: __forge_runner_image
+    - host: docker.io
+      kind: image
+      mechanism: porelo-image
+      pins:
+          - file: roles/forge/vars/main.yml
+            key: __forge_runner_proxy_image
+
+    # The Ubuntu mirrors of .github/actions/porelo-fetch/mirrors/ubuntu.list, which every package call of a runner,
+    # the Molecule VM and a host goes through.
+    - host: azure.archive.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: archive.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: mirrors.edge.kernel.org
+      kind: package
+      mechanism: porelo-packages
+    - host: ftp.fau.de
+      kind: package
+      mechanism: porelo-packages
+
+    # Porelo's own packages: one source, by decision.
+    - host: fuinorg.jfrog.io
+      kind: package
+      mechanism: none
+      reason: The one source of Porelo's own packages and their signed index, with no second copy, by decision.
+
+    # Maven's registries: GitHub's cache holds what a build resolved, and a cold cache while one is down is a red
+    # Build.
+    - host: repo.maven.apache.org
+      kind: registry
+      mechanism: none
+      reason: GitHub's cache holds what a build resolved; no second source exists.
+    - host: central.sonatype.com
+      kind: registry
+      mechanism: none
+      reason: GitHub's cache holds what a build resolved, snapshots of the shared build tools included; no second
+          source exists.
+
+    # A rehearsal reads the Build's runs of other repositories as anyone may.
+    - host: api.github.com
+      kind: api
+      mechanism: none
+      reason: A rehearsal step reads another repository's newest runs; the answer has no digest and no second source.
+
+# Searched beyond .github/workflows, .github/actions, build/ and porelo.yml.
+check:
+    - roles
+    - playbooks
+
+exempt:
+    - file: porelo.yml
+      reason: A task's image is built from this file, which cannot copy the checkout, so it cannot call the shared
+          scripts; its GraalVM is checked against a digest in the same line.
+    - file: build/move-check.sh
+      reason: Requests the host's own forge on a local address, never an outside host.
+    - file: build/rehearse-steps/story-st40
+      reason: Reads the host's forge on its local socket and another repository's runs on GitHub as anyone may; the
+          answers have no digest and a rehearsal wants the live state, not a cached copy.
+    - file: build/rehearse-steps/story-st326
+      reason: Reads Porelo's own plugin repository as the person installing it would; the answer is the thing under
+          test.
+    - file: playbooks/up.yml
+      reason: Only defaults for the apt module, which fetches nothing here.
+    - file: roles/base/tasks/install.yml
+      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
+    - file: roles/forge/tasks/service.yml
+      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
+    - file: roles/matrix/tasks/main.yml
+      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
+    - file: roles/porelo/tasks/install.yml
+      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
+    - file: roles/vm_pool/tasks/main.yml
+      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.

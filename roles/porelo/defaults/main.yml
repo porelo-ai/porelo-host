@@ -10,10 +10,12 @@ porelo_host_version: "{{ '' if porelo_distribution == 'snapshots' else '0.5.1~sn
 # Root's directory of explicitly supplied local Debian packages; empty uses the signed repository.
 porelo_local_packages: ""
 
-# Porelo's package key, and the fingerprint porelo's getting-started pins for it on a page served from elsewhere: the
+# Porelo's package key, the digest of its file, which is fetched by it and kept in a second source, and the fingerprint
+# porelo's getting-started pins for it on a page served from elsewhere: the
 # key is installed only when it has exactly that fingerprint, and apt then takes only packages it signed.
 porelo_key_url: https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public
 porelo_key_fingerprint: BF27A2FA637F505CAFBE431768D19D175D904415
+porelo_key_sha256: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
 porelo_repository_url: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb
 
 # The person's machine file, uploaded by the interface into the host's setup directory,

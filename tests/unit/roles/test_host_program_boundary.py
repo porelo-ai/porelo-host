@@ -16,6 +16,8 @@ EXCEPTIONS = {
     "porelo-host-measure",
     "porelo-pool-give-back",
 }
+# The shared fetch scripts, whose bytes check-shared holds: this folder, from this one file alone.
+FETCH_FOLDER = ("base/tasks/fetch.yml", "{{ role_path }}/files/porelo-fetch/")
 
 
 def walk_tasks(tasks):
@@ -44,12 +46,16 @@ def test_roles_ship_only_the_stated_program_exceptions():
     }
     assert EXCEPTIONS <= shipped
     offenders = []
+    folders = 0
     for path in paths:
         for task in walk_tasks(yaml.safe_load(path.read_text()) or []):
             copy = task.get("ansible.builtin.copy", task.get("copy", {}))
             source = copy.get("src")
             # A copy on the host itself ships nothing of the collection.
             if source and not copy.get("remote_src"):
+                if (str(path.relative_to(roles)), source) == FETCH_FOLDER and "loop" not in task:
+                    folders += 1
+                    continue
                 items = task.get("loop", [""])
                 if not isinstance(items, list):
                     offenders.append(f"{path.relative_to(ROOT)}: unresolved copy loop {items}")
@@ -77,6 +83,7 @@ def test_roles_ship_only_the_stated_program_exceptions():
                     source = None
                 if source != roles / "check/files/porelo-host-check":
                     offenders.append(f"{path.relative_to(ROOT)}: runs copied script {script}")
+    assert folders == 1, "the fetch scripts' folder is copied by one task"
     assert offenders == [], "Unpackaged host files:\n" + "\n".join(offenders)
 
 

@@ -2,10 +2,10 @@
 # digest, as JAVA_HOME for the rest of the job. The runner's own Java 25 only runs porelo-machines once to install it.
 # Leaves the tools' class path in $RUNNER_TEMP/tools-cp.txt. Needs the repository checked out.
 #
-# The steps are porelo-buildtools' steps-for-build-pom.yml, and pinned.sh beside this file is porelo-buildtools' own,
-# copied unchanged: the GraalVM is kept by its digest, checked again after a cache hit, and tried again by the one
-# rule pinned.sh holds; from https://github.com it goes with the job's token. A job that uses this action needs
-# timeout-minutes of its usual time plus 15, for the rule's waiting.
+# The steps are porelo-buildtools' steps-for-build-pom.yml, with the porelo-fetch folder beside this action copied
+# unchanged: the wrapper's Maven and the GraalVM are kept by their digests, checked again after a cache hit, and tried
+# again by the one rule pinned.sh holds, with Artifactory second; from https://github.com a download goes with the job's
+# token. A job that uses this action needs timeout-minutes of its usual time plus 15, for the rule's waiting.
 name: Pinned GraalVM
 description: Installs the GraalVM porelo-machines pins, checked against its digest, as JAVA_HOME for the rest of the job, and lists the shared build tools' class path.
 # The job saves the Maven cache itself with the maven-cache-save action, as its last step, even when it failed: a
@@ -32,8 +32,7 @@ runs:
         - shell: bash
           run: touch "$RUNNER_TEMP/maven-cache-restored"
 
-        # The wrapper's Maven, fetched once per pin: without it every job fetched it with one wget and no retry, and a
-        # single network hiccup failed a Build (2026-11-06).
+        # The wrapper's Maven, placed once per pin by wrapper-dist.sh and kept here, so a job fetches it only on a miss.
         - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: ~/.m2/wrapper
@@ -44,12 +43,11 @@ runs:
           shell: bash
           run: |
               set -eu
-              . "$GITHUB_ACTION_PATH/pinned.sh"
               [ -n "${JAVA_HOME_25_X64:-}" ] || { echo "::error::this runner has no Java 25"; exit 1; }
               export JAVA_HOME="$JAVA_HOME_25_X64"
-              # The wrapper fetches its Maven once, checks it against distributionSha256Sum and installs it only whole,
-              # so asking it again after a failed fetch is a retry; a cached one answers at once.
-              pinned_retry "the wrapper's Maven" ./mvnw -B -q --version >/dev/null
+              # The wrapper's Maven is a pinned file, fetched by the one rule with the mirror second and placed where
+              # mvnw looks, so mvnw fetches nothing itself; one already there is kept.
+              bash "$GITHUB_ACTION_PATH/../porelo-fetch/wrapper-dist.sh" maven
               ./mvnw -B -q -f build/pom.xml dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/tools-cp.txt"
               # A failure says so: set -e alone would end the step at this assignment without a word.
               sha256=$("$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" \

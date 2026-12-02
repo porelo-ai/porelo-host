@@ -34,6 +34,10 @@ the SSH policy, removing no other key; after that the follow owns the file. See 
 
 ## Behaviour
 
+**Package sources**: `/etc/apt/sources.list.d/ubuntu.sources` is replaced by the shared mirror list, so the host's own
+Ubuntu mirrors are not kept; other sources stay. The lists are updated under the shared retry rule whenever the sources
+changed or the stamp `apt-updated.stamp` in `/usr/local/lib/porelo-fetch` is missing.
+
 **Idempotent**: a second run changes nothing, measured by Molecule's idempotence step. **Check mode**: the reading
 tasks run in it too, so the checks hold; a check run is not tested yet. **Rollback** is not offered: the packages
 stay; the host is given back whole. The `controllers` entry point checks that an existing `base_account`'s user manager

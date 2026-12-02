@@ -1,6 +1,8 @@
 ---
 # One pinned image into an account's rootless podman from the archive forge_image_archives holds for its digest, so its
-# registry need not answer. Without that archive nothing happens here and the pull after it fetches the image.
+# registry need not answer. Without that archive it is fetched into the directory first, from its registry or, when
+# that fails, from porelo-images, each attempt by the pinned downloads' rule; the pull after this is for a host that
+# names no directory.
 # Takes __forge_archive_image (the pinned reference), __forge_archive_account and __forge_archive_environment.
 - name: image | Name the pinned image's archive
   ansible.builtin.set_fact:
@@ -15,7 +17,99 @@
     fail_msg: "{{ __forge_archive_image }} is not a reference pinned by its digest"
     quiet: true
 
+# First, so a host that has the image needs no network and no archive.
+- name: image | Ask podman whether the image is there already
+  ansible.builtin.command:
+    argv: [podman, image, exists, "{{ __forge_archive_image }}"]
+  become: true
+  become_user: "{{ __forge_archive_account }}"
+  environment: "{{ __forge_archive_environment }}"
+  register: __forge_archive_there
+  changed_when: false
+  failed_when: __forge_archive_there.rc not in [0, 1]
+  check_mode: false
+
+# Root copies the archive later: only an account that cannot swap it, or link a secret in its place, may write it.
+# The directory is judged before anything is made or fetched in it, and a directory that is there is never changed.
+- name: image | Read the archives' directory
+  ansible.builtin.stat:
+    path: "{{ forge_image_archives }}"
+    get_checksum: false
+  register: __forge_archive_parent
+
+- name: image | Read the account that runs this play
+  ansible.builtin.command:
+    argv: [id, -u]
+  register: __forge_archive_runner
+  changed_when: false
+  check_mode: false
+
+- name: image | Stop on an archives' directory another account can write
+  ansible.builtin.assert:
+    that:
+      - __forge_archive_parent.stat.isdir
+      - not __forge_archive_parent.stat.islnk
+      - __forge_archive_parent.stat.uid | string == __forge_archive_runner.stdout
+      - not __forge_archive_parent.stat.wgrp
+      - not __forge_archive_parent.stat.woth
+    fail_msg: >-
+      another account can write {{ forge_image_archives }}: it must be the play's account's, writable by it alone
+    quiet: true
+  when: __forge_archive_parent.stat.exists
+
 - name: image | Read whether forge_image_archives holds the image's archive
+  ansible.builtin.stat:
+    path: "{{ forge_image_archives }}/{{ __forge_archive_digest }}.tar"
+    get_checksum: false
+  register: __forge_archive_before
+
+# An archive in a directory the caller named is handed in and only checked below; in the role's own directory it is
+# fetched again where it is missing or damaged, which the fetch decides by the archive's own index and blob.
+- name: image | Fetch the image's archive
+  when:
+    - __forge_archive_there.rc == 1 or __forge_archive_before.stat.exists
+    - not __forge_archive_before.stat.exists or forge_image_archives == __forge_image_archives_default
+    # A check run fetches nothing either.
+    - not ansible_check_mode
+  block:
+    - name: image | Make the archives' directory where it is missing
+      ansible.builtin.file:
+        path: "{{ forge_image_archives }}"
+        state: directory
+        mode: "0755"
+      when: not __forge_archive_parent.stat.exists
+
+    # Again, as another account may have put something in the place of a directory that was missing.
+    - name: image | Read the archives' directory again
+      ansible.builtin.stat:
+        path: "{{ forge_image_archives }}"
+        get_checksum: false
+      register: __forge_archive_made
+
+    - name: image | Stop on a directory another account put there meanwhile
+      ansible.builtin.assert:
+        that:
+          - __forge_archive_made.stat.isdir
+          - not __forge_archive_made.stat.islnk
+          - __forge_archive_made.stat.uid | string == __forge_archive_runner.stdout
+          - not __forge_archive_made.stat.wgrp
+          - not __forge_archive_made.stat.woth
+        fail_msg: >-
+          another account can write {{ forge_image_archives }}: it must be the play's account's, writable by it alone
+        quiet: true
+
+    - name: image | Fetch the archive by the image's digest, its second source asked when its registry fails
+      ansible.builtin.command:
+        argv:
+          - bash
+          - "{{ __porelo_host_fetch }}/porelo-image.sh"
+          - fetch
+          - "{{ __forge_archive_image }}"
+          - "{{ forge_image_archives }}"
+      register: __forge_archive_fetched
+      changed_when: "'taken from the cache, checked against' not in __forge_archive_fetched.stderr"
+
+- name: image | Read the archive again, as the checks below take it
   ansible.builtin.stat:
     path: "{{ forge_image_archives }}/{{ __forge_archive_digest }}.tar"
     get_checksum: false
@@ -28,37 +122,15 @@
     quiet: true
   when: __forge_archive.stat.exists
 
-# Root copies the archive later: only an account that cannot swap it, or link a secret in its place, may write it.
-- name: image | Read the archives' directory
-  ansible.builtin.stat:
-    path: "{{ forge_image_archives }}"
-    get_checksum: false
-  register: __forge_archive_parent
-  when: __forge_archive.stat.exists
-
-- name: image | Read the account that runs this play
-  ansible.builtin.command:
-    argv: [id, -u]
-  register: __forge_archive_runner
-  changed_when: false
-  check_mode: false
-  when: __forge_archive.stat.exists
-
 - name: image | Stop on an archive another account can write
   ansible.builtin.assert:
     that:
-      - __forge_archive_parent.stat.isdir
-      - not __forge_archive_parent.stat.islnk
-      - item.uid | string == __forge_archive_runner.stdout
-      - not item.wgrp
-      - not item.woth
-    fail_msg: "another account can write {{ item.path }}: it must be the play's account's, writable by it alone"
+      - __forge_archive.stat.uid | string == __forge_archive_runner.stdout
+      - not __forge_archive.stat.wgrp
+      - not __forge_archive.stat.woth
+    fail_msg: >-
+      another account can write {{ __forge_archive.stat.path }}: it must be the play's account's, writable by it alone
     quiet: true
-  loop:
-    - "{{ __forge_archive_parent.stat }}"
-    - "{{ __forge_archive.stat }}"
-  loop_control:
-    label: "{{ item.path }}"
   when: __forge_archive.stat.exists
 
 # Before podman is asked anything, so a wrong archive stops every up, not only one that loads.
@@ -91,22 +163,10 @@
   vars:
     __forge_archive_manifests: "{{ (__forge_archive_index.stdout | from_json).manifests | default([]) }}"
 
-- name: image | Ask podman whether the image is there already
-  ansible.builtin.command:
-    argv: [podman, image, exists, "{{ __forge_archive_image }}"]
-  become: true
-  become_user: "{{ __forge_archive_account }}"
-  environment: "{{ __forge_archive_environment }}"
-  register: __forge_archive_there
-  changed_when: false
-  failed_when: __forge_archive_there.rc not in [0, 1]
-  check_mode: false
-  when: __forge_archive.stat.exists
-
 - name: image | Load the image from its archive, checked against its pin
   when:
     - __forge_archive.stat.exists
-    - __forge_archive_there.rc | default(0) == 1
+    - __forge_archive_there.rc == 1
     # A check run pulls nothing either.
     - not ansible_check_mode
   block:

@@ -587,7 +587,7 @@ def event(tool, **values):
         stream.write(json.dumps(dict(tool=tool, **values)) + '\n')
 
 def mapped(value):
-    pattern = r'(?<![\w/.-])/(?:root|etc|run/porelo-rehearsal|proc/cpuinfo|dev/kvm|tmp/porelo-host\.tar\.gz)(?=/|[^\w.-]|$)'
+    pattern = r'(?<![\w/.-])/(?:root|etc|run/porelo-rehearsal|usr/local/lib/porelo-fetch|proc/cpuinfo|dev/kvm|tmp/porelo-host\.tar\.gz)(?=/|[^\w.-]|$)'
     return re.sub(pattern, lambda match: str(guest) + match[0], value)
 
 def alive(pid):
@@ -892,6 +892,13 @@ class RentedServer:
         for path in ("root/.ssh", "etc/ssh/sshd_config.d", "run", "proc", "dev", "tmp"):
             (self.guest / path).mkdir(parents=True, exist_ok=True)
         (self.guest / "etc/ssh/ssh_host_ed25519_key.pub").write_text("ssh-ed25519 AAAAHOST\n")
+        (self.guest / "etc/os-release").write_text('ID=ubuntu\nVERSION_ID="26.04"\n')
+        # The shared download scripts the rehearsal stages on the host are stand-ins that only say they ran: the real
+        # ones would write the machine's own apt sources.
+        fetch = self.root / ".github/actions/porelo-fetch"
+        fetch.mkdir(parents=True)
+        (fetch / "pinned.sh").write_text('pinned_retry() { shift; "$@"; }\n')
+        (fetch / "porelo-packages.sh").write_text("")
         (self.guest / "proc/cpuinfo").write_text("flags : vmx\n" if settings.get("cpu", True) else "flags :\n")
         if settings.get("device", True):
             (self.guest / "dev/kvm").touch()
@@ -933,6 +940,7 @@ class RentedServer:
             command.write_text(f"#!{sys.executable}\n" + RENTED_COMMANDS)
             command.chmod(0o755)
         fake(self.root / "build", "tools.sh", 'exec "$REHEARSAL_TEST_BIN/collection-build" "$@"\n')
+        fake(self.root / "build", "stage-fetch.sh", "exit 0\n")
         for name in ("virsh", "podman", "scp"):
             fake(self.bin, name, f'echo "unexpected {name}" >&2\nexit 99\n')
         self.key = tmp_path / "private key"

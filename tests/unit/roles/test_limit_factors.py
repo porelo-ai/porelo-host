@@ -95,15 +95,6 @@ def test_a_factor_is_a_number_from_0_1_to_100_with_at_most_two_digits_after_the_
 
 
 def test_services_limits_follow_their_factor():
-    assert (
-        field(
-            task(
-                "roles/forge/tasks/runner.yml",
-                "runner | Fetch the JDK once and check its pinned digest before unpacking",
-            )["ansible.builtin.get_url"]["timeout"]
-        )
-        == "120"
-    )
     unit = template("roles/forge/templates/porelo-host-verify@.service.j2")
     hook = template("roles/forge/templates/porelo-forge-pre-receive.j2")
     assert "--max-time 600 " in hook
@@ -164,10 +155,6 @@ def test_polling_limits_follow_their_factor():
 
 
 def test_retries_limits_follow_their_factor():
-    fetch = task(
-        "roles/forge/tasks/runner.yml", "runner | Fetch the JDK once and check its pinned digest before unpacking"
-    )
-    assert (field(fetch["retries"]), field(fetch["delay"])) == ("35", "600")
     for path in [
         "roles/forge/templates/forgejo.container.j2",
         "roles/forge/templates/forgejo-runner.container.j2",
@@ -175,14 +162,6 @@ def test_retries_limits_follow_their_factor():
     ]:
         assert "RestartSec=50\n" in template(path), path
     assert "RestartSec=25\n" in template("roles/vm_pool/templates/porelo-pool-revert.service.j2")
-
-
-def test_a_retry_count_is_rounded_up_and_never_below_one():
-    fetch = task(
-        "roles/forge/tasks/runner.yml", "runner | Fetch the JDK once and check its pinned digest before unpacking"
-    )
-    least = environment().from_string(str(fetch["retries"])).render(__porelo_host_limits={"retries": "0.1"})
-    assert least == "1"
 
 
 def test_the_matrix_gate_gets_the_limits_line_before_its_verb():
