@@ -36,7 +36,7 @@ argument_specs:
       porelo_key_sha256:
         type: str
         default: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
-        description: The sha256 of the key's file, by which it is fetched and its second source is named.
+        description: The sha256 of the key's file, by which it is fetched.
       porelo_key_fingerprint:
         type: str
         default: BF27A2FA637F505CAFBE431768D19D175D904415

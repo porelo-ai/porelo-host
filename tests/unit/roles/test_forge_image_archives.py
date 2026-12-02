@@ -1,6 +1,5 @@
 """Keep the forge's pinned images loadable from archives: before the pull, and only the pinned digest."""
 
-import hashlib
 import io
 import json
 import os
@@ -14,7 +13,6 @@ import yaml
 HERE = Path(__file__).parent
 ROOT = HERE.parents[2]
 ROLE = ROOT / "roles/forge"
-FETCH = ROOT / ".github/actions/porelo-fetch"
 NAME = "codeberg.org/forgejo/forgejo"
 DIGEST = "1" * 64
 IMAGE = f"{NAME}:17.0.0-rootless@sha256:{DIGEST}"
@@ -65,23 +63,21 @@ def test_skopeo_comes_only_with_archives_and_before_the_first_load():
     assert install < position(steps, loads("__forge_image"), "the load of Forgejo's image")
 
 
-def test_a_host_keeps_its_archives_in_one_directory_unless_it_names_none():
-    """Prevent a default that pulls from a registry which may be down, where an archive could have been fetched."""
+def test_without_archives_the_role_pulls_as_before():
+    """Prevent the option changing a host that does not set it."""
     defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
     spec = yaml.safe_load((ROLE / "meta/argument_specs.yml").read_text())
-    own = yaml.safe_load((ROLE / "vars/main.yml").read_text())["__forge_image_archives_default"]
-    assert own == "/var/cache/porelo-host/images"
-    assert defaults["forge_image_archives"] == own
-    assert spec["argument_specs"]["main"]["options"]["forge_image_archives"]["default"] == own
+    assert defaults["forge_image_archives"] == ""
+    assert spec["argument_specs"]["main"]["options"]["forge_image_archives"]["default"] == ""
 
 
 def test_the_digest_is_checked_before_podman_and_the_load_is_checked_after():
-    """Prevent a wrong archive being loaded, and a load whose digest did not survive passing silently."""
+    """Prevent a wrong archive reaching podman, and a load whose digest did not survive passing silently."""
     steps = tasks("image.yml")
     check = position(steps, named("Stop on an archive whose image is not the pinned one"), "the check")
     asked = position(steps, named("Ask podman whether the image is there already"), "the question")
-    block = position(steps, lambda step: "always" in step, "the load")
-    assert asked < check < block, "podman is asked first, so a host that has the image needs nothing else"
+    block = position(steps, lambda step: "block" in step, "the load")
+    assert check < asked < block
     inner = [step["name"] for step in steps[block]["block"]]
     assert inner.index("image | Load the image into the account's podman by its pinned digest") < inner.index(
         "image | Ask podman whether the loaded image answers to its pin"
@@ -107,11 +103,7 @@ def archive(directory, digests, digest_name=DIGEST):
             tar.addfile(entry, io.BytesIO(content))
 
 
-def podman_log(state):
-    return (state / "podman").read_text() if (state / "podman").exists() else ""
-
-
-def fakes(tmp_path, there, image=IMAGE):
+def fakes(tmp_path, there):
     """podman and skopeo that only record: the image is there when `there`, or once skopeo copied it."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -123,7 +115,7 @@ def fakes(tmp_path, there, image=IMAGE):
         # As the real one, `podman unshare <command>` runs the command inside the account's user namespace.
         f'#!/bin/sh\necho "$*" >> {state}/podman\n'
         f'if [ "$1" = unshare ]; then shift; exec "$@"; fi\n'
-        f'[ -e {state}/loaded ] && [ "$*" = "image exists {image}" ]\n'
+        f'[ -e {state}/loaded ] && [ "$*" = "image exists {IMAGE}" ]\n'
     )
     (bin_dir / "skopeo").write_text(
         f'#!/bin/sh\nprintf "%s\\n" "$@" > {state}/skopeo\n'
@@ -134,7 +126,7 @@ def fakes(tmp_path, there, image=IMAGE):
     return bin_dir, state
 
 
-def run(tmp_path, bin_dir, loads_image=True, image=IMAGE, **extra):
+def run(tmp_path, bin_dir, loads_image=True):
     return subprocess.run(
         [
             "ansible-playbook",
@@ -146,9 +138,7 @@ def run(tmp_path, bin_dir, loads_image=True, image=IMAGE, **extra):
                 {
                     "ansible_become": False,
                     "forge_image_archives": str(tmp_path / "images"),
-                    "__forge_archive_image": image,
-                    "__porelo_host_fetch": str(FETCH),
-                    **extra,
+                    "__forge_archive_image": IMAGE,
                 }
             ),
         ],
@@ -172,7 +162,7 @@ def test_an_archive_of_another_digest_is_refused_before_podman_is_asked(tmp_path
     output = done.stdout + done.stderr
     assert done.returncode != 0, output
     assert f"not the pinned sha256:{DIGEST}" in output and "2" * 64 in output
-    assert "unshare" not in podman_log(state) and not (state / "skopeo").exists()
+    assert not (state / "podman").exists() and not (state / "skopeo").exists()
 
 
 @pytest.mark.parametrize("writable", ["directory", "archive"])
@@ -186,7 +176,7 @@ def test_an_archive_another_account_can_write_is_refused_before_it_is_read(tmp_p
     output = done.stdout + done.stderr
     assert done.returncode != 0, output
     assert "another account can write" in output, output
-    assert "unshare" not in podman_log(state) and not (state / "skopeo").exists()
+    assert not (state / "podman").exists() and not (state / "skopeo").exists()
 
 
 def test_an_archive_naming_several_images_is_refused(tmp_path):
@@ -198,77 +188,13 @@ def test_an_archive_naming_several_images_is_refused(tmp_path):
     assert not (state / "skopeo").exists()
 
 
-LAYER = b"the layer"
-
-
-def real_archive(directory):
-    """What a registry serves for one image, a manifest and its layer; returns the manifest's digest."""
-    manifest = json.dumps({"schemaVersion": 2, "layers": [{"digest": "sha256:" + hashlib.sha256(LAYER).hexdigest()}]})
-    directory.mkdir(exist_ok=True)
-    (directory / "manifest.bin").write_bytes(manifest.encode())
-    (directory / "layer.bin").write_bytes(LAYER)
-    return hashlib.sha256(manifest.encode()).hexdigest()
-
-
-def fetching_fakes(tmp_path, serving, image):
-    """skopeo that serves the prepared image only from the sources named in `serving`, as inspect and as copy into a
-    folder, and records every source asked; a sleep that waits for nothing, so the pinned rule's pauses cost no time."""
-    bin_dir, state = fakes(tmp_path, there=False, image=image)
-    served = tmp_path / "served"
-    layer = hashlib.sha256(LAYER).hexdigest()
-    (bin_dir / "skopeo").write_text(
-        "#!/bin/sh\n"
-        'for arg in "$@"; do case $arg in docker://*) from=${arg#docker://} ;; dir:*) dst=${arg#dir:} ;; esac; done\n'
-        'if [ "$1" = inspect ] || [ -n "$from" ]; then\n'
-        f'  [ "$1" != inspect ] || echo "$from" >> {state}/asked\n'
-        f'  case " {" ".join(serving)} " in *" $from "*) ;; *) exit 1 ;; esac\n'
-        f'  [ "$1" != inspect ] || {{ cat {served}/manifest.bin; exit 0; }}\n'
-        f'  mkdir -p "$dst" && cp {served}/manifest.bin "$dst/manifest.json" && cp {served}/layer.bin "$dst/{layer}"\n'
-        "  exit $?\n"
-        "fi\n"
-        f'printf "%s\\n" "$@" > {state}/skopeo\n[ -z "$LOADS" ] || touch {state}/loaded\n'
-    )
-    (bin_dir / "sleep").write_text("#!/bin/sh\n")
-    (bin_dir / "sleep").chmod(0o755)
-    return bin_dir, state
-
-
-def test_a_missing_archive_is_fetched_from_the_registry_and_then_loaded(tmp_path):
-    """Prevent a host whose images are not cached pulling from a registry the fetch could have bypassed."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    done = run(tmp_path, bin_dir, image=image)
+def test_without_the_archive_nothing_is_asked_and_the_pull_follows(tmp_path):
+    """Prevent a missing archive failing the up: the image is pulled as before."""
+    archive(tmp_path / "images", ["2" * 64], digest_name="2" * 64)
+    bin_dir, state = fakes(tmp_path, there=False)
+    done = run(tmp_path, bin_dir)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert (tmp_path / "images" / f"{digest}.tar").is_file()
-    assert (state / "asked").read_text().splitlines() == [f"{NAME}@sha256:{digest}"]
-    assert (state / "skopeo").exists(), "the fetched archive is then loaded"
-
-
-def test_a_registry_that_fails_gives_way_to_porelo_images_by_the_same_digest(tmp_path):
-    """Prevent an up stopping on a registry that is down while porelo-images holds the image."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"fuinorg-porelo-images.jfrog.io/{NAME}@sha256:{digest}"], image)
-    done = run(tmp_path, bin_dir, image=image)
-    assert done.returncode == 0, done.stdout + done.stderr
-    asked = (state / "asked").read_text().splitlines()
-    assert (
-        asked[0] == f"{NAME}@sha256:{digest}" and asked[-1] == f"fuinorg-porelo-images.jfrog.io/{NAME}@sha256:{digest}"
-    )
-    assert (tmp_path / "images" / f"{digest}.tar").is_file()
-
-
-def test_an_image_served_by_neither_source_stops_the_up_naming_both(tmp_path):
-    """Prevent a silent pull from a third place when both sources fail."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [], image)
-    done = run(tmp_path, bin_dir, image=image)
-    output = done.stdout + done.stderr
-    assert done.returncode != 0, output
-    assert "is served by neither" in output and "fuinorg-porelo-images.jfrog.io" in output
-    assert "unshare" not in podman_log(state)
+    assert not (state / "podman").exists() and not (state / "skopeo").exists()
 
 
 def test_the_pinned_archive_is_loaded_under_its_name_and_digest_and_its_copy_removed(tmp_path):
@@ -306,82 +232,3 @@ def test_an_image_already_there_is_not_loaded_again(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     assert not (state / "skopeo").exists()
     assert "changed=0" in done.stdout
-
-
-def test_an_image_podman_has_needs_no_archive_and_no_network(tmp_path):
-    """Prevent an existing host fetching, or failing on a registry that is down, for an image it already has."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [], image)
-    (state / "loaded").touch()
-    done = run(tmp_path, bin_dir, image=image)
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert not (state / "asked").exists() and not (tmp_path / "images").exists()
-
-
-def test_a_directory_another_account_can_write_stops_before_anything_is_fetched_or_changed(tmp_path):
-    """Prevent a fetch into a directory another account can swap files in, and a chmod of one the caller named."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    (tmp_path / "images").mkdir(mode=0o770)
-    (tmp_path / "images").chmod(0o770)
-    done = run(tmp_path, bin_dir, image=image)
-    assert done.returncode != 0 and "another account can write" in done.stdout + done.stderr
-    assert not (state / "asked").exists()
-    assert (tmp_path / "images").stat().st_mode & 0o777 == 0o770 and not list((tmp_path / "images").iterdir())
-
-
-def test_a_caller_directory_is_never_chmodded_where_it_is_there(tmp_path):
-    """Prevent the role changing the mode of a directory it was handed."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    (tmp_path / "images").mkdir()
-    (tmp_path / "images").chmod(0o750)
-    done = run(tmp_path, bin_dir, image=image)
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert (tmp_path / "images").stat().st_mode & 0o777 == 0o750
-
-
-def test_a_directory_that_came_as_a_link_meanwhile_gets_no_archive(tmp_path):
-    """Prevent root fetching into, and copying from, a place another account put there after the first look."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    (tmp_path / "theirs").mkdir()
-    (bin_dir / "id").write_text(
-        f'#!/bin/sh\n[ -e {tmp_path}/images ] || ln -s {tmp_path}/theirs {tmp_path}/images\n/usr/bin/id "$@"\n'
-    )
-    (bin_dir / "id").chmod(0o755)
-    done = run(tmp_path, bin_dir, image=image)
-    assert (tmp_path / "images").is_symlink()
-    assert done.returncode != 0 and "another account can write" in done.stdout + done.stderr
-    assert not (state / "asked").exists() and not list((tmp_path / "theirs").iterdir())
-
-
-def damaged(tmp_path, digest):
-    (tmp_path / "images").mkdir(exist_ok=True)
-    (tmp_path / "images" / f"{digest}.tar").write_bytes(b"not an archive")
-
-
-def test_a_damaged_archive_in_the_roles_own_directory_is_fetched_again(tmp_path):
-    """Prevent a damaged cache blocking every up for good."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    damaged(tmp_path, digest)
-    done = run(tmp_path, bin_dir, image=image, __forge_image_archives_default=str(tmp_path / "images"))
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert (state / "asked").exists()
-
-
-def test_a_damaged_archive_in_a_directory_the_caller_named_stays_refused(tmp_path):
-    """Prevent the role replacing what a caller handed in."""
-    digest = real_archive(tmp_path / "served")
-    image = f"{NAME}:17.0.0-rootless@sha256:{digest}"
-    bin_dir, state = fetching_fakes(tmp_path, [f"{NAME}@sha256:{digest}"], image)
-    damaged(tmp_path, digest)
-    done = run(tmp_path, bin_dir, image=image)
-    assert done.returncode != 0
-    assert not (state / "asked").exists()

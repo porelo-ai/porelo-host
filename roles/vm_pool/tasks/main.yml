@@ -83,24 +83,27 @@
   loop_control:
     label: "{{ item.path }}"
 
-# The pin is the digest the distribution published; it is checked after every fetch, whichever source served the file:
-# the distribution's own address, then the same file from porelo-files by its digest.
+# The pin is the digest the distribution published, checked on every fetch, and a file that has it is not asked for
+# again. Tried again only on a 5xx or no answer, every 2 min for 14 min; a wrong digest fails at once.
 - name: Fetch each system's cloud image by its pinned digest
-  ansible.builtin.command:
-    argv:
-      - bash
-      - -c
-      - . "$1/pinned.sh" && pinned_fetch "$2" "$3" "$4"
-      - pinned-fetch
-      - "{{ __porelo_host_fetch }}"
-      - "{{ __vm_pool_images[item].url }}"
-      - "{{ __vm_pool_images[item].sha256 }}"
-      - "{{ __vm_pool_dir }}/{{ __vm_pool_images[item].url | basename }}"
-  loop: "{{ vm_pool_systems }}"
+  ansible.builtin.get_url:
+    url: "{{ __vm_pool_images[item].url }}"
+    dest: "{{ __vm_pool_dir }}/{{ __vm_pool_images[item].url | basename }}"
+    checksum: "sha256:{{ __vm_pool_images[item].sha256 }}"
+    timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+    mode: "0600"
   register: __vm_pool_fetched
-  changed_when: "'taken from the cache, checked against' not in __vm_pool_fetched.stderr"
-  # A check run fetches nothing, as the image archives of the forge.
-  when: not ansible_check_mode
+  retries: "{{ (7 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (120 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: >-
+    __vm_pool_fetched is succeeded
+    or not (
+      (__vm_pool_fetched.status_code | default(0) | int) >= 500
+      or (__vm_pool_fetched.status_code is not defined
+          and __vm_pool_fetched.msg | default('') is regex(__porelo_host_unanswered)
+          and 'CERTIFICATE_VERIFY_FAILED' not in __vm_pool_fetched.msg | default(''))
+    )
+  loop: "{{ vm_pool_systems }}"
 
 - name: Make each image a base volume of libvirt
   ansible.builtin.shell:

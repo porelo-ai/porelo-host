@@ -40,19 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `up` fetches the forge's JDK, the pool's cloud images and Porelo's package key by their digests through the shared
-  rule of the pinned downloads: its own address first, tried again on a 5xx or no answer, then the same file from
-  `porelo-files` by its digest, never a file of another digest. The forge's images are fetched into
-  `forge_image_archives`, now `/var/cache/porelo-host/images` by default, from their registry or from `porelo-images`,
-  and loaded from there. Porelo's key has a pinned digest, `porelo_key_sha256`, beside its fingerprint, and the apt
-  install of a handed-over package set is tried again by the same rule. The pool no longer reads a checksum file.
-- `base` puts the shared download scripts in `/usr/local/lib/porelo-fetch` and points the host's Ubuntu sources at the
-  shared mirror list, with apt's limits, before any package is installed; `build/stage-fetch.sh` stages the one copy
-  from `.github/actions/porelo-fetch` into the collection before it is built, and `build/check-tarball.sh` refuses a
-  tarball without it.
-- The check before `up` passes a host that does not answer when the content it serves is already on the machine, or
-  its second source answers, and says which held; it asks the shared mirror list in place of the machine's own Ubuntu
-  sources, which `up` writes over before it installs.
+- `up` fetches the forge's JDK, the pool's cloud images and Porelo's package key from their own addresses by their
+  digests, tried again on a 5xx or no answer within `porelo_host_limits_services` and `porelo_host_limits_retries`.
+  Porelo's key has a pinned digest, `porelo_key_sha256`, beside its fingerprint. The pool reads no checksum file.
+- The check before `up` passes a host that does not answer when the file it would serve is already on the machine, and
+  says so.
 - A Molecule run without a local hand-over installs the newest published `porelo-host` not below the floor, with
   `porelo` of the same version, in place of exactly the floor, and fails naming the floor when the index holds none.
 - The host program is held to at least `0.5.1~snapshot.575`, the first snapshot whose Porelo provides agent protocol

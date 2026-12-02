@@ -335,13 +335,10 @@ def test_a_stalled_resolver_cannot_hold_the_check_past_its_clock(tmp_path, monke
 
     monkeypatch.setattr(module.Machine, "reaches", stalled)
     start = time.monotonic()
-    answer = module.run(module.Machine(str(machine(tmp_path)), True), LIMITS, {"forge": True, "image_archives": True})
+    answer = module.run(module.Machine(str(machine(tmp_path)), True), LIMITS, {"forge": True})
     assert time.monotonic() - start < 5
     row = next(row for row in answer["findings"] if row["id"] == "reach_codeberg.org")
-    assert row["state"] == "fail", "three tries of 1 s on one clock"
-    assert row["found"] == (
-        "codeberg.org:443: try 1: no answer in 3 s; second source fuinorg-porelo-images.jfrog.io:443: try 1: no answer in 3 s"
-    )
+    assert row["state"] == "fail" and row["found"] == "try 1: no answer in 3 s", "three tries of 1 s on one clock"
 
 
 @pytest.mark.parametrize(
@@ -475,8 +472,7 @@ def test_every_apt_of_up_waits_for_a_package_run_as_long_as_the_check():
 
     root = Path(__file__).parents[3]
     plays = yaml.safe_load((root / "playbooks/up.yml").read_text())
-    steps = yaml.safe_load((root / "roles/check/tasks/main.yml").read_text())
-    check = next(step for step in steps if step["name"] == "Ask the machine")["ansible.builtin.script"]["cmd"]
+    check = yaml.safe_load((root / "roles/check/tasks/main.yml").read_text())[0]["ansible.builtin.script"]["cmd"]
     waits = {play["module_defaults"]["ansible.builtin.apt"]["lock_timeout"] for play in plays}
     assert len(waits) == 1 and "--wait-packages " + waits.pop() + " " in check
 
@@ -574,141 +570,33 @@ def test_the_pause_between_tries_is_waited_and_follows_the_retries_factor(tmp_pa
     assert slept == [1.0], "two tries at 0.5, one pause of 2 s times 0.5 between them"
 
 
-def refusing(module, monkeypatch, answering=()):
-    """A network where every target is refused but the ones named."""
+def test_a_host_that_is_down_passes_only_when_its_content_is_already_on_the_machine(tmp_path, monkeypatch):
+    """Prevent a second up refused for a download it no longer needs, and a first one let go on without it."""
+    module = load()
 
     def reaches(_self, target):
-        if target not in answering:
+        if target not in {"ghcr.io:443", "central.sonatype.com:443"}:
             raise ConnectionRefusedError
 
     monkeypatch.setattr(module.Machine, "reaches", reaches)
     monkeypatch.setattr(module, "REACH_PAUSE_SECONDS", 0)
+    choices = {"forge": True, "pool": {"systems": ["ubuntu", "fedora"], "accounts": 1, "memory": 1536}}
+    held = LIMITS["reach"]["held"]
+    assert len(held) == 3
 
+    def rows(root):
+        return {row["id"]: row for row in module.run(module.Machine(str(root), True), LIMITS, choices)["findings"]}
 
-def findings(module, root, choices):
-    return {row["id"]: row for row in module.run(module.Machine(str(root), True), LIMITS, choices)["findings"]}
-
-
-FORGE = {
-    "forge": True,
-    "pool": {"systems": ["ubuntu", "fedora"], "accounts": 1, "memory": 1536},
-    "image_archives": True,
-}
-SECOND = "fuinorg.jfrog.io:443"
-IMAGES = "fuinorg-porelo-images.jfrog.io:443"
-
-
-def second_of(host):
-    return {**LIMITS["reach"]["second"], **LIMITS["reach"]["second_images"]}[host]
-
-
-HELD = LIMITS["reach"]["held"]
-
-
-def test_a_host_that_does_not_answer_passes_when_its_second_source_does_and_says_so(tmp_path, monkeypatch):
-    """Prevent an up refused on a host that is down while its content is served by porelo-files."""
-    module = load()
-    refusing(module, monkeypatch, answering={SECOND, IMAGES, "ghcr.io:443", "central.sonatype.com:443"})
-    rows = findings(module, machine(tmp_path), FORGE)
-    for host in {**LIMITS["reach"]["second"], **LIMITS["reach"]["second_images"]}:
-        row = rows["reach_" + host.split(":")[0]]
-        assert row["state"] == "pass", row
-        assert row["found"].startswith(
-            f"second source {second_of(host)} answered; {host}: try 1: ConnectionRefusedError"
-        ), row
-    assert rows["reach_ghcr.io"]["state"] == "pass" and rows["reach_ghcr.io"]["found"] == "ghcr.io:443"
-
-
-def test_a_host_with_nothing_answering_passes_when_its_content_is_already_on_the_machine(tmp_path, monkeypatch):
-    """Prevent a second up refused for a download it no longer needs."""
-    module = load()
-    refusing(module, monkeypatch, answering={"ghcr.io:443", "central.sonatype.com:443"})
     root = machine(tmp_path)
-    for target, path in HELD.items():
+    for target in held:
+        assert rows(root)["reach_" + target.split(":")[0]]["state"] == "fail", target
+    for path in held.values():
         (root / path.lstrip("/")).parent.mkdir(parents=True, exist_ok=True)
         (root / path.lstrip("/")).write_text("held")
-    rows = findings(module, root, FORGE)
-    for target, path in HELD.items():
-        row = rows["reach_" + target.split(":")[0]]
+    found = rows(root)
+    for target, path in held.items():
+        row = found["reach_" + target.split(":")[0]]
         assert row["state"] == "pass" and row["found"].startswith(f"content already on the machine, {path}; "), row
-    # What is not on the machine, with no second source answering, still fails and names both.
-    row = rows["reach_codeberg.org"]
-    assert row["state"] == "fail"
-    assert "codeberg.org:443: try 1: ConnectionRefusedError" in row["found"]
-    assert f"second source {IMAGES}: try 1: ConnectionRefusedError" in row["found"]
-
-
-def test_a_target_without_a_second_source_still_fails_alone(tmp_path, monkeypatch):
-    """Prevent the second source covering what it does not hold, such as the registry of Porelo's own packages."""
-    module = load()
-    refusing(module, monkeypatch, answering={"codeberg.org:443"})
-    rows = findings(module, machine(tmp_path), FORGE)
-    assert rows["reach_fuinorg.jfrog.io"]["state"] == "fail"
-    assert rows["reach_ghcr.io"]["state"] == "fail"
-    # The host that answers is named as before, and a held file never hides a target that answers.
-    assert rows["reach_codeberg.org"]["found"] == "codeberg.org:443"
-
-
-def test_the_shared_mirror_list_replaces_the_machines_own_ubuntu_sources_in_the_check(tmp_path, monkeypatch):
-    """Prevent an up refused on the machine's first Ubuntu mirror, which it writes over before installing."""
-    module = load()
-    root = machine(
-        tmp_path,
-        {
-            "etc/apt/sources.list.d/ubuntu.sources": "Types: deb\nURIs: http://own.ubuntu.com/ubuntu\n",
-            "etc/apt/sources.list": "deb http://old.ubuntu.com/ubuntu noble main\ndeb http://other.example/x y main\n",
-            # up writes over ubuntu.sources and the main list alone, so this one is asked by its update.
-            "etc/apt/sources.list.d/ddebs.list": "deb http://ddebs.ubuntu.com noble main\n",
-        },
-    )
-    refusing(module, monkeypatch, answering={"second.example:80", SECOND})
-    choices = {"package_mirrors": ["http://first.example/ubuntu/", "http://second.example/ubuntu/"]}
-    rows = findings(module, root, choices)
-    assert "reach_own.ubuntu.com" not in rows and "reach_old.ubuntu.com" not in rows
-    assert rows["reach_other.example"]["state"] == "fail", "a source the shared list does not replace stays asked"
-    assert rows["reach_ddebs.ubuntu.com"]["state"] == "fail"
-    shared = rows["reach_mirror+file:shared:ubuntu.list"]
-    assert shared["state"] == "pass" and shared["asked"] == ["first.example:80", "second.example:80"]
-    refusing(module, monkeypatch, answering={SECOND})
-    assert findings(module, root, choices)["reach_mirror+file:shared:ubuntu.list"]["state"] == "fail"
-    # Without the choice the machine's own sources are asked, as the interface's look before up does.
-    assert findings(module, root, {})["reach_own.ubuntu.com"]["state"] == "fail"
-
-
-def test_the_content_the_limits_call_held_is_where_the_roles_put_it():
-    """Prevent the check looking for a file the roles no longer make, which would fail a host that has its content."""
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).parent))
-    from fetching import resolved, role_vars
-
-    forge = resolved(role_vars("forge") | {})
-    assert HELD["github.com:443"] == f"{forge['__forge_runner_jdk_dir']}/bin/java"
-    pool = resolved(role_vars("vm_pool"))
-    for target, system in (("cloud-images.ubuntu.com:443", "ubuntu"), ("dl.fedoraproject.org:443", "fedora")):
-        url = pool["__vm_pool_images"][system]["url"]
-        assert HELD[target] == f"{pool['__vm_pool_dir']}/{url.rsplit('/', 1)[1]}", target
-        assert url.split("/")[2] == target.split(":", maxsplit=1)[0]
-    assert set(LIMITS["reach"]["second"]) >= set(HELD)
-
-
-def test_up_hands_the_check_the_shared_mirror_list():
-    """Prevent the check asking an Ubuntu source that up writes over before it installs."""
-    import yaml
-
-    root = Path(__file__).parents[3]
-    steps = yaml.safe_load((root / "roles/check/tasks/main.yml").read_text())
-    ask = next(step for step in steps if step["name"] == "Ask the machine")
-    assert "porelo-fetch/mirrors/ubuntu.list" in ask["vars"]["__check_choices"]["package_mirrors"]
-
-
-def test_the_forges_image_hosts_have_no_second_source_where_up_pulls_and_docker_has_none_at_all(tmp_path, monkeypatch):
-    """Prevent a pull, or a job's docker.io image, passing the check on a mirror that serves neither."""
-    module = load()
-    refusing(module, monkeypatch, answering={SECOND, IMAGES, "ghcr.io:443", "central.sonatype.com:443"})
-    pulling = findings(module, machine(tmp_path), {**FORGE, "image_archives": False})
-    archived = findings(module, machine(tmp_path), FORGE)
-    for host in ("codeberg.org", "code.forgejo.org"):
-        assert pulling["reach_" + host]["state"] == "fail", host
-        assert archived["reach_" + host]["state"] == "pass", host
-    assert archived["reach_registry-1.docker.io"]["state"] == "fail"
+    # What no file of the machine stands for is refused, a package source of Porelo's own too.
+    for host in ("codeberg.org", "fuinorg.jfrog.io"):
+        assert found["reach_" + host]["state"] == "fail", host

@@ -42,21 +42,29 @@
     group: root
     mode: "0755"
 
-# By the shared rule of the pinned downloads: tried again on a 5xx or no answer for 15 min, then the same file from
-# porelo-files by its digest; a 4xx, a refused certificate and a wrong digest fail at once.
+# Tried again only on what waiting may mend: a 5xx, or no answer (a connection failed, timed out or broken off), every
+# 2 min for 14 min, as a release download may answer 504 for over ten minutes. A 4xx, a refused certificate and a wrong
+# digest fail at once.
 - name: runner | Fetch the JDK once and check its pinned digest before unpacking
-  ansible.builtin.command:
-    argv:
-      - bash
-      - -c
-      - . "$1/pinned.sh" && pinned_fetch "$2" "$3" "$4"
-      - pinned-fetch
-      - "{{ __porelo_host_fetch }}"
-      - "{{ __forge_runner_jdk.url }}"
-      - "{{ __forge_runner_jdk.sha256 }}"
-      - "{{ __forge_runner_jdk_dir }}.tar.gz"
+  ansible.builtin.get_url:
+    url: "{{ __forge_runner_jdk.url }}"
+    dest: "{{ __forge_runner_jdk_dir }}.tar.gz"
+    checksum: "sha256:{{ __forge_runner_jdk.sha256 }}"
+    timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+    owner: root
+    group: root
+    mode: "0644"
   register: __forge_runner_jdk_fetch
-  changed_when: "'taken from the cache, checked against' not in __forge_runner_jdk_fetch.stderr"
+  retries: "{{ (7 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (120 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: >-
+    __forge_runner_jdk_fetch is succeeded
+    or not (
+      (__forge_runner_jdk_fetch.status_code | default(0) | int) >= 500
+      or (__forge_runner_jdk_fetch.status_code is not defined
+          and __forge_runner_jdk_fetch.msg | default('') is regex(__porelo_host_unanswered)
+          and 'CERTIFICATE_VERIFY_FAILED' not in __forge_runner_jdk_fetch.msg | default(''))
+    )
   when: not __forge_runner_jdk_before.stat.exists
 
 - name: runner | Make the pinned JDK's directory

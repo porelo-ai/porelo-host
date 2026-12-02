@@ -17,8 +17,20 @@
     converge_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     converge_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     converge_kvm_asked: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_KVM', default='on') }}"
-    # The shared download scripts of this checkout, which a host's own roles carry too.
+    # The shared download scripts of this checkout, which no host gets.
     converge_fetch: "{{ playbook_dir }}/../../../.github/actions/porelo-fetch/"
+    converge_pinned_fetch:
+      - bash
+      - -c
+      - . /usr/local/lib/porelo-fetch/pinned.sh && pinned_fetch "$1" "$2" "$3"
+      - pinned-fetch
+    converge_jdk: >-
+      {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/forge/vars/main.yml')
+          | from_yaml).__forge_runner_jdk }}
+    converge_jdk_dir: /opt/porelo-host/jdk-{{ converge_jdk.version }}
+    converge_pool: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/vm_pool/vars/main.yml') | from_yaml }}
+    converge_pool_systems: [ubuntu]
   tasks:
     # Whether nested virtualization reaches the Molecule VM itself, so a slow pool VM in CI can be told apart.
     - name: Read whether /dev/kvm exists on the Molecule VM
@@ -46,7 +58,7 @@
           runner; build/molecule.sh runs it locally
       when: converge_vm_pool == 'off'
 
-    # The same mirror lists and limits `up` writes on a host, so a mirror that refuses or stalls is left for the next.
+    # The Build's own mirror lists and limits, never a host's, so a mirror that refuses or stalls is left for the next.
     - name: Copy the shared download scripts onto the VM
       ansible.builtin.copy:
         src: "{{ converge_fetch }}"
@@ -72,6 +84,42 @@
         executable: /bin/bash
         creates: /usr/bin/ansible-playbook
       timeout: 1800
+
+    # A host fetches these from their own addresses alone; the run takes them by the shared rule, second copy included,
+    # so the roles find each file in its place by its digest.
+    - name: Make the folder the forge role keeps the JDK in
+      ansible.builtin.file:
+        path: /opt/porelo-host
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: converge_forge == 'on'
+
+    - name: Fetch the runner's JDK up would ask its own address for
+      ansible.builtin.command:
+        argv: "{{ converge_pinned_fetch + [converge_jdk.url, converge_jdk.sha256, converge_jdk_dir ~ '.tar.gz'] }}"
+        creates: "{{ converge_jdk_dir }}"
+      when: converge_forge == 'on'
+
+    - name: Make the folder the pool role keeps its images in
+      ansible.builtin.file:
+        path: "{{ converge_pool.__vm_pool_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      when: converge_vm_pool == 'on'
+
+    - name: Fetch the pool's images up would ask their own addresses for
+      ansible.builtin.command:
+        argv: >-
+          {{ converge_pinned_fetch + [converge_pool.__vm_pool_images[item].url,
+             converge_pool.__vm_pool_images[item].sha256,
+             converge_pool.__vm_pool_dir ~ '/' ~ (converge_pool.__vm_pool_images[item].url | basename)] }}
+        creates: "{{ converge_pool.__vm_pool_dir }}/{{ converge_pool.__vm_pool_images[item].url | basename }}"
+      loop: "{{ converge_pool_systems }}"
+      when: converge_vm_pool == 'on'
 
     - name: Copy the collection's tarball onto the host
       ansible.builtin.copy:

@@ -128,7 +128,7 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_host_version` | `0.5.1~snapshot.575`; on snapshots empty | Exact Debian version of the host program, from the same source; empty takes the channel's newest. |
 | `porelo_local_packages` | empty | Root's directory of local Debian packages; empty selects the signed repository. |
 | `porelo_key_url` | in `defaults/main.yml` | Where Porelo's package key is fetched from. |
-| `porelo_key_sha256` | in `defaults/main.yml` | The digest of the key's file, which it is fetched by, with a second source. |
+| `porelo_key_sha256` | in `defaults/main.yml` | The digest of the key's file, which it is fetched by. |
 | `porelo_key_fingerprint` | in `defaults/main.yml` | The fingerprint the package key must have. |
 | `porelo_repository_url` | in `defaults/main.yml` | Porelo's apt repository. |
 | `porelo_account` | required (account entry points only) | The account Porelo's tasks run as when an account entry point is called directly. |

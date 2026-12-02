@@ -6,7 +6,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml, vars/fetch.yml]
+  vars_files: [vars/limits.yml]
   # Ubuntu's daily package run starts at an hour nobody chooses, also after the check: as long as the check waits.
   module_defaults:
     ansible.builtin.apt:
@@ -75,7 +75,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml, vars/fetch.yml]
+  vars_files: [vars/limits.yml]
   # Ubuntu's daily package run starts at an hour nobody chooses, also after the check: as long as the check waits.
   module_defaults:
     ansible.builtin.apt:

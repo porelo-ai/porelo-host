@@ -345,25 +345,19 @@ def check_cgroups(machine, findings, limits):
         )
 
 
-# What the base role's shared mirror list replaces in /etc/apt/sources.list, as its own sed names it.
-OWN_SOURCES = re.compile(r"\.ubuntu\.com|apt-mirrors\.txt|deb\.debian\.org|security\.debian\.org")
-
-
-def uris(machine, replaced=False):
-    """Each host:port the machine's package sources in use name, in either form, https on its own port; with
-    replaced, not those the shared mirror list takes the place of."""
+def uris(machine):
+    """Each host:port the machine's package sources in use name, in either form, https on its own port."""
     root = machine.path("")
     text = ""
     for path in glob.glob(machine.path("/etc/apt/sources.list.d/*.sources")):
-        if replaced and path.endswith("/ubuntu.sources"):
-            continue
         for stanza in re.split(r"\n\s*\n", machine.read(path[len(root) :]) or ""):
             if not re.search(r"(?mi)^Enabled:\s*no\s*$", stanza):
                 text += " ".join(re.findall(r"(?mi)^URIs:(.*)$", stanza)) + " "
     for path in [machine.path("/etc/apt/sources.list"), *glob.glob(machine.path("/etc/apt/sources.list.d/*.list"))]:
-        for line in re.findall(r"(?m)^deb(?:-src)?\s+(?:\[[^]]*\]\s+)?(\S+)", machine.read(path[len(root) :]) or ""):
-            if not (replaced and path.endswith("/sources.list") and OWN_SOURCES.search(line)):
-                text += line + " "
+        text += (
+            " ".join(re.findall(r"(?m)^deb(?:-src)?\s+(?:\[[^]]*\]\s+)?(\S+)", machine.read(path[len(root) :]) or ""))
+            + " "
+        )
     return sorted(set(addresses(text))), sorted(set(re.findall(r"mirror\+file:(/\S+)", text)))
 
 
@@ -389,7 +383,7 @@ def mirror_list(machine, path):
 def targets(machine, limits, choices):
     """What the run fetches from: each answers, or the run ends there after changing the machine."""
     reach = limits["reach"]
-    wanted = list(reach["always"]) + uris(machine, bool(choices.get("package_mirrors")))[0]
+    wanted = list(reach["always"]) + uris(machine)[0]
     if choices.get("forge"):
         wanted += reach["forge"]
     for system in (choices.get("pool") or {}).get("systems", []):
@@ -397,36 +391,21 @@ def targets(machine, limits, choices):
     return sorted(set(wanted))
 
 
-def reached(machine, target, reach, answered, tried, seen):
-    """Whether a target is served, and which held: it answered, its content is on the machine, or its second source
-    answered. Only a target whose own answer, whose second source and whose content all fail is refused."""
+def reached(machine, target, held, answered, tried, seen):
+    """Whether a target is served, and how: it answered, or the file it would serve is already on the machine."""
     if answered(target):
         return True, target if seen.get(target) == [None] else tried(target)
-    own = f"{target}: {tried(target)}"
-    path = reach.get("held", {}).get(target)
+    path = held.get(target)
     if path and machine.has(path):
-        return True, f"content already on the machine, {path}; {own}"
-    second = reach.get("second", {}).get(target)
-    if second and answered(second):
-        return True, f"second source {second} answered; {own}"
-    return False, f"{own}; second source {second}: {tried(second)}" if second else tried(target)
+        return True, f"content already on the machine, {path}; {target}: {tried(target)}"
+    return False, tried(target)
 
 
 def check_reach(machine, findings, limits, choices):
     """All at once and against one clock, as a resolver that stalls takes no timeout of the socket's."""
     wanted = targets(machine, limits, choices)
-    # The forge's images have a second source only where up fetches them as archives; a pull, and the jobs' own images
-    # from docker.io, have none.
-    seconds = dict(limits["reach"].get("second", {}))
-    if choices.get("image_archives"):
-        seconds.update(limits["reach"].get("second_images", {}))
-    reach = {**limits["reach"], "second": seconds}
     # apt goes on to the next mirror of a list when one does not answer, so a list needs only one that answers.
-    shared = choices.get("package_mirrors") or []
-    lists = {path: mirror_list(machine, path) for path in uris(machine, bool(shared))[1]}
-    if shared:
-        # Up points the host's Ubuntu sources at this list before it installs anything, so these are what apt will ask.
-        lists["shared:ubuntu.list"] = [found for url in shared for found in addresses(url)]
+    lists = {path: mirror_list(machine, path) for path in uris(machine)[1]}
     for path, mirrors in lists.items():
         if not mirrors:
             findings.check(
@@ -439,7 +418,7 @@ def check_reach(machine, findings, limits, choices):
         for path, mirrors in lists.items():
             findings.add("reach_mirror+file:" + path, "unknown", asked=mirrors, todo="Not asked here.")
         return
-    every = sorted(set(wanted).union(*lists.values(), seconds.values()))
+    every = sorted(set(wanted).union(*lists.values()))
     answers = {}
     tries = machine.reach_tries()
 
@@ -479,13 +458,13 @@ def check_reach(machine, findings, limits, choices):
     # One copy, taken after running: a probe that answers late is judged and named from the same answers.
     seen = {target: list(answers.get(target, [])) for target in every}
     for target in wanted:
-        held, found = reached(machine, target, reach, answered, tried, seen)
+        served, found = reached(machine, target, limits["reach"].get("held", {}), answered, tried, seen)
         findings.check(
             "reach_" + target.rsplit(":", 1)[0],
-            held,
+            served,
             found,
             target,
-            "The machine cannot reach this, nor its second source: look at its network and its provider's firewall.",
+            "The machine cannot reach this: look at its network and its provider's firewall.",
         )
     for path, mirrors in lists.items():
         findings.check(

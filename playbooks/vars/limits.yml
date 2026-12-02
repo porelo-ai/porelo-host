@@ -14,3 +14,8 @@ __porelo_host_limits_line: >-
   {{ 'services=%s,machines=%s,polling=%s,retries=%s' | format(
      __porelo_host_limits.services | default(1.0) | float, __porelo_host_limits.machines | default(1.0) | float,
      __porelo_host_limits.polling | default(1.0) | float, __porelo_host_limits.retries | default(1.0) | float) }}
+# get_url's words for a fetch that got no answer: no connection, a timeout, a reply broken off, before the body or while
+# it streams ("failed to create temporary content file: " then the network's error, never the disk's).
+__porelo_host_unanswered: "^(Connection failure: |Request failed: <urlopen error |Incomplete read\
+  |failed to create temporary content file: (.*timed out|.*Connection (reset|aborted)|.*Broken pipe|IncompleteRead\
+  |EOF))"

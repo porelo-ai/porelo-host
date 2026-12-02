@@ -13,15 +13,6 @@
     ],
     "ubuntu": ["cloud-images.ubuntu.com:443"],
     "fedora": ["dl.fedoraproject.org:443"],
-    "second": {
-      "github.com:443": "fuinorg.jfrog.io:443",
-      "cloud-images.ubuntu.com:443": "fuinorg.jfrog.io:443",
-      "dl.fedoraproject.org:443": "fuinorg.jfrog.io:443"
-    },
-    "second_images": {
-      "codeberg.org:443": "fuinorg-porelo-images.jfrog.io:443",
-      "code.forgejo.org:443": "fuinorg-porelo-images.jfrog.io:443"
-    },
     "held": {
       "github.com:443": "/opt/porelo-host/jdk-25.0.5.1+2/bin/java",
       "cloud-images.ubuntu.com:443": "/var/lib/porelo-host/pool/ubuntu-26.04-server-cloudimg-amd64.img",

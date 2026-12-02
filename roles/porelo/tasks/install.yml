@@ -8,28 +8,27 @@
     group: root
     mode: "0755"
 
-- name: install | Download Porelo's package key by its digest, from porelo-files when its own address fails
-  ansible.builtin.command:
-    argv:
-      - bash
-      - -c
-      - . "$1/pinned.sh" && pinned_fetch "$2" "$3" "$4" && chmod 0644 "$4"
-      - pinned-fetch
-      - "{{ __porelo_host_fetch }}"
-      - "{{ porelo_key_url }}"
-      - "{{ porelo_key_sha256 }}"
-      - /var/cache/porelo-host/porelo-packages.asc
+# Tried again only on a 5xx or no answer, every 2 min for 14 min; a wrong digest fails at once.
+- name: install | Download Porelo's package key by its digest
+  ansible.builtin.get_url:
+    url: "{{ porelo_key_url }}"
+    dest: /var/cache/porelo-host/porelo-packages.asc
+    checksum: "sha256:{{ porelo_key_sha256 }}"
+    timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+    owner: root
+    group: root
+    mode: "0644"
   register: __porelo_key_fetch
-  changed_when: "'taken from the cache, checked against' not in __porelo_key_fetch.stderr"
-  # A check run fetches nothing.
-  when: not ansible_check_mode
-
-- name: install | Read whether the key is there
-  ansible.builtin.stat:
-    path: /var/cache/porelo-host/porelo-packages.asc
-    get_checksum: false
-  register: __porelo_key_file
-  check_mode: false
+  retries: "{{ (7 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (120 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: >-
+    __porelo_key_fetch is succeeded
+    or not (
+      (__porelo_key_fetch.status_code | default(0) | int) >= 500
+      or (__porelo_key_fetch.status_code is not defined
+          and __porelo_key_fetch.msg | default('') is regex(__porelo_host_unanswered)
+          and 'CERTIFICATE_VERIFY_FAILED' not in __porelo_key_fetch.msg | default(''))
+    )
 
 - name: install | Read the key's fingerprint
   ansible.builtin.command:
@@ -37,7 +36,6 @@
   register: __porelo_key
   changed_when: false
   check_mode: false
-  when: __porelo_key_file.stat.exists
 
 - name: install | Stop on a key without the pinned fingerprint
   ansible.builtin.assert:
@@ -47,7 +45,6 @@
       the key at {{ porelo_key_url }} is not the one with the fingerprint {{ porelo_key_fingerprint }}; nothing of
       Porelo is installed
     quiet: true
-  when: __porelo_key_file.stat.exists
 
 - name: install | Install the key for apt
   ansible.builtin.command:
@@ -116,8 +113,7 @@
 - name: install | Install local Porelo packages together with their dependencies
   ansible.builtin.command:  # noqa: command-instead-of-module
     argv: >-
-      {{ ['bash', '-c', '. "$1/pinned.sh" && shift && pinned_retry --attempt 1800 "apt-get install" "$@"',
-          'pinned-retry', __porelo_host_fetch, 'apt-get', 'install', '-y', '-qq', '--allow-downgrades', '--no-remove']
+      {{ ['apt-get', 'install', '-y', '-qq', '--allow-downgrades', '--no-remove']
          + (__porelo_local_packages.files | map(attribute='path') | sort | list)
          + __porelo_pinned_programs + __porelo_newest_programs
          + ['porelo-message-sluice-filter', 'uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}

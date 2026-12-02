@@ -171,7 +171,6 @@ say "$name is up at $address after $(($(date +%s) - started)) s"
 
 # --- the scenario -----------------------------------------------------------------------------------------------------
 work=/work/ansible_collections/porelo/host
-"$root/build/stage-fetch.sh"
 "$root/build/tools.sh" ansible-galaxy collection build --output-path "target/molecule/$run" >/dev/null
 version=$(sed -n 's/^version: *//p' "$root/galaxy.yml")
 cat > "$dir/inventory.yml" <<EOF

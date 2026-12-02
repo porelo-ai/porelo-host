@@ -43,6 +43,3 @@ __forge_runner_jdk:
 __forge_runner_jdk_dir: "/opt/porelo-host/jdk-{{ __forge_runner_jdk.version }}"
 __forge_runner_job_hosts: /opt/porelo-host/runner-job-hosts
 __forge_runner_jdk_job_dir: /opt/porelo-jdk-25
-
-# The directory the role keeps archives in unless the caller names its own; there a damaged archive is fetched again.
-__forge_image_archives_default: /var/cache/porelo-host/images

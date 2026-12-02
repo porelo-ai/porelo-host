@@ -93,7 +93,6 @@ jobs:
             - name: The tarball, holding only what the collection ships
               run: |
                   set -eu
-                  build/stage-fetch.sh
                   build/tools.sh ansible-galaxy collection build --output-path target
                   build/check-tarball.sh target/porelo-host-*.tar.gz
 

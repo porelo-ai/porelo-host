@@ -84,7 +84,7 @@ def tasks(path):
 
 
 def test_up_hands_the_setting_to_the_check_and_both_budgets():
-    check = next(task for task in tasks("roles/check/tasks/main.yml") if task["name"] == "Ask the machine")
+    check = tasks("roles/check/tasks/main.yml")[0]
     assert "porelo_host_work_share" in check["vars"]["__check_choices"]["share_percent"]
     capacity = (ROOT / "roles/forge/tasks/capacity.yml").read_text()
     assert 'share_percent: "{{ porelo_host_work_share' in capacity

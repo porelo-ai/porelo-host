@@ -940,7 +940,6 @@ class RentedServer:
             command.write_text(f"#!{sys.executable}\n" + RENTED_COMMANDS)
             command.chmod(0o755)
         fake(self.root / "build", "tools.sh", 'exec "$REHEARSAL_TEST_BIN/collection-build" "$@"\n')
-        fake(self.root / "build", "stage-fetch.sh", "exit 0\n")
         for name in ("virsh", "podman", "scp"):
             fake(self.bin, name, f'echo "unexpected {name}" >&2\nexit 99\n')
         self.key = tmp_path / "private key"

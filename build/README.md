@@ -19,10 +19,6 @@ the collection tarball, and no host role installs it. The pool VM's give-back sc
 identities and records exact versions and checksums. Molecule and the move rehearsal copy this set before the first
 up; remote package directories are keyed by its manifest to prevent old artifacts from being reused.
 
-`stage-fetch.sh` copies the shared download scripts and mirror lists from `../.github/actions/porelo-fetch` into the base
-role's untracked `files/porelo-fetch`, so the tarball carries the one copy and `up` puts it on the host; run it before
-each `ansible-galaxy collection build`, which `check-tarball.sh` refuses without it.
-
 `fetch-host-deb.sh <directory>` fetches the newest published `porelo-host` not below the role's floor, with `porelo`
 of the same version, from Porelo's repository, signed by the key with the role's pinned digest and fingerprint, for a
 Molecule run with no local hand-over, as GitHub's runner has none; it prints the `porelo-host` package for

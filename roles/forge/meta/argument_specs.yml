@@ -28,12 +28,11 @@ argument_specs:
         description: The browser's host name, <porelo_host_name>.localhost by default.
       forge_image_archives:
         type: str
-        default: /var/cache/porelo-host/images
+        default: ""
         description: >-
           An absolute directory on the host with pinned images as OCI archives, each named <digest>.tar, both owned by
-          the account that runs up and writable by it alone; an image whose archive is not there is fetched into it,
-          from its registry or from porelo-images, and each is loaded, checked against its pin, instead of pulled.
-          Empty pulls every image.
+          the account that runs up and writable by it alone; an image whose archive is there is loaded, checked against
+          its pin, instead of pulled. Empty pulls every image.
       forge_http_port:
         type: int
         default: 3000

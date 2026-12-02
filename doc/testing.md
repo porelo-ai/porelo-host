@@ -116,8 +116,10 @@ Each download of the Build, the release and the scripts goes through the shared 
 packages from the shared mirror lists and their cache, the cloud images and the package key by their pinned digests
 with Artifactory's `porelo-files` second, and the tools image as an archive loaded by `build/tools.sh`. Maven's
 registries have no second source: GitHub's cache holds what a build resolved, and a cold cache while one is down is a
-red Build. `porelo-release check-fetches` refuses a bare `curl`, `apt-get` or `get_url` in the Build's files and the
-roles.
+red Build. `porelo-release check-fetches` refuses a bare `curl` or `apt-get` in the Build's files.
+
+The second copies serve this project's builds, tests and releases alone. A role fetches each file from its own address
+by its digest; a Molecule run puts the runner's JDK and the pool's images where the roles look before `up`.
 
 ### How long it takes
 

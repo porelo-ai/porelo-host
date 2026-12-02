@@ -1,4 +1,4 @@
-# Every outside host this repository's builds, tests and hosts fetch from; the form is porelo-buildtools'
+# Every outside host this repository's builds, tests and releases fetch from; the form is porelo-buildtools'
 # doc/downloads-yml.md.
 hosts:
     # The pinned files, each kept by its digest where it lives and tried by pinned_fetch with Artifactory second. The
@@ -72,7 +72,7 @@ hosts:
             key: __forge_runner_proxy_image
 
     # The Ubuntu mirrors of .github/actions/porelo-fetch/mirrors/ubuntu.list, which every package call of a runner,
-    # the Molecule VM and a host goes through.
+    # and the Molecule VM goes through.
     - host: azure.archive.ubuntu.com
       kind: package
       mechanism: porelo-packages
@@ -110,11 +110,6 @@ hosts:
       mechanism: none
       reason: A rehearsal step reads another repository's newest runs; the answer has no digest and no second source.
 
-# Searched beyond .github/workflows, .github/actions, build/ and porelo.yml.
-check:
-    - roles
-    - playbooks
-
 exempt:
     - file: porelo.yml
       reason: A task's image is built from this file, which cannot copy the checkout, so it cannot call the shared
@@ -127,15 +122,3 @@ exempt:
     - file: build/rehearse-steps/story-st326
       reason: Reads Porelo's own plugin repository as the person installing it would; the answer is the thing under
           test.
-    - file: playbooks/up.yml
-      reason: Only defaults for the apt module, which fetches nothing here.
-    - file: roles/base/tasks/install.yml
-      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
-    - file: roles/forge/tasks/service.yml
-      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
-    - file: roles/matrix/tasks/main.yml
-      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
-    - file: roles/porelo/tasks/install.yml
-      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.
-    - file: roles/vm_pool/tasks/main.yml
-      reason: The apt module, under the limits and the mirror list the base role writes before any package is installed.

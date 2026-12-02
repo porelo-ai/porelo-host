@@ -1,21 +1,6 @@
 ---
 # The one check, the same the interface sends before it installs anything: every finding at once, so a person who has
 # to change the machine does it once. See roles/check/README.md for what it cannot know.
-- name: Read whether the collection carries the shared Ubuntu mirror list
-  ansible.builtin.stat:
-    path: "{{ role_path }}/../base/files/porelo-fetch/mirrors/ubuntu.list"
-    get_checksum: false
-  register: __check_mirror_list
-  check_mode: false
-
-- name: Stop on a collection built without it
-  ansible.builtin.assert:
-    that: __check_mirror_list.stat.exists
-    fail_msg: >-
-      asked for the base role's files/porelo-fetch/mirrors/ubuntu.list, which build/stage-fetch.sh puts there before the
-      collection is built; got none, so nothing was installed
-    quiet: true
-
 - name: Ask the machine
   ansible.builtin.script:
     cmd: >-
@@ -42,12 +27,6 @@
            if porelo_host_vm_pool is defined else none }}
       # Only what binds on the host; the forge's others live in its containers' own networks.
       ports: "{{ [forge_git_port | default(3001) | int] if porelo_host_forge | default(false) else [] }}"
-      # Whether up fetches the forge's images as archives, which their second source serves; an empty directory pulls.
-      image_archives: "{{ (forge_image_archives | default('archives')) | length > 0 }}"
-      # The shared list up writes into the host's Ubuntu sources before it installs; one that answers is enough.
-      package_mirrors: >-
-        {{ lookup('ansible.builtin.file', role_path ~ '/../base/files/porelo-fetch/mirrors/ubuntu.list').splitlines()
-           | map('trim') | reject('equalto', '') | map('split') | map('first') | list }}
   register: __check_answer
   changed_when: false
   failed_when: false
