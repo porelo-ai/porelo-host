@@ -367,3 +367,83 @@ def test_fetch_host_deb_reads_a_plain_version_and_goes_on_to_the_key(tmp_path):
     names = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())
     assert "pinned_var __porelo_host_floor" in (ROOT / "build/fetch-host-deb.sh").read_text()
     assert re.fullmatch(r"[0-9][A-Za-z0-9.+~-]*", names["__porelo_host_floor"])
+
+
+def choose(tmp_path, floor, host, porelo=None, broken=False):
+    """Run the fetch's version choice against a stand-in apt-cache holding the named versions."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    index = {"porelo-host": host, "porelo": host if porelo is None else porelo}
+    rows = "\n".join(
+        f'[ "$last" = {name} ] && {{'
+        + "".join(f" echo ' {name} | {v} | https://x snapshots/main amd64 Packages';" for v in versions)
+        + " :; }"
+        for name, versions in index.items()
+    )
+    stub = bin_dir / "apt-cache"
+    stub.write_text(f"#!/bin/sh\nfor last; do :; done\n{rows}\nexit {100 if broken else 0}\n")
+    stub.chmod(0o755)
+    # The tools image has no dpkg; the stand-in orders the snapshot numbers the fixtures use, never real Debian rules.
+    compare = bin_dir / "dpkg"
+    compare.write_text(
+        f"#!{sys.executable}\nimport operator, sys\n"
+        "assert sys.argv[1] == '--compare-versions'\n"
+        "def key(v):\n"
+        "    # As dpkg, which only warns of a malformed version and lets it win.\n"
+        "    parts = v.replace('~snapshot.', '.').split('.')\n"
+        "    return tuple(int(p) for p in parts) if all(p.isdigit() for p in parts) else (999,)\n"
+        "ops = {'ge': operator.ge, 'gt': operator.gt}\n"
+        "sys.exit(0 if ops[sys.argv[3]](key(sys.argv[2]), key(sys.argv[4])) else 1)\n"
+    )
+    compare.chmod(0o755)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "FETCH_HOST_DEB_FUNCTIONS_ONLY": "1"}
+    script = ROOT / "build/fetch-host-deb.sh"
+    return subprocess.run(
+        ["sh", "-c", '. "$1"; newest_version "$2" -q', "sh", str(script), floor],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+
+
+FLOOR = "0.5.1~snapshot.575"
+
+
+def test_fetch_takes_the_newest_version_not_below_the_floor(tmp_path):
+    """Prevent the Molecule run testing the floor while hosts install the newest host program."""
+    done = choose(tmp_path, FLOOR, ["0.5.1~snapshot.575", "0.5.1~snapshot.616", "0.5.1~snapshot.600"])
+    assert done.stdout == "0.5.1~snapshot.616\n", done
+
+
+def test_fetch_takes_the_floor_itself_when_nothing_newer_is_there(tmp_path):
+    """Prevent a red run while the floor is the newest version published."""
+    assert choose(tmp_path, FLOOR, [FLOOR]).stdout == FLOOR + "\n"
+
+
+def test_fetch_fails_when_the_index_cannot_be_listed(tmp_path):
+    """Prevent a broken apt-cache passing for an index that holds nothing."""
+    done = choose(tmp_path, FLOOR, [FLOOR], broken=True)
+    assert done.returncode != 0 and done.stdout == ""
+    assert "apt-cache cannot list" in done.stderr, done
+
+
+def test_fetch_skips_a_host_version_without_porelo_at_it(tmp_path):
+    """Prevent pairing the newest host program with a porelo that was never published beside it."""
+    host = ["0.5.1~snapshot.575", "0.5.1~snapshot.616", "0.5.1~snapshot.620"]
+    done = choose(tmp_path, FLOOR, host, porelo=["0.5.1~snapshot.575", "0.5.1~snapshot.616"])
+    assert done.stdout == "0.5.1~snapshot.616\n", done
+
+
+def test_fetch_ignores_index_lines_that_are_no_plain_version(tmp_path):
+    """Prevent an index answer reaching apt's download as an option or a command."""
+    done = choose(tmp_path, FLOOR, ["--print-uris", "9;echo", "0.5.1~snapshot.616"])
+    assert done.stdout == "0.5.1~snapshot.616\n", done
+
+
+@pytest.mark.parametrize("host", [[], ["0.5.1~snapshot.574", "0.4.0~snapshot.900"]])
+def test_fetch_fails_naming_the_floor_when_nothing_reaches_it(tmp_path, host):
+    """Prevent a run that silently tests nothing newer than a floor the index no longer reaches."""
+    done = choose(tmp_path, FLOOR, host)
+    assert done.returncode != 0 and done.stdout == ""
+    assert FLOOR in done.stderr, done

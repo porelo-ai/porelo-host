@@ -28,7 +28,7 @@ started on (`qemu:///system`, pool `images`, network `default`).
 - Both program pins come from Debian metadata, independently of the collection version.
 - The staged package manifest selects a separate root-owned directory on the VM, and up installs from there.
 - A local run takes the package from `PORELO_HOST_DEB`, a hand-over or `build/fetch-host-deb.sh`; GitHub's runner
-  fetches the pinned one.
+  fetches the newest one not below the role's floor.
 
 ### The default and the pool scenario
 

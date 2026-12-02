@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A Molecule run without a local hand-over installs the newest published `porelo-host` not below the floor, with
+  `porelo` of the same version, in place of exactly the floor, and fails naming the floor when the index holds none.
 - The host program is held to at least `0.5.1~snapshot.575`, the first snapshot whose Porelo provides agent protocol
   6, which every published agent requires; a host handed local packages of that floor no longer has to remove an
   installed agent on a second `up` to put back an older Porelo.
