@@ -78,7 +78,7 @@
       ansible.builtin.shell:
         cmd: |
           set -eu
-          # Become's terminal stops a retried apt-get that sets it, since each attempt runs in a group of its own.
+          # Become's terminal stops a retried package tool that sets it, since each attempt runs in a group of its own.
           exec </dev/null
           export DEBIAN_FRONTEND=noninteractive
           . /usr/local/lib/porelo-fetch/pinned.sh
