@@ -78,6 +78,9 @@
       ansible.builtin.shell:
         cmd: |
           set -eu
+          # Become's terminal stops a retried apt-get that sets it, since each attempt runs in a group of its own.
+          exec </dev/null
+          export DEBIAN_FRONTEND=noninteractive
           . /usr/local/lib/porelo-fetch/pinned.sh
           pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
           pinned_retry "ansible-core" apt-get install -y -qq ansible-core
