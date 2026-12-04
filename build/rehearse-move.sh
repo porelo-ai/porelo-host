@@ -849,6 +849,36 @@ sys.exit(0 if person.get("state") == "active" and any(row.get("project") == sys.
     done
 }
 
+# Puts the central token on standard input into the person's Porelo as the credential the host's push finds by need: a
+# git push by the person at github.com, the organization repository's forge. Its adapter is chosen as Porelo chooses
+# one: among the adapters the person's `porelo forge list` describes, a git form naming github.com before a form for
+# any host, Porelo's own git where none covers it, and two alike a refusal. The same id again replaces the value.
+central_credential() {
+    adapter=$(on_person porelo forge list --json < /dev/null | python3 -Ic 'import json, re, sys
+origin = "https://github.com/"
+named, any_host = [], []
+for row in json.load(sys.stdin).get("adapters", []):
+    description = row.get("description") if isinstance(row, dict) else None
+    name = row.get("adapter") if isinstance(row, dict) else None
+    if not isinstance(description, dict) or not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
+        continue
+    forms = [form.lower() for form in description.get("git") or [] if isinstance(form, str)]
+    if origin in forms:
+        named.append(name)
+    elif "https://<host>/" in forms:
+        any_host.append(name)
+for found in (named, any_host):
+    if len(found) > 1:
+        print("adapters " + ", ".join(sorted(found)) + " cover github.com alike, so Porelo would refuse both")
+        sys.exit(1)
+    if found:
+        print(found[0])
+        sys.exit(0)
+print("git")') || { echo "no adapter for the central token: ${adapter:-porelo forge list gave the person no answer}"; return 1; }
+    on_person porelo credentials declare --id central-forge --instance "$adapter@https://github.com/" --holder PERSON \
+        --kind token --json
+}
+
 rented_stop() {
     if [ ! -f "$state/vault-passphrase" ]; then
         (umask 077; head -c 32 /dev/urandom | base64 > "$state/vault-passphrase")
@@ -858,12 +888,9 @@ rented_stop() {
     printf 'vault-new %s\n' "$encoded" | on_person porelo host stop-secrets --stdin vault-new
     encoded=''
     on_person porelo host forge-token --if-forge
-    # The client names the central token's vault entry after the forge's name, as forge.conf gives it.
-    forge=$(on_rented sed -n 's/^name=//p' /etc/porelo-host/forge.conf)
-    case $forge in ''|*[!a-z0-9.-]*) echo "no forge name in forge.conf: $forge"; return 1 ;; esac
     token=$("$central_token") || { echo 'the central token program failed'; return 1; }
     [ -n "$token" ] || { echo 'the central token program gave nothing'; return 1; }
-    printf '%s\n' "$token" | on_person porelo vault put --json "$forge.central"
+    printf '%s' "$token" | central_credential
     token=''
 }
 
@@ -914,9 +941,6 @@ rented_push_pull() {
 
 # The measurement: the answers go into the report as they come, the token itself never.
 rented_refused_token() {
-    # The client names the central token's vault entry after the forge's name, as forge.conf gives it.
-    forge=$(on_rented sed -n 's/^name=//p' /etc/porelo-host/forge.conf)
-    case $forge in ''|*[!a-z0-9.-]*) echo "no forge name in forge.conf: $forge"; return 1 ;; esac
     out=$report/refused-token.answers
     : > "$out"
     measured=0
@@ -951,7 +975,7 @@ print(next(iter(names(json.load(open(sys.argv[1])))), ""))' "$report/central-sta
     token=$("$central_token") || { echo 'the central token program failed'; return 1; }
     [ -n "$token" ] || { echo 'the central token program gave nothing'; return 1; }
     # A token the central forge refuses, then the run's own again; a printf of a fixed text, no secret.
-    if printf 'porelo-rehearsal-refused-token\n' | on_person porelo vault put --json "$forge.central" > /dev/null; then
+    if printf 'porelo-rehearsal-refused-token' | central_credential > /dev/null; then
         answer 1 'with a refused token' "$repository"
         grep -q 'refused authentication (HTTP 401)' "$report/refused-token.out" \
             || { echo 'the refused push does not name the 401'; measured=1; }
@@ -960,7 +984,7 @@ print(next(iter(names(json.load(open(sys.argv[1])))), ""))' "$report/central-sta
     fi
     restored=no
     for attempt in 1 2 3; do
-        if printf '%s\n' "$token" | on_person porelo vault put --json "$forge.central" > /dev/null; then
+        if printf '%s' "$token" | central_credential > /dev/null; then
             restored=yes
             break
         fi

@@ -769,9 +769,10 @@ If it cannot move, as local `main` holds commits central lacks or other files di
 - A repository's address on the host is `http://127.0.0.1:<git_port>/<project>/<name>.git`, with `git_port` from the
   host card and `<name>` the repository's name at the central forge, which the project file's `central` names. The host
   derives the address, and no project file holds it.
-- Beside it the host's file for the project names the Builds a task here reads: `builds`, `{"forge": "forgejo", "api":
-  "http://127.0.0.1:<git_port>/api/v1", "credential": "<forge>.person", "logs": "failure"}`, with the credential held
-  in Porelo-Vault. A guarded project's `project.yml` names nothing of the host.
+- Beside it the host's file for the project names the Builds a task here reads: `builds`, `{"adapter": "forgejo",
+  "address": "http://127.0.0.1:<git_port>/", "api": "http://127.0.0.1:<git_port>/api/v1", "logs": "failure"}`; the
+  person's token at that address is found by need, the credential `host-<forge>-person` in Porelo-Vault. A guarded
+  project's `project.yml` names nothing of the host.
 - Without `fetch_from` there is no `builds`, and a forge.conf whose `name` does not read leaves it out with a line
   saying so.
 

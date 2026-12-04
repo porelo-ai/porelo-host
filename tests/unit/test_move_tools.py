@@ -279,7 +279,7 @@ def test_an_invalid_repository_list_is_asked_of_no_repository(tmp_path, porelo, 
         (dict(repos_status="401"), "last push", "HTTP 401 for orgs/porelo/repos"),
         (dict(repos_status="403"), "last push", "HTTP 403 for orgs/porelo/repos"),
         (dict(pulls_status="404"), "pull request", "HTTP 404 for repos/porelo/porelo-sluice/pulls"),
-        (dict(credential_code="1"), "last push", "the vault gave no token for forge.example.person"),
+        (dict(credential_code="1"), "last push", "the vault gave no token for http://127.0.0.1:3022"),
         (
             dict(
                 git_code="128",
@@ -343,10 +343,11 @@ def test_the_forge_is_read_with_the_persons_vault_answering_git_and_no_token_in_
     assert any("http://127.0.0.1:3022/porelo/porelo-sluice.git" in line for line in git), git
     for line in git:
         assert "@" not in line and "--symref" in line and "--heads" not in line, "Git also advertises the default"
-        assert "credential.http://127.0.0.1:3022.helper=!porelo vault credential --entry forge.example.person" in line
+        assert "credential.http://127.0.0.1:3022.helper=!porelo vault credential --for http://127.0.0.1:3022" in line
     asked = calls.read_text()
     assert any(line.startswith("curl ") for line in asked.splitlines()), "the API also uses the person's credential"
-    assert "vault credential --entry forge.example.person" in asked
+    assert "vault credential --for http://127.0.0.1:3022" in asked
+    assert "--entry" not in asked, "Porelo finds the forge's token by its address, never by an entry's name"
     assert "synthetic-person-token" not in asked, "no fake receives the credential in its argument list"
     assert "synthetic-person-token" not in done.stdout + done.stderr, "the credential stays out of check output"
     assert "forge-token" not in asked and "sudo" not in asked
@@ -844,7 +845,12 @@ elif name == 'porelo':
     for line in given.splitlines():
         if line.startswith('vault-new '):
             (base / 'given-passphrase').write_text(line.split(' ', 1)[1])
-    if args[:2] == ['vault', 'put']:
+    if args[:2] == ['forge', 'list']:
+        print(json.dumps(settings.get('forges', dict(adapters=[
+            dict(adapter='forgejo', builtIn=False, description=dict(git=['https://<host>/'])),
+            dict(adapter='github', builtIn=False, description=dict(git=['https://github.com/'])),
+            dict(adapter='broken', builtIn=False, description=None, refused='no answer')]))))
+    if args[:2] == ['credentials', 'declare']:
         if 'porelo-rehearsal-refused-token' in given:
             (base / 'refused-token').touch()
         else:
@@ -1729,9 +1735,11 @@ def test_rented_phase_two_hands_secrets_on_standard_input_alone(rented):
     porelo = server.events("porelo")
     stop = next(row for row in porelo if row["args"][:2] == ["host", "stop-secrets"])
     assert stop["args"] == ["host", "stop-secrets", "--stdin", "vault-new"] and stop["stdin_lines"] == ["vault-new"]
-    put = next(row for row in porelo if row["args"][:2] == ["vault", "put"])
-    assert put["args"][-1] == "rented.localhost.central" and put["stdin_has_token"]
-    assert all(row["args"][:2] == ["vault", "put"] for row in porelo if row["stdin_has_token"])
+    declared = next(row for row in porelo if row["args"][:2] == ["credentials", "declare"])
+    assert declared["args"] == CENTRAL_CREDENTIAL + ["github@https://github.com/"] + CENTRAL_KIND
+    assert declared["stdin_has_token"]
+    assert all(row["args"][:2] == ["credentials", "declare"] for row in porelo if row["stdin_has_token"])
+    assert not [row for row in porelo if row["args"][:2] == ["vault", "put"]], "no vault entry holds a forge token"
     events = (server.base / "events").read_text()
     report = server.report()[0]
     written = events + done.stdout + done.stderr + "".join(f.read_text() for f in report.iterdir() if f.is_file())
@@ -1810,7 +1818,58 @@ def test_rented_phase_two_refuses_a_failed_central_token_program(rented):
     assert done.returncode != 0
     assert "the central token program gives no token" in done.stderr, done.stderr
     assert not server.events("ssh")
-    assert not [row for row in server.events("porelo") if row["args"][:2] == ["vault", "put"]]
+    assert not [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
+
+
+CENTRAL_CREDENTIAL = ["credentials", "declare", "--id", "central-forge", "--instance"]
+CENTRAL_KIND = ["--holder", "PERSON", "--kind", "token", "--json"]
+
+
+def adapters(*described):
+    return dict(adapters=[dict(adapter=name, builtIn=False, description=dict(git=forms)) for name, forms in described])
+
+
+@pytest.mark.parametrize(
+    "forges, adapter",
+    [
+        (adapters(("gitlab", ["https://gitlab.com/"])), "git"),
+        (adapters(("forgejo", ["https://<host>/"])), "forgejo"),
+        (adapters(("forgejo", ["https://<host>/"]), ("github", ["https://github.com/"])), "github"),
+    ],
+)
+def test_rented_phase_two_declares_the_central_token_at_the_adapter_whose_git_forms_cover_github(
+    rented, forges, adapter
+):
+    """Prevent a central token declared at another instance than the one the host's push asks for."""
+    server = rented(forges=forges)
+    done = phase_two(server)
+    assert done.returncode == 0, done.stderr
+    declared = [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
+    assert declared and all(
+        row["args"] == CENTRAL_CREDENTIAL + [adapter + "@https://github.com/"] + CENTRAL_KIND for row in declared
+    )
+
+
+def test_rented_phase_two_stops_where_two_adapters_cover_github_alike(rented):
+    """Prevent the rehearsal choosing between two adapters where Porelo itself would refuse to."""
+    server = rented(forges=adapters(("forgejo", ["https://<host>/"]), ("gitea", ["https://<host>/"])))
+    done = phase_two(server)
+    assert done.returncode != 0
+    assert not [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
+    report, steps = server.report()
+    assert any(line.startswith("FAIL stop ") for line in steps), steps
+    assert "adapters forgejo, gitea cover github.com alike" in (report / "stop.log").read_text()
+
+
+def test_rented_phase_two_declares_the_central_token_at_the_git_adapter_where_no_adapter_covers_github(rented):
+    """Prevent a central token declared at an adapter the person's Porelo does not have, which no push would find."""
+    server = rented(forges=adapters(("forgejo", ["https://forge.example.org/"])))
+    done = phase_two(server)
+    assert done.returncode == 0, done.stderr
+    declared = [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
+    assert declared and all(
+        row["args"] == CENTRAL_CREDENTIAL + ["git@https://github.com/"] + CENTRAL_KIND for row in declared
+    )
 
 
 def test_rented_phase_two_leaves_the_organization_after_a_failed_down(rented):

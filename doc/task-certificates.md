@@ -81,8 +81,8 @@ recorded certificates have expired.
 Admission creates the person's forge users without tokens.
 
 - **`sudo porelo-host forge issue-token`** replaces all tokens of the calling person's forge login but its lends
-  younger than a day, and answers one token alone on stdout: the person's token, which their vault keeps as
-  `<forge>.person`.
+  younger than a day, and answers one token alone on stdout: the person's token, which their vault keeps as the
+  credential `host-<forge>-person`, held by the person for the host forge's address `http://127.0.0.1:<git_port>/`.
 - **`sudo porelo-host forge lend-token`** makes a lend beside it, a token for one of Porelo's commands named
   `porelo-host-lend-<UTC time>-<uuid>`, deletes only the login's lends a day old or older, and answers it the same way.
 - **A lend left over** until then reaches no more than the person's own token, of the same login and scopes, and lies

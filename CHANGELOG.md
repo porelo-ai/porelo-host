@@ -43,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A followed project that names no `review` merges on the host's forge without an approval: Porelo reads an absent
   review as `optional`, so the person's merge is the approval; `review: "required"` still asks one approval by
   another member of `Owners` or `developers`.
+- `build/move-check.sh` finds the person's token at the host's forge by the forge's address,
+  `porelo vault credential --for http://127.0.0.1:<git_port>`, for the forge's API and as Git's credential helper,
+  since Porelo no longer answers a forge's token by the name of its vault entry. `build/rehearse-move.sh` declares the
+  central token as the person's credential `central-forge` for github.com, which the host's push finds by need, in
+  place of the vault entry `<forge>.central`.
 - `up` fetches the forge's JDK, the pool's cloud images and Porelo's package key from their own addresses by their
   digests, tried again on a 5xx or no answer within `porelo_host_limits_services` and `porelo_host_limits_retries`.
   Porelo's key has a pinned digest, `porelo_key_sha256`, beside its fingerprint. The pool reads no checksum file.

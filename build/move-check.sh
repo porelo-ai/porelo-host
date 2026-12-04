@@ -93,8 +93,8 @@ fi
 
 api() { # <path under /api/v1>: the forge's answer when it is 200, else what was answered; the token on curl's config
     credential=$(printf 'protocol=http\nhost=127.0.0.1:%s\n\n' "$port" \
-        | porelo vault credential --entry "$forge.person" 2>/dev/null) || {
-        echo "the vault gave no token for $forge.person"
+        | porelo vault credential --for "$base" 2>/dev/null) || {
+        echo "the vault gave no token for $base"
         return 1
     }
     config=$(printf '%s\n' "$credential" | python3 -Ic 'import re,sys
@@ -102,7 +102,7 @@ passwords = [line.removeprefix("password=") for line in sys.stdin.read().splitli
 if len(passwords) != 1 or not re.fullmatch(r"[A-Za-z0-9+/=_.-]+", passwords[0]):
     sys.exit(1)
 print("header = \"Authorization: token " + passwords[0] + "\"")') || {
-        echo "the vault gave no token for $forge.person"
+        echo "the vault gave no token for $base"
         return 1
     }
     answer=$(printf '%s\n' "$config" | curl -q -sS --max-redirs 0 --noproxy '*' --proto '=http' \
@@ -142,7 +142,7 @@ print("\n".join(row["name"] for row in rows))' 2>/dev/null) || return 2
 heads_of() { # <repository>: its HEAD and branches, the person's vault answering Git for this one address
     # Nothing of the person's or the system's Git configuration takes part, a redirect included.
     GIT_TERMINAL_PROMPT=0 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git \
-        -c "credential.$base.helper=!porelo vault credential --entry $forge.person" \
+        -c "credential.$base.helper=!porelo vault credential --for $base" \
         -c protocol.allow=never -c protocol.http.allow=always -c http.proxy= -c http.followRedirects=false \
         ls-remote --symref "$base/$project/$1.git" HEAD 'refs/heads/*'
 }
