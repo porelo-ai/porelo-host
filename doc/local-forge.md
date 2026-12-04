@@ -67,10 +67,12 @@ You want to accept a task's work.
 
 1. Open the task's pull request in the forge.
 2. Read it and its local build.
-3. Approve it and merge it.
+3. Merge it.
 
-The forge's `main` takes no direct push. A merge needs one approval, and only members of the project's `Owners` or
-`developers` team can approve and merge. The commits reach `main` unchanged, by fast-forward.
+The forge's `main` takes no direct push, and only members of the project's `Owners` or `developers` team can merge.
+Your merge is the approval. Only when the project file says `review: "required"`, for the project or for one
+repository, do you approve the pull request before you merge it. `porelo project show` shows which review the project
+has. The commits reach `main` unchanged, by fast-forward.
 
 ## The second decision: the gathered push
 

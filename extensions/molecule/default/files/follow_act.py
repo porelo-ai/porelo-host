@@ -555,6 +555,31 @@ if FORGE_ON:
         [code, rule],
     )
     check(merged_alone("alone") == 200, "the author to merge their own when optional")
+    FETCH = ("Sec-Fetch-Site: none", "Sec-Fetch-Mode: navigate")
+    SAME = (f"Origin: http://{OWN}", "Sec-Fetch-Site: same-origin", "Sec-Fetch-Mode: navigate")
+    # The person's merge in the forge's page, as fa's browser makes it through the gate: the host's push check takes
+    # the fast-forward Forgejo makes, and main is the person's signed commit, with no commit of the forge's.
+    commit_on_main("page")
+    signed = git("rev-parse", "HEAD").stdout.strip()
+    pushed = git("push", "-q", "origin", "page")
+    check(pushed.returncode == 0, "the judge to take the signed branch page", pushed.stderr)
+    code, pull = forge("POST", f"{repository}/pulls", {"head": "page", "base": "main", "title": "page"})
+    number = (pull or {}).get("number")
+    check(code == 201 and isinstance(number, int), "a pull request from page", [code, pull])
+    code, page = browser("GET", f"/{PROJECT}/{code_name}/pulls/{number}", FETCH)
+    check(code == "200", "fa's browser to open the pull request's page", [code, page[:300]])
+    form = {"do": "fast-forward-only"}
+    token = re.search(r'name="_csrf" value="([^"]+)"', page)
+    if token:
+        form["_csrf"] = token.group(1)
+    code, reply = browser("POST", f"/{PROJECT}/{code_name}/pulls/{number}/merge", SAME, form)
+    check(code in ("200", "303"), "fa's browser to merge by the page's form", [code, reply[:300]])
+    code, main = forge("GET", f"{repository}/branches/main")
+    check(
+        code == 200 and (main or {}).get("commit", {}).get("id") == signed,
+        "the page's merge to fast-forward main to fa's signed commit",
+        [code, (main or {}).get("commit", {}).get("id"), signed],
+    )
     commit_on_main("direct")
     check(git("push", "-q", "origin", "HEAD:main").returncode != 0, "no direct push to main when optional")
     in_force("required")
@@ -690,8 +715,6 @@ if FORGE_ON:
     )
     code = forge("GET", f"repos/{PROJECT}/{code_name}")[0]
     check(code == 200, "the project's own repository untouched by taking off one it does not hold", code)
-    FETCH = ("Sec-Fetch-Site: none", "Sec-Fetch-Mode: navigate")
-    SAME = (f"Origin: http://{OWN}", "Sec-Fetch-Site: same-origin", "Sec-Fetch-Mode: navigate")
     code, page = browser("GET", "/repo/create", FETCH)
     owner = re.search(r'name="uid" value="([0-9]+)"', page)
     check(code == "200" and owner, "fa's browser to open the form to create a repository", [code, page[:300]])

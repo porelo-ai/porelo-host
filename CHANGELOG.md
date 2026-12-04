@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A followed project that names no `review` merges on the host's forge without an approval: Porelo reads an absent
+  review as `optional`, so the person's merge is the approval; `review: "required"` still asks one approval by
+  another member of `Owners` or `developers`.
 - `up` fetches the forge's JDK, the pool's cloud images and Porelo's package key from their own addresses by their
   digests, tried again on a 5xx or no answer within `porelo_host_limits_services` and `porelo_host_limits_retries`.
   Porelo's key has a pinned digest, `porelo_key_sha256`, beside its fingerprint. The pool reads no checksum file.

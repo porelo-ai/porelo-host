@@ -533,13 +533,15 @@ First, the person accepts the work by merging `porelo/<task>` into local `main`.
 
 - The pull request's author is the task's own account `porelo-<login>`: Porelo opens it with the token the task's start
   made, since Forgejo counts no approval by a pull request's own author.
-- The person reads the pull request and its local build, approves it and merges it in Forgejo.
-- On every configured repository, local `main` is protected: direct pushes are disabled, one approval is required, and
-  only members of `Owners` or `developers` can supply the counted approval and merge the pull request. Administrator
-  merge overrides are disabled.
+- The person reads the pull request and its local build and merges it in Forgejo.
+- On every configured repository, local `main` is protected: direct pushes are disabled, and only members of `Owners`
+  or `developers` can merge the pull request. Administrator merge overrides are disabled.
+- A project that names no `review` gets `optional`: no approval is required, and the person's merge is the approval.
+  Under `review: "required"` one approval by another member of `Owners` or `developers` is required; the person
+  approves the task's pull request, since its author is the task's account.
 - The pull request reaches `main` by fast-forward only, so its own commits arrive unchanged and the forge adds no
   commit of its own.
-- Status checks are not required; the person reads the build before approving.
+- Status checks are not required; the person reads the build before merging.
 - Repeating `up` keeps a matching protection rule and corrects different settings.
 
 ### Steps not built yet
@@ -706,8 +708,10 @@ One taken before and named no longer is taken off by `porelo-host project take-o
 
 ### The review rule on `main`
 
-- Each `main` needs one approval by another person after which a push dismisses it, unless
-  `repositories.<name>.review` or `project.review` is `optional`, when the author may merge their own.
+- Each `main` takes the review that `porelo project verify` answers for it: `optional`, also for a project file that
+  names no review, lets the author merge their own with no approval; `required`, set by
+  `repositories.<name>.review` or `project.review`, needs one approval by another member of `Owners` or `developers`,
+  which a push dismisses.
 - Either way nobody pushes straight to `main`, and only owners and developers merge.
 - A rule changed by hand is set back at the next follow; a file that cannot be read keeps the last values.
 - A line `main's review is ...` reaches the output of the run that changed the rule, the journal for a timer's follow,

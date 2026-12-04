@@ -130,7 +130,8 @@ forge and the runner's jobs and reaches no task.
 
 Registration gives each new organization the teams `developers`, `gates` and `agents`, and `forge_variables` and
 `forge_placeholder_secrets`, where `{project}` in a value is the project's name; a migrated repository's `main` takes no
-direct push, needs one approval from `Owners` or `developers`, and merges by fast-forward alone.
+direct push, is merged only by `Owners` or `developers`, by fast-forward alone, and needs one approval only under
+the project's `review: "required"`.
 
 `forge_variables` defaults to `PORELO_PUBLISH: "false"`, `JF_URL: "https://jfrog.invalid"`, `PORELO_DEPLOY_PROFILE:
 forge-release`, `MAVEN_SNAPSHOTS_URL`, the forge's own Maven registry, and `MAVEN_UPSTREAM_SNAPSHOTS_URL`, Sonatype's
