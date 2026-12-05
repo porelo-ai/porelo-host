@@ -17,9 +17,6 @@ argument_specs:
         type: str
         default: porelo-runner
         description: The account Forgejo's runner runs as, never Porelo's nor the forge's.
-      forge_address:
-        type: str
-        description: The runner's cache address; Forgejo itself publishes no TCP port.
       forge_host:
         type: str
         description: The host's single DNS label, from porelo_host_name.

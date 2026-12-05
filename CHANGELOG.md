@@ -129,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The forge role's `forge_address`, which nothing read, and with it the last default derived from the removed VPN's
+  network; the matrix role's description names the people's gate socket instead of the VPN's address.
 - `up` no longer removes an unrecorded `operator` forge login, the forge password helper or the sudo rule that ran
   the gathered push as root, and `down` no longer removes the forge gate, the old hook path, the gathered push, the
   password helper or `porelo-host-project`; no host set up that way remains.

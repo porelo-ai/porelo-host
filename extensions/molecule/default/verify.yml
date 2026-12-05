@@ -381,8 +381,6 @@
           asked for no listener on the homeserver's old TCP ports 8448 and 6167;
           got {{ verify_homeserver_tcp.stdout_lines }}
 
-    # The host admin's CA is constrained critically to alpha.porelo.internal and 10.73.7.0/24, so a certificate signed
-    # by that same CA for another host's name must fail verification.
     - name: Reach ssh on the public address, from where Molecule connects
       ansible.builtin.wait_for:
         host: "{{ ansible_host }}"
