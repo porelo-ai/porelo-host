@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HELPER = "/usr/sbin/porelo-host"
@@ -566,6 +567,18 @@ if FORGE_ON:
     code, pull = forge("POST", f"{repository}/pulls", {"head": "page", "base": "main", "title": "page"})
     number = (pull or {}).get("number")
     check(code == 201 and isinstance(number, int), "a pull request from page", [code, pull])
+    # Forgejo works out whether a new pull request can merge after it answers; its form refuses one not yet worked out.
+    deadline = time.monotonic() + 60
+    while True:
+        code, state = forge("GET", f"{repository}/pulls/{number}")
+        if code == 200 and (state or {}).get("mergeable") is True or time.monotonic() > deadline:
+            break
+        time.sleep(2)
+    check(
+        code == 200 and (state or {}).get("mergeable") is True,
+        "the forge to find page's pull request mergeable within 60 s",
+        [code, {key: (state or {}).get(key) for key in ("mergeable", "state", "merged")}],
+    )
     code, page = browser("GET", f"/{PROJECT}/{code_name}/pulls/{number}", FETCH)
     check(code == "200", "fa's browser to open the pull request's page", [code, page[:300]])
     form = {"do": "fast-forward-only"}
@@ -573,7 +586,16 @@ if FORGE_ON:
     if token:
         form["_csrf"] = token.group(1)
     code, reply = browser("POST", f"/{PROJECT}/{code_name}/pulls/{number}/merge", SAME, form)
-    check(code in ("200", "303"), "fa's browser to merge by the page's form", [code, reply[:300]])
+    check(
+        code in ("200", "303"),
+        "fa's browser to merge by the page's form",
+        [
+            code,
+            reply[:300],
+            forge("GET", f"{repository}/pulls/{number}")[1],
+            forge("GET", f"{repository}/branch_protections/main")[1],
+        ],
+    )
     code, main = forge("GET", f"{repository}/branches/main")
     check(
         code == 200 and (main or {}).get("commit", {}).get("id") == signed,
