@@ -743,9 +743,10 @@ def test_the_stub_agent_comes_from_its_own_folder_by_porelos_version_and_digest(
     assert placed and placed[0] < starts[0], "the stub is in place before the first start"
     install = others(machine)[placed[0]][0]
     assert install[0] == "runuser", "the developer places it, so its home stays its own"
-    assert install[-1] == "/home/porelo-measure/.local/lib/porelo-agent-stub/stub" and "755" in install
-    registration = [given for arguments, given in others(machine) if "agents.d/stub.yaml" in " ".join(arguments)]
-    assert registration == ["executable: /home/porelo-measure/.local/lib/porelo-agent-stub/stub\n"] * 3
+    assert install[-1] == "/home/porelo-measure/.local/share/porelo/adapters/stub/adapter" and "755" in install
+    closed = [arguments for arguments, unused in others(machine) if arguments[-3:-1] == ["chmod", "go-w"]]
+    assert [arguments[-1] for arguments in closed] == ["/home/porelo-measure/.local/share/porelo/adapters/stub"] * 3
+    assert not any("agents.d" in " ".join(arguments) for arguments, unused in others(machine)), "no old folder"
     assert not machine.path("/run/porelo-host-measure-stub").exists(), "root's copy is gone once placed"
 
 

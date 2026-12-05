@@ -190,7 +190,7 @@ def test_the_matrix_gate_gets_the_limits_line_before_its_verb():
         .render(__porelo_host_limits_line="services=2.0,machines=3.0,polling=4.0,retries=5.0")
     )
     assert re.search(
-        r"^ExecStart=/usr/libexec/porelo/transports/porelo-message-transport-matrix "
+        r"^ExecStart=/usr/libexec/porelo/adapters/matrix/adapter "
         r"--limits services=2\.0,machines=3\.0,polling=4\.0,retries=5\.0 gate$",
         unit,
         re.M,

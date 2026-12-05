@@ -29,7 +29,7 @@ def as_developer(machine, uid, arguments, timeout, given=None, name=DEVELOPER):
 
 # Porelo's stub agent is in no package channel: each version of it in a folder of its own, its SHA-256 beside it.
 STUB = "https://fuinorg.jfrog.io/artifactory/porelo-dist-test/porelo-agent-stub/{}/porelo-agent-stub"
-STUB_HOME = "/home/{}/.local/lib/porelo-agent-stub/stub"
+STUB_HOME = "/home/{}/.local/share/porelo/adapters/stub/adapter"
 
 
 def stub_agent(machine):
@@ -53,7 +53,7 @@ def stub_agent(machine):
 
 
 def place_stub(machine, uid, stub, name=DEVELOPER):
-    """The stub put into the developer's own home by the developer, and named in its agents.d, as Porelo finds it."""
+    """The stub put by the developer into its own adapters folder, where Porelo finds an adapter by its name."""
     drop = machine.path("/run/porelo-host-measure-stub")
     shutil.rmtree(drop, ignore_errors=True)
     drop.mkdir()
@@ -66,9 +66,8 @@ def place_stub(machine, uid, stub, name=DEVELOPER):
             return "the stub agent could not be placed"
     finally:
         shutil.rmtree(drop, ignore_errors=True)
-    register = 'mkdir -p "$HOME/.local/share/porelo/agents.d" && cat > "$HOME/.local/share/porelo/agents.d/stub.yaml"'
-    if as_developer(machine, uid, ["sh", "-c", register], 60, f"executable: {STUB_HOME.format(name)}\n", name)[0] != 0:
-        return "the stub agent could not be registered"
+    if as_developer(machine, uid, ["chmod", "go-w", STUB_HOME.format(name).rsplit("/", 1)[0]], 60, name=name)[0] != 0:
+        return "the stub agent's folder could not be closed to others"
     return None
 
 

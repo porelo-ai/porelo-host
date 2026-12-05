@@ -11,7 +11,7 @@ collection installs its system socket and service units.
 | Owner | `porelo-matrix:porelo-people`, mode `0660` |
 | Directory | mode `0755` |
 
-Every accepted connection starts `/usr/libexec/porelo/transports/porelo-message-transport-matrix gate` as
+Every accepted connection starts `/usr/libexec/porelo/adapters/matrix/adapter gate` as
 `porelo-matrix`, with the connected socket on standard input.
 The gate authenticates the connecting login through Unix peer credentials.
 
@@ -51,7 +51,7 @@ identified as its person's connection. The collection adds no mount for this soc
 ## Admission and purge
 
 - **Admission** issues no Matrix machine or registration credential.
-- **Purge** runs `/usr/libexec/porelo/transports/porelo-message-transport-matrix expel <login>` as `porelo-matrix`,
+- **Purge** runs `/usr/libexec/porelo/adapters/matrix/adapter expel <login>` as `porelo-matrix`,
   including after an earlier lock.
 - **The administrator's token.** Expel takes the homeserver administrator's token on its stdin alone, as
   `{"secrets":{"PORELO_MATRIX_ADMIN_TOKEN":"<token>"}}`. The helper reads it as `porelo-matrix` from the gate's

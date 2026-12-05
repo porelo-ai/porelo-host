@@ -144,6 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The matrix role starts the Matrix transport where its package installs it,
+  `/usr/libexec/porelo/adapters/matrix/adapter` (`matrix_transport_command`, the gate unit and the gate's preparation);
+  the old path is gone from the package, so a host set up from current packages had no working Matrix gate. The
+  measure program's stub agent goes into the developer's own adapters folder, where Porelo looks for it, in place of
+  `agents.d`, which Porelo no longer reads.
 - The forge role's description and README name the publisher account `porelo-publisher-<project>` as Porelo makes it,
   and the forge as reached through the host's gates; two comments without a variable left the role's defaults.
 - **A host set up from the snapshots channel without versions installs the newest Porelo.** `porelo_version` and

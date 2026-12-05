@@ -36,7 +36,7 @@
 - name: Install the transport this run names
   ansible.builtin.copy:
     src: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_TRANSPORT') }}"
-    dest: /usr/libexec/porelo/transports/porelo-message-transport-matrix
+    dest: /usr/libexec/porelo/adapters/matrix/adapter
     owner: root
     group: root
     mode: "0755"

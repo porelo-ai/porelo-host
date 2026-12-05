@@ -37,7 +37,7 @@ def test_gate_socket_and_service_keep_the_peer_boundary():
         assert setting in socket.splitlines()
     for setting in (
         "User=porelo-matrix",
-        "ExecStart=/usr/libexec/porelo/transports/porelo-message-transport-matrix "
+        "ExecStart=/usr/libexec/porelo/adapters/matrix/adapter "
         "--limits services=1.0,machines=1.0,polling=1.0,retries=1.0 gate",
         "StandardInput=socket",
         "NoNewPrivileges=yes",
@@ -124,7 +124,7 @@ def test_old_tcp_units_are_stopped_only_where_they_were_published():
 
 def test_the_transport_is_called_where_its_package_installs_it():
     """Prevent the gate, its preparation and expel calling a program the transport package does not ship."""
-    shipped = "/usr/libexec/porelo/transports/porelo-message-transport-matrix"
+    shipped = "/usr/libexec/porelo/adapters/matrix/adapter"
     defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
     assert defaults["matrix_transport_command"] == shipped
     for path in ROLE.glob("templates/*.j2"):
