@@ -16,7 +16,7 @@ podman, so nothing but podman and Java 25 is installed:
     build/tools.sh yamllint --strict -c build/yamllint-ansible.yml .
     build/tools.sh yamllint --strict -c build/yamllint.yml .
     build/tools.sh ansible-lint -c build/ansible-lint.yml
-    build/tools.sh black --check -l 120 plugins tests build/tests
+    build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure
     build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible tests/unit
     build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests --ignore=build/tests/rehearsal
     build/tools.sh ansible-galaxy collection build --output-path target --force

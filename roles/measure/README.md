@@ -1,6 +1,8 @@
 # measure
 
-`files/porelo-host-measure` is one of the four collection script exceptions, using Python before Java is available.
+`files/porelo-host-measure` is one of the four collection script exceptions, using Python before Java is available. The
+program is that entry file and the modules of `files/porelo_host_measure/` beside it, which the entry imports; the role runs
+it in place, so the folder must stay beside the entry. They use Python's standard library alone.
 
 Measure a fresh disposable local Ubuntu 26.04 machine as root, using Python's standard library and an installed
 `porelo.host` collection with Ansible-core 2.19 or later. This role changes the machine: repeated `up` and `down`
@@ -35,7 +37,7 @@ The input file contains, for example:
 {"measure_out":"/tmp/measure.json","measure_given":{"provider":"local","offer":"small"},"measure_fresh":true}
 ```
 
-The script can also be run from the installed collection's `roles/measure/files/` directory as root:
+The program can also be run from the installed collection's `roles/measure/files/` directory as root:
 
 ```sh
 ./porelo-host-measure --fresh --out /tmp/measure.json --given '{"provider":"local","offer":"small"}' --steps idle
@@ -110,8 +112,8 @@ slices' sum. Missing peaks are null. A person's own slice is never read.
 and service accounts and direct children of `/`, `/home` and `/var/lib` before
 and after, and writes added and removed names. An account with a person's uid is not named at all. The result has mode `0600` and is published without replacement.
 
-The role uses `command` on the installed collection's local script with `async: 14400`, `poll: 15`.
-Unlike `script`, `command` supports async and keeps the collection metadata available beside the script.
+The role uses `command` on the installed collection's local entry file with `async: 14400`, `poll: 15`.
+Unlike `script`, `command` supports async and keeps the collection metadata and the modules available beside the entry.
 Each up is bounded to ten minutes and each down to five, plus bounded settling. Actual duration is not measured;
 a first run may take hours. Check mode skips measurement. A failed up records its known stop task, leaves remaining
 readings of that shape null, and runs down before the next shape; a failed down stops without publishing a partial result.

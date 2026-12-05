@@ -340,8 +340,9 @@ def test_a_command_timeout_kills_its_whole_process_group(tmp_path, monkeypatch):
         assert options["env"]["ANSIBLE_STDOUT_CALLBACK"] == "porelo.host.lines"
         return Child()
 
-    monkeypatch.setattr(module.subprocess, "Popen", spawn)
-    monkeypatch.setattr(module.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+    holder = importlib.import_module("porelo_host_measure.machine")
+    monkeypatch.setattr(holder.subprocess, "Popen", spawn)
+    monkeypatch.setattr(holder.os, "killpg", lambda pid, sig: calls.append((pid, sig)))
     with pytest.raises(subprocess.TimeoutExpired):
         module.Machine(tmp_path).command(["fixture-command"], 1)
     assert calls == [(123, signal.SIGKILL)], "kill the group before cleanup can touch its state"
@@ -580,8 +581,9 @@ def test_an_unusable_output_directory_leaves_no_lock_made(tmp_path, monkeypatch)
     module = load()
     machine = standin(module, prepare(tmp_path / "machine"))
     opened = []
-    real = module.os.open
-    monkeypatch.setattr(module.os, "open", lambda *a, **k: (opened.append(a[0]), real(*a, **k))[1])
+    holder = importlib.import_module("porelo_host_measure.cli")
+    real = holder.os.open
+    monkeypatch.setattr(holder.os, "open", lambda *a, **k: (opened.append(a[0]), real(*a, **k))[1])
     arguments = ["--fresh", "--out", str(tmp_path / "missing/result.json"), "--given", "{}"]
     assert module.main(arguments, machine) == 2
     assert not any("porelo-host-measure.lock" in str(path) for path in opened)

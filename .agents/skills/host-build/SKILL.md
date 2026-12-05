@@ -22,7 +22,8 @@ description: porelo-host's programs and build: the files that are not Java, the 
   `roles/forge/templates/porelo-forge-pre-receive.j2`, shell, since it is the pre-receive hook inside Forgejo's container,
   a template only for its wait on the push judge;
   `roles/check/files/porelo-host-check`, Python's standard library, since it runs on a machine before anything is installed;
-  `roles/measure/files/porelo-host-measure`, Python's standard library, since it measures a host without Java;
+  `roles/measure/files/porelo-host-measure`, one entry file with its modules in `roles/measure/files/porelo_host_measure/`,
+  Python's standard library, since it measures a host without Java;
   `build/measure-tables.py`, Python, since it reads the result files without running the measured machine;
   `build/check-snapshot.py`, Python, since it reads the snapshot's `latest.json` where the Build runs, before Java;
   `doc/images/local-forge-svg.py`, Python like the collection's plugins, since it draws the document's picture; and the

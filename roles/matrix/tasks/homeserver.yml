@@ -1,0 +1,78 @@
+---
+- name: Make the homeserver's configuration directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ matrix_account }}"
+    group: "{{ matrix_account }}"
+    mode: "0700"
+  loop:
+    - "{{ __matrix_home }}/.config"
+    - "{{ __matrix_home }}/.config/porelo"
+    - "{{ __matrix_dir }}"
+
+- name: Remove the homeserver's TCP and TLS settings
+  ansible.builtin.lineinfile:
+    path: "{{ __matrix_conf }}"
+    regexp: '^(PORELO_MATRIX_PUBLISH|port|address|tls_.*)\s*='
+    state: absent
+  become: true
+  become_user: "{{ matrix_account }}"
+  notify: Restart the Matrix homeserver
+
+# In gate mode the transport starts Tuwunel on its own socket and drops the TCP port; the host sets the mode alone.
+- name: Set the homeserver's gate mode and server name
+  ansible.builtin.lineinfile:
+    path: "{{ __matrix_conf }}"
+    regexp: '^{{ item.key }}\s*='
+    line: "{{ item.key }}={{ item.value }}"
+    create: true
+    owner: "{{ matrix_account }}"
+    group: "{{ matrix_account }}"
+    mode: "0600"
+  loop:
+    - {key: PORELO_MATRIX_GATE, value: 1}
+    - {key: PORELO_MATRIX_SERVER_NAME, value: "{{ matrix_name }}"}
+  loop_control:
+    label: "{{ item.key }}"
+  become: true
+  become_user: "{{ matrix_account }}"
+  notify: Restart the Matrix homeserver
+
+- name: Remove the homeserver's old TLS files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  become: true
+  become_user: "{{ matrix_account }}"
+  loop:
+    - "{{ __matrix_dir }}/tls"
+    - "{{ __matrix_dir }}/ca.crt"
+
+- name: Remove the host admin's old Matrix token
+  ansible.builtin.file:
+    path: /etc/porelo-host/matrix-admin.token
+    state: absent
+
+- name: Prepare the Matrix gate once after the homeserver unit is installed
+  ansible.builtin.command:
+    argv: ["{{ matrix_transport_command }}", gate, --prepare]
+    creates: "{{ __matrix_dir }}/gate.prepared"
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment: "{{ __matrix_environment }}"
+  register: __matrix_prepare
+
+- name: Enable and start the Matrix homeserver
+  ansible.builtin.systemd_service:
+    name: porelo-matrix-homeserver.service
+    scope: user
+    enabled: true
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment: "{{ __matrix_environment }}"
+
+- name: Restart the Matrix homeserver now if its settings changed
+  ansible.builtin.meta: flush_handlers

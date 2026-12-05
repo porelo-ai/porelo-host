@@ -1,0 +1,75 @@
+---
+# The first prepare runs in homeserver.yml, before the homeserver starts, which only then can make the gate's
+# administrator: until the gate has its admin token, it refuses every sign-in and registration.
+- name: Prepare the Matrix gate again for its administrator once the homeserver answers
+  ansible.builtin.command:
+    argv: ["{{ matrix_transport_command }}", gate, --prepare]
+    creates: "{{ __matrix_dir }}/gate/admin-token"
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment: "{{ __matrix_environment }}"
+  register: __matrix_administrator
+  # With its token already there the command runs nothing, unchanged, and its words are no JSON.
+  until: >-
+    __matrix_administrator is skipped
+    or (__matrix_administrator.rc == 0 and not __matrix_administrator.changed)
+    or (__matrix_administrator.rc == 0 and (__matrix_administrator.stdout | from_json).administrator | default(false))
+  retries: "{{ (20 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: 3
+
+# Here, not in a handler: a play that fails later must still find the prepare done.
+- name: Record the completed Matrix gate preparation
+  ansible.builtin.copy:
+    dest: "{{ __matrix_dir }}/gate.prepared"
+    content: "prepared\n"
+    owner: "{{ matrix_account }}"
+    group: "{{ matrix_account }}"
+    mode: "0600"
+  become: true
+  become_user: "{{ matrix_account }}"
+  when: __matrix_prepare is changed  # noqa: no-handler
+
+- name: Make the Matrix gate's socket group
+  ansible.builtin.group:
+    name: porelo-people
+    system: true
+
+- name: Make the Matrix gate's public socket directory
+  ansible.builtin.file:
+    path: /run/porelo-matrix
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Matrix gate's system socket and service
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [porelo-matrix-gate.socket, porelo-matrix-gate@.service]
+  notify: Restart the Matrix gate socket
+
+- name: Enable and start the Matrix gate socket
+  ansible.builtin.systemd_service:
+    name: porelo-matrix-gate.socket
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Restart the Matrix gate socket now if its unit changed
+  ansible.builtin.meta: flush_handlers
+
+# A socket systemd stopped leaves the forward to it answering nothing; up says so here rather than Element.
+- name: Check that the Matrix gate socket listens
+  ansible.builtin.command:
+    argv:
+      - /bin/sh
+      - -ec
+      - >-
+        systemctl is-active --quiet porelo-matrix-gate.socket ||
+        { echo "porelo-matrix-gate.socket is not active" >&2; exit 1; };
+        test -S /run/porelo-matrix/client.sock || { echo "/run/porelo-matrix/client.sock is no socket" >&2; exit 1; }
+  changed_when: false

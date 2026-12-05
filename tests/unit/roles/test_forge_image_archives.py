@@ -40,9 +40,9 @@ def test_each_pinned_image_is_loaded_before_podman_is_asked_and_before_the_pull(
     """Prevent a pull from a registry that is down when the image's archive is at hand."""
     for file, image, asked, pulled in (
         ("service.yml", "__forge_image", "Ask podman whether Forgejo's image", "Pull Forgejo's image"),
-        ("runner.yml", "__forge_runner_image", "Ask podman whether the runner's image", "Pull the runner's image"),
+        ("images.yml", "__forge_runner_image", "Ask podman whether the runner's image", "Pull the runner's image"),
         (
-            "runner.yml",
+            "images.yml",
             "__forge_runner_proxy_image",
             "Ask podman whether the runner's proxy image",
             "Pull the runner's proxy image",

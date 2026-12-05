@@ -1,0 +1,71 @@
+---
+- name: register | Write the runner's proxy quadlet unit
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/forgejo-runner-proxy.container.j2"
+    dest: "{{ __forge_runner_home }}/.config/containers/systemd/forgejo-runner-proxy.container"
+    owner: "{{ forge_runner_account }}"
+    group: "{{ forge_runner_account }}"
+    mode: "0644"
+  notify: Restart Forgejo's runner proxy
+
+- name: register | Run the proxy before registration joins its network namespace
+  ansible.builtin.systemd_service:
+    name: forgejo-runner-proxy.service
+    scope: user
+    state: "{{ 'restarted' if __forge_gate_units.changed else 'started' }}"
+    daemon_reload: true
+  become: true
+  become_user: "{{ forge_runner_account }}"
+  environment: "{{ __forge_runner_environment }}"
+
+- name: register | Register the runner once, its token piped from Forgejo into the registration
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      cd /
+      {
+          printf '%s\n' http://127.0.0.1:{{ forge_http_port }}
+          runuser -u {{ forge_account }} -- env XDG_RUNTIME_DIR=/run/user/{{ __forge_uid }} \
+              DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ __forge_uid }}/bus \
+              podman exec forgejo forgejo actions generate-runner-token
+          printf '%s\n' {{ forge_runner_name | quote }}
+      } | runuser -u {{ forge_runner_account }} -- env XDG_RUNTIME_DIR=/run/user/{{ __forge_runner_uid }} \
+              DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ __forge_runner_uid }}/bus \
+          podman run --rm -i --userns keep-id:uid=1000,gid=1000 \
+          --network container:forgejo-runner-proxy \
+          -v {{ __forge_runner_home }}/runner:/data {{ __forge_runner_image }} \
+          /bin/forgejo-runner register --config /data/config.yml > /dev/null
+    creates: "{{ __forge_runner_home }}/runner/.runner"
+    executable: /bin/bash
+  no_log: true
+
+- name: register | Move an existing registration to the proxy without replacing its token
+  ansible.builtin.replace:
+    path: "{{ __forge_runner_home }}/runner/.runner"
+    regexp: '("address"\s*:\s*")[^"]*(")'
+    replace: '\g<1>http://127.0.0.1:{{ forge_http_port }}\g<2>'
+  no_log: true
+  notify: Restart Forgejo's runner
+
+- name: register | Write the runner's quadlet unit
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/forgejo-runner.container.j2"
+    dest: "{{ __forge_runner_home }}/.config/containers/systemd/forgejo-runner.container"
+    owner: "{{ forge_runner_account }}"
+    group: "{{ forge_runner_account }}"
+    mode: "0644"
+  notify: Restart Forgejo's runner
+
+- name: register | Run the runner
+  ansible.builtin.systemd_service:
+    name: forgejo-runner.service
+    scope: user
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ forge_runner_account }}"
+  environment: "{{ __forge_runner_environment }}"
+
+# Configured labels override those kept in .runner and are declared when the daemon starts.
+- name: register | Apply changed labels and configuration before the runner is used
+  ansible.builtin.meta: flush_handlers

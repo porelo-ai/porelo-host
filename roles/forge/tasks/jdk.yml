@@ -1,0 +1,100 @@
+---
+- name: jdk | Read whether the pinned JDK's directory is there
+  ansible.builtin.stat:
+    path: "{{ __forge_runner_jdk_dir }}"
+  register: __forge_runner_jdk_before
+
+- name: jdk | Read whether the pinned JDK holds Java
+  ansible.builtin.stat:
+    path: "{{ __forge_runner_jdk_dir }}/bin/java"
+  register: __forge_runner_java_before
+
+- name: jdk | Refuse an existing JDK directory without Java
+  ansible.builtin.assert:
+    that:
+      - not __forge_runner_jdk_before.stat.exists or
+        (__forge_runner_jdk_before.stat.isdir | default(false) and
+        __forge_runner_java_before.stat.isreg | default(false))
+    fail_msg: >-
+      asked for no {{ __forge_runner_jdk_dir }} or a directory holding bin/java;
+      got directory {{ __forge_runner_jdk_before.stat }} and Java {{ __forge_runner_java_before.stat }}
+
+- name: jdk | Make the host's directory for the pinned JDK
+  ansible.builtin.file:
+    path: /opt/porelo-host
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Tried again only on what waiting may mend: a 5xx, or no answer (a connection failed, timed out or broken off), every
+# 2 min for 14 min, as a release download may answer 504 for over ten minutes. A 4xx, a refused certificate and a wrong
+# digest fail at once.
+- name: jdk | Fetch the JDK once and check its pinned digest before unpacking
+  ansible.builtin.get_url:
+    url: "{{ __forge_runner_jdk.url }}"
+    dest: "{{ __forge_runner_jdk_dir }}.tar.gz"
+    checksum: "sha256:{{ __forge_runner_jdk.sha256 }}"
+    timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+    owner: root
+    group: root
+    mode: "0644"
+  register: __forge_runner_jdk_fetch
+  retries: "{{ (7 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (120 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: >-
+    __forge_runner_jdk_fetch is succeeded
+    or not (
+      (__forge_runner_jdk_fetch.status_code | default(0) | int) >= 500
+      or (__forge_runner_jdk_fetch.status_code is not defined
+          and __forge_runner_jdk_fetch.msg | default('') is regex(__porelo_host_unanswered)
+          and 'CERTIFICATE_VERIFY_FAILED' not in __forge_runner_jdk_fetch.msg | default(''))
+    )
+  when: not __forge_runner_jdk_before.stat.exists
+
+- name: jdk | Make the pinned JDK's directory
+  ansible.builtin.file:
+    path: "{{ __forge_runner_jdk_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: jdk | Unpack the checked JDK into its versioned directory
+  ansible.builtin.unarchive:
+    src: "{{ __forge_runner_jdk_dir }}.tar.gz"
+    dest: "{{ __forge_runner_jdk_dir }}"
+    remote_src: true
+    extra_opts: [--strip-components=1]
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+  when: not __forge_runner_jdk_before.stat.exists
+
+- name: jdk | Remove the JDK's archive once it is unpacked
+  ansible.builtin.file:
+    path: "{{ __forge_runner_jdk_dir }}.tar.gz"
+    state: absent
+
+- name: jdk | Keep the JDK readable by every account and writable by root alone
+  ansible.builtin.file:
+    path: "{{ __forge_runner_jdk_dir }}"
+    state: directory
+    recurse: true
+    owner: root
+    group: root
+    mode: "u=rwX,go=rX"
+
+- name: jdk | Read Java after unpacking the pinned JDK
+  ansible.builtin.stat:
+    path: "{{ __forge_runner_jdk_dir }}/bin/java"
+  register: __forge_runner_java
+
+- name: jdk | Refuse a pinned JDK without an executable Java
+  ansible.builtin.assert:
+    that:
+      - __forge_runner_java.stat.isreg | default(false)
+      - __forge_runner_java.stat.executable | default(false)
+    fail_msg: >-
+      asked for an executable {{ __forge_runner_jdk_dir }}/bin/java after unpacking the pinned JDK;
+      got {{ __forge_runner_java.stat }}

@@ -11,7 +11,9 @@ ROLE = ROOT / "roles/matrix"
 
 
 def tasks():
-    return yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+    """Every task of the role's up, in the order main.yml includes its parts."""
+    parts = [item["ansible.builtin.include_tasks"] for item in yaml.safe_load((ROLE / "tasks/main.yml").read_text())]
+    return [task for part in parts for task in yaml.safe_load((ROLE / "tasks" / part.rsplit("/", 1)[1]).read_text())]
 
 
 def test_gate_socket_and_service_keep_the_peer_boundary():

@@ -12,6 +12,10 @@ extensions/molecule/default/files/verify-ssh.py pylint:disallowed-name # _ names
 roles/base/templates/firewall.nft.j2 shebang # nft's own script, loaded by nft -f
 roles/check/files/porelo-host-check shebang # run by python3 by name, or on standard input; never from its own path
 roles/measure/files/porelo-host-measure shebang # root's local measuring program, run with Python's standard library
+roles/measure/files/porelo_host_measure/developers.py pylint:disallowed-name # _ names a thrown-away value
+roles/measure/files/porelo_host_measure/machine.py pylint:disallowed-name # _ names a thrown-away value
+roles/measure/files/porelo_host_measure/readings.py pylint:disallowed-name # _ names a thrown-away value
+roles/measure/files/porelo_host_measure/report.py pylint:unidiomatic-typecheck # a bool is an int to isinstance, and a reading's number must not be one
 tests/unit/plugins/callback/test_lines.py pylint:disallowed-name # _ names a thrown-away value
 tests/unit/roles/test_down_people.py pylint:disallowed-name # _ names a thrown-away value
 tests/unit/roles/test_forge_push_judge.py pylint:disallowed-name # _ names a thrown-away value

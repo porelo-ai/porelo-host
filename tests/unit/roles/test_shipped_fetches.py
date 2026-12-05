@@ -30,7 +30,7 @@ def text(path):
 
 def test_nothing_that_ships_names_a_second_copy_or_the_builds_fetch_scripts():
     """Prevent a person's host falling back to Porelo's Artifactory for what is not Porelo's own."""
-    assert len(SHIPPED) > 100 and ROOT / "roles/forge/tasks/runner.yml" in SHIPPED
+    assert len(SHIPPED) > 100 and ROOT / "roles/forge/tasks/jdk.yml" in SHIPPED
     found = [f"{path.relative_to(ROOT)}: {hit[0]}" for path in SHIPPED for hit in SECOND.finditer(text(path))]
     assert not found, found
 
@@ -52,7 +52,7 @@ def task(role, file, name):
 
 
 FETCHES = [
-    pytest.param("forge", "runner.yml", "runner | Fetch the JDK once and check its pinned digest before unpacking"),
+    pytest.param("forge", "jdk.yml", "jdk | Fetch the JDK once and check its pinned digest before unpacking"),
     pytest.param("porelo", "install.yml", "install | Download Porelo's package key by its digest"),
     pytest.param("vm_pool", "main.yml", "Fetch each system's cloud image by its pinned digest"),
 ]

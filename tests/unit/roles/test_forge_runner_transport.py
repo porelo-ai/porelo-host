@@ -77,7 +77,7 @@ def test_proxy_has_only_loopback_listeners_and_the_runner_socket():
         "while kill -0 $$web 2>/dev/null && kill -0 $$git 2>/dev/null; "
         "do sleep {{ (5 * __porelo_host_limits.polling | float) | round(6) | round(0, 'ceil') | int }}; done; exit 1"
     ) in proxy
-    runner_tasks = tasks("runner")
+    runner_tasks = tasks("images")
     probe = next(t for t in runner_tasks if t.get("register") == "__forge_runner_proxy_image_there")
     assert probe["ansible.builtin.command"]["argv"] == ["podman", "image", "exists", "{{ __forge_runner_proxy_image }}"]
     pull = next(
@@ -106,7 +106,7 @@ def test_runner_and_registration_join_the_proxy_before_using_loopback():
     # A job left behind depends on the proxy, so podman would refuse to replace it.
     assert "ExecStartPre=-/usr/bin/podman rm -v -f -i --depend forgejo-runner-proxy" in proxy.splitlines()
     assert "PublishPort=" not in runner
-    runner_tasks = tasks("runner")
+    runner_tasks = tasks("register")
     index, register = next(
         (i, t)
         for i, t in enumerate(runner_tasks)
@@ -200,7 +200,7 @@ def test_a_hosts_builds_read_the_upstream_snapshots_anonymously_beside_the_forge
 
 def test_existing_registration_moves_to_loopback_without_reissuing_its_token():
     """Prevent an upgraded runner keeping its previous unreachable forge address."""
-    update = next((t for t in tasks("runner") if "ansible.builtin.replace" in t), None)
+    update = next((t for t in tasks("register") if "ansible.builtin.replace" in t), None)
     assert update is not None
     assert update.get("no_log") is True
     rule = update["ansible.builtin.replace"]
@@ -221,7 +221,7 @@ def test_socket_replacement_refreshes_the_proxy_bind_mount():
     assert installed.get("register") == "__forge_gate_units"
     proxy = next(
         t
-        for t in tasks("runner")
+        for t in tasks("register")
         if t.get("ansible.builtin.systemd_service", {}).get("name") == "forgejo-runner-proxy.service"
     )
     assert proxy["ansible.builtin.systemd_service"]["state"] == (

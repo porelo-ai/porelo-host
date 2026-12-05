@@ -92,7 +92,7 @@ def test_up_checks_that_every_forge_gate_socket_listens():
 
 def test_up_checks_that_the_matrix_gate_socket_listens():
     script = listening_check(
-        "roles/matrix/tasks/main.yml",
+        "roles/matrix/tasks/gate.yml",
         "Check that the Matrix gate socket listens",
         "Enable and start the Matrix gate socket",
     )

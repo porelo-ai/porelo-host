@@ -1,0 +1,67 @@
+---
+- name: Read the homeserver's old TCP socket and proxy units
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - list-unit-files
+      - --no-legend
+      - porelo-matrix-homeserver-vpn.socket
+      - porelo-matrix-homeserver-vpn.service
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment: "{{ __matrix_environment }}"
+  register: __matrix_old_units
+  changed_when: false
+  # systemd answers 1 where no unit file matches, as on a fresh host.
+  failed_when: __matrix_old_units.rc not in [0, 1]
+  check_mode: false
+
+- name: Stop and disable the homeserver's old TCP socket and proxy
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    scope: user
+    state: stopped
+    enabled: false
+  loop: [porelo-matrix-homeserver-vpn.socket, porelo-matrix-homeserver-vpn.service]
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment: "{{ __matrix_environment }}"
+  # Only a socket publish enabled is a TCP way in; the package ships it disabled, with no address systemd would load.
+  when: >-
+    item in (__matrix_old_units.stdout_lines | map('split') | map('first') | list)
+    and 'porelo-matrix-homeserver-vpn.socket' in (__matrix_old_units.stdout_lines | map('split')
+    | rejectattr(1, 'equalto', 'disabled') | map('first') | list)
+
+- name: Read the recorded people for registration token cleanup
+  ansible.builtin.find:
+    paths: /etc/porelo-host/people
+    patterns: '*.conf'
+    file_type: file
+    follow: false
+  register: __matrix_people
+
+- name: Read the people's account homes
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Remove each recorded person's old registration token as that person
+  ansible.builtin.command:
+    argv:
+      - rm
+      - -f
+      - --
+      - "{{ ansible_facts['getent_passwd'][__matrix_person][4] }}/.config/porelo/matrix/host-registration-token"
+  become: true
+  become_user: "{{ __matrix_person }}"
+  vars:
+    __matrix_person: "{{ item.path | basename | regex_replace('\\.conf$', '') }}"
+  loop: "{{ __matrix_people.files }}"
+  loop_control:
+    label: "{{ __matrix_person }}"
+  when:
+    - __matrix_person is match('^[a-z][a-z0-9-]{0,31}$')
+    - __matrix_person != 'root'
+    - __matrix_person in ansible_facts['getent_passwd']
+    - ansible_facts['getent_passwd'][__matrix_person][1] | int >= 1000
+  changed_when: false
