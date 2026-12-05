@@ -141,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The forge role's description and README name the publisher account `porelo-publisher-<project>` as Porelo makes it,
+  and the forge as reached through the host's gates; two comments without a variable left the role's defaults.
 - **A host set up from the snapshots channel without versions installs the newest Porelo.** `porelo_version` and
   `porelo_host_version` default to empty there, and `up` installs the newest `porelo` and `porelo-host` the channel's
   signed index holds and names both on a note line, instead of failing on the release pin `porelo=0.5.0`. A host

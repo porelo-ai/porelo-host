@@ -9,9 +9,8 @@ says why.
 | Where the collection ships | A tarball attached to the repository's GitHub releases; Ansible Galaxy later. | [Why](#where-the-collection-ships) |
 | The systems | Ubuntu 26.04 at first; another system is an issue of its own. | [Why](#the-systems) |
 | Where the playbook runs | On the host itself, with Ubuntu's own `ansible-core` and `-c local`. | [Why](#where-the-playbook-runs) |
-| The order of `up` and `down` | Every need of the stop is known in the first play, before the VPN, around one stop for the person; the store's last copy is to come before `vault clear`. | [Why](#the-order-of-up-and-down) |
-| How the stop's secrets reach the host | On the stop's standard input, from the person's secrets file on the desktop, each passed straight to its user; the drive holds none. | [Why](#how-the-stops-secrets-reach-the-host) |
-| The forge's CA on the desktop | One lasting CA of the person's, name-constrained to `porelo.internal` and the VPN's network, signs every host's forge; its key never reaches a host. | [Why](#the-forges-ca-on-the-desktop) |
+| The order of `up` and `down` | Every need of the stop is known in the first play, around one stop for the person; the store's last copy is to come before `vault clear`. | [Why](#the-order-of-up-and-down) |
+| How the stop's secrets reach the host | Through `porelo host stop-secrets --stdin` as the person, every line checked before any is used; the drive holds none. | [Why](#how-the-stops-secrets-reach-the-host) |
 | Whether a host has KVM | Only where its `porelo_host_kvm` says yes, off by default; only then is its CPU asked. | [Why](#whether-a-host-has-kvm) |
 | Where the VM test runs | On a libvirt VM per run everywhere: here, in the GitHub Build and in the Forgejo build. | [Why](#where-the-vm-test-runs) |
 | `ansible-test sanity` | Run in the Build on the whole collection, offline, its requirements taken by hash; shellcheck is left out. | [Why](#ansible-test-sanity) |
@@ -22,7 +21,7 @@ says why.
 | Porelo's setup script | It is not run: the role installs what it would, from Porelo's apt repository, which it adds by its pinned fingerprint. | [Why](#porelos-setup-script) |
 | The forge's accounts | Forgejo and its runner run as `porelo-forge` and `porelo-runner`, never as Porelo's account. | [Why](#the-forges-accounts) |
 | Whether the forge runs | A host setting, `porelo_host_forge`, written by the interface beside the account; Porelo changes nothing for it. | [Why](#whether-the-forge-runs) |
-| How a job publishes to the registry | With the account `porelo-publisher`'s package token, an organization Actions secret, on every branch. | [Why](#how-a-job-publishes-to-the-registry) |
+| How a job publishes to the registry | With the account `porelo-publisher-<project>`'s package token, an organization Actions secret, on every branch. | [Why](#how-a-job-publishes-to-the-registry) |
 | No push mirrors | The forge pushes nothing to the central forge; the gathered push is a plain `git push` without force. | [Why](#no-push-mirrors) |
 | The same workflows on both forges | GitHub's workflows run unchanged on the forge; only variables and secrets differ. | [Why](#the-same-workflows-on-both-forges) |
 | The forge's tokens | The forge's routes that turn a token into another, `/v2/token` and Conan's `authenticate`, are refused on every socket; every forge credential is made and revocable by the host. | [Why](#the-forges-tokens) |
@@ -57,12 +56,11 @@ be assumed. The `ansible-core` the host's Ubuntu carries is therefore the versio
 
 ## The order of `up` and `down`
 
-Every need of the stop, the vault with its keys, the VPN's key and the forge's certificate, is known in the first play,
-so the person has one stop for all of them, and the VPN comes after it; until the VPN is up, the host is reached over
-its public ssh only. At `down`, `porelo vault clear` on an account with its own homeserver also runs the transport's
-`clear`, which removes the homeserver's database volume, its port, its registration token and its poll positions. So the
-store, which no role keeps yet, is to take its last copy before `vault clear`, and at `up` to be restored before the
-first `porelo task start`, which would otherwise make a fresh homeserver.
+Every need of the stop, the vault with its keys, is known in the first play, so the person has one stop for all of
+them; the host is reached over its ssh alone. At `down`, `porelo vault clear` on an account with its own homeserver
+also runs the transport's `clear`, which removes the homeserver's database volume, its port, its registration token
+and its poll positions. So the store, which no role keeps yet, is to take its last copy before `vault clear`, and at
+`up` to be restored before the first `porelo task start`, which would otherwise make a fresh homeserver.
 
 ## Where the VM test runs
 
@@ -167,8 +165,8 @@ The forge belongs to the machine, not to a project: `porelo_host_forge` (default
 ## How a job publishes to the registry
 
 A run's own token cannot write the organization's registry: Forgejo answers `401` from its package access check,
-measured on Forgejo 17. So `up` makes the account `porelo-publisher`, in a team that writes the organization's packages
-and nothing else, and sets its token as the organization's Actions secret `PORELO_PUBLISHER_TOKEN`. Every build
+measured on Forgejo 17. So registering a project makes the account `porelo-publisher-<project>`, in a team that
+writes the organization's packages and nothing else, and sets its token as the organization's Actions secret `PORELO_PUBLISHER_TOKEN`. Every build
 publishes its snapshots with it, an unreviewed task branch's too; the token stays in Forgejo and the runner's jobs and
 reaches no task.
 
@@ -188,35 +186,12 @@ and the repositories are private.
 
 ## How the stop's secrets reach the host
 
-The vault's passphrase, the machine's keys and the central forge's token are kept in the person's
-password database on the desktop, which only its own tool unlocks, and the interface holds none of them. At the stop a
-terminal on the desktop pipes them, one base64 line each, into `porelo-host-stop --stdin` on the host, run as root over
-the admin's ssh as `up` itself is run, and the script passes each through a pipe straight into what uses it: the vault
-as the account, or a file of root's for the central token. So no secret passes through a drive, an
-inventory, a variable, a command line or Ansible. Every line is checked before any is used, so a wrong line leaves
-nothing half done.
-
-## The forge's CA on the desktop
-
-**What holds.** The person's computer trusts one CA for the forges of all their hosts, made once on the desktop, its
-key kept in their secrets file. Each host makes its own key and a request; the desktop signs it, setting every
-extension itself, and the host takes the certificate only after checking it against its waiting key, the CA, its
-names and its time. The person's forge password is lasting too, set on each new forge from the secrets file by a root
-script that holds it only in memory; the admin token that script needs is made for the call and kept only in memory,
-since Forgejo's command line deletes no token, so it stays in Forgejo's store as a hash until the forge goes with
-`down`. Root on the host commands the forge's admin anyway, so that token adds no power.
-
-**The exposure.** A stolen CA key vouches, to every client that trusts the CA, for any name under `porelo.internal` and
-any address in `10.73.0.0/24`, for ten years, and for no other site, since the constraint is critical. That reaches the
-person's forge on every host: whoever holds the key and the person's traffic can stand in for the forge and read the
-password and pushes. There is no revocation; a key seen stolen is replaced by a new CA, which the interface installs in
-place of the old; a host takes a new CA only when it is set up again, since its stop keeps the CA it has.
-
-**Why it stays.** A CA made per host would need its import and a first password again on every host; the key kept
-only in the secrets file, unlocked on the desktop, is as safe as that file, and the constraint bounds what it can do.
-
-**What would change the answer.** A public CA's certificate for the forge's name, or a browser that can pin one
-certificate per host without a CA.
+The vault's passphrase and the machine's keys reach the host only at the stop, as the person gives them:
+`porelo host stop-secrets --stdin`, run as the person on the host, reads one base64 line per need from a pipe and passes
+each straight into the person's vault. Every line is checked before any is used, so a wrong line leaves nothing half
+done. The central forge's token is a credential in the person's vault, declared with `porelo credentials declare` and
+found by need, never a file of root's. So no secret passes through a drive, an inventory, a variable, a command line or
+Ansible.
 
 ## The forge's tokens
 

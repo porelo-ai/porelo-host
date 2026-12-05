@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: Michael Schnell
-  description: The host's forge - Forgejo with its registry in rootless podman, reached through the person's VPN alone.
+  description: The host's forge - Forgejo with its registry in rootless podman, reached through the host's gates alone.
   license: GPL-3.0-or-later
   min_ansible_version: "2.19"
   platforms:

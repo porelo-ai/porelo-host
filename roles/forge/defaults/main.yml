@@ -36,13 +36,8 @@ forge_job_pids_limit: 2048
 # The CPU fallback lets main's argument validation run before capacity computes the job quota.
 forge_job_omp_num_threads: "{{ forge_job_cpus | default(1) }}"
 
-# The repositories migrated once from the central forge into the owner's organization, each {name, url}, and that
-# owner; from porelo-frontend's first inventory. No push mirrors are configured. A url is https:// with no user in it.
-
 # The authority the gathered push trusts for the central forge: the system's own, never the host's.
 forge_central_ca: "{{ porelo_host_forge_central_ca | default('/etc/ssl/certs/ca-certificates.crt') }}"
-
-# Each agent gets a forge account and a token kept on the host, only where the owner's repositories are configured.
 
 # Workflows differ between the forges only by variables; GitHub enables publishing with the same variable set true.
 forge_variables:
