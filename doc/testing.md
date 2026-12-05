@@ -3,6 +3,19 @@
 The collection's roles are tested on a VM made for the run, never in a container and never on a machine another run
 uses: a role installs packages, KVM and system services, and only a fresh machine shows what it did.
 
+## The unit tests
+
+Tests are sorted by what they check, and each folder has its own command:
+
+| Folder | Checks | Run |
+| --- | --- | --- |
+| `tests/unit` | the shipped roles, playbooks and plugins | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible tests/unit` |
+| `build/tests` | the Build's own tools: `check-snapshot.py`, `tools.sh`, `molecule.sh`, `stage-packages.sh`, `fetch-host-deb.sh`, `measure-tables.py` and the Molecule scenario's static guards | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests --ignore=build/tests/rehearsal` |
+| `build/tests/rehearsal` | the rehearsal tools `rehearse-move.sh`, `move-check.sh` and `rehearse-steps` | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests/rehearsal` |
+
+The first two are the Build's steps. The rehearsal tests are not: run them by hand before changing one of those tools.
+`build/tests` is also checked by `black --check -l 120`.
+
 ## The Molecule scenario
 
     PORELO_HOST_MOLECULE_POOL=off build/molecule.sh default

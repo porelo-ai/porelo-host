@@ -193,3 +193,16 @@ def test_the_newest_host_program_is_held_to_the_collections_floor():
     values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.613"}
     argv = [rendered(arg, values) for arg in compare["ansible.builtin.command"]["argv"]]
     assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.575", argv
+
+
+def test_local_installation_refreshes_its_new_repository_before_dependencies():
+    """Prevent fresh hosts from failing to resolve dependencies of the supplied local packages."""
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    refresh = next(
+        i
+        for i, t in enumerate(tasks)
+        if t.get("ansible.builtin.apt", {}).get("update_cache")
+        and t.get("when") == "porelo_local_packages | length > 0"
+    )
+    install = next(i for i, t in enumerate(tasks) if t.get("register") == "__porelo_local_installed")
+    assert refresh < install

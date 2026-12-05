@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 CHECK = ROOT / "build/move-check.sh"
 
 GOOD = {
@@ -1391,7 +1391,7 @@ def test_rented_without_the_pool_writes_neither_pool_nor_jobs(rented):
         ("--pool", "windows"),
         ("--pool", "ubuntu,ubuntu"),
         ("--pool", "ubuntu,"),
-        ("--pool", "ubuntu;reboot"),
+        ("--pool", "ubuntu;echo marker"),
         ("--pool", "ubuntu", "--pool-accounts", "9"),
         ("--pool", "ubuntu", "--pool-accounts", "0"),
         ("--pool-accounts", "2"),
@@ -2183,7 +2183,7 @@ def test_rented_phase_two_resumes_a_held_run_from_up_and_its_failed_step(rented)
     assert not (server.state / "resume.env").exists()
 
 
-@pytest.mark.parametrize("request_text", ["PORELO_HOST_DEB=/nowhere/porelo-host.deb\n", "rm -rf /\n", "X=1\n"])
+@pytest.mark.parametrize("request_text", ["PORELO_HOST_DEB=/nowhere/porelo-host.deb\n", "echo marker\n", "X=1\n"])
 def test_rented_phase_two_refuses_a_resume_file_it_cannot_take_and_stays_held(rented, request_text):
     """Prevent a resume file running shell text, or a resume with packages that are not there."""
     server = rented(admitted_after=99)
