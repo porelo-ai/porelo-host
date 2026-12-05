@@ -19,7 +19,6 @@ For example, on the server, with an inventory naming the host and its network:
       vars:
         porelo_host_inventory_version: 2
         porelo_host_name: alpha
-        porelo_host_network: 7
         porelo_host_forge: true
 
     ANSIBLE_STDOUT_CALLBACK=porelo.host.lines ansible-playbook -c local -i inventory.yml porelo.host.up

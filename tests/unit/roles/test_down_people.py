@@ -10,7 +10,7 @@ def run_down(tmp_path, people_dir, **given):
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
         "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
-        "    porelo_host_name: alpha\n    porelo_host_network: 7\n"
+        "    porelo_host_name: alpha\n"
     )
     done = subprocess.run(
         [

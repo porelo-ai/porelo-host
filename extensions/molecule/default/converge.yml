@@ -187,7 +187,6 @@
             vars:
               porelo_host_inventory_version: 2
               porelo_host_name: alpha
-              porelo_host_network: 7
               porelo_host_distribution: snapshots
               porelo_local_packages: {{ converge_remote_packages | to_json }}
               porelo_host_version: {{ converge_host_version | to_json }}

@@ -9,7 +9,7 @@ def test_down_goes_through_when_up_made_nothing(tmp_path):
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
         "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
-        "    porelo_host_name: alpha\n    porelo_host_network: 7\n"
+        "    porelo_host_name: alpha\n"
     )
     done = subprocess.run(
         ["ansible-playbook", "-c", "local", "-i", str(inventory), "porelo.host.down"],

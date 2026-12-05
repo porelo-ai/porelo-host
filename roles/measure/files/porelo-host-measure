@@ -692,7 +692,6 @@ def inventory_of(distribution, forge, room, pins=None):
                     "ansible_connection": "local",
                     "porelo_host_inventory_version": 2,
                     "porelo_host_name": "measure",
-                    "porelo_host_network": 7,
                     "porelo_host_distribution": distribution,
                     "porelo_host_kvm": False,
                     "porelo_host_forge": forge,

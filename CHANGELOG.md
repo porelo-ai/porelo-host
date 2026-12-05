@@ -129,6 +129,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The inventory's `porelo_host_network`: nothing derives an address from it, and `up` and `down` no longer check it.
 - The forge role's `forge_address`, which nothing read, and with it the last default derived from the removed VPN's
   network; the matrix role's description names the people's gate socket instead of the VPN's address.
 - `up` no longer removes an unrecorded `operator` forge login, the forge password helper or the sudo rule that ran

@@ -25,7 +25,6 @@ all:
     vars:
         porelo_host_inventory_version: 2
         porelo_host_name: alpha
-        porelo_host_network: 7
         porelo_host_forge: true
 ```
 

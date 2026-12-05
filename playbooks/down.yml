@@ -32,18 +32,6 @@
           got {{ porelo_host_name | to_json if porelo_host_name is defined else 'undefined' }}
         quiet: true
 
-    - name: Stop on a host network outside 0 to 255
-      ansible.builtin.assert:
-        that:
-          - porelo_host_network is defined
-          - porelo_host_network is integer
-          - porelo_host_network is not boolean
-          - 0 <= porelo_host_network <= 255
-        fail_msg: >-
-          porelo_host_network must be an integer from 0 to 255;
-          got {{ porelo_host_network | to_json if porelo_host_network is defined else 'undefined' }}
-        quiet: true
-
     - name: Stop on a time factor Porelo would refuse
       ansible.builtin.include_tasks: tasks/limits.yml
 

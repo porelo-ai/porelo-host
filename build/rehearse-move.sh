@@ -281,7 +281,6 @@ all:
   vars:
     porelo_host_inventory_version: 2
     porelo_host_name: $host_name
-    porelo_host_network: 7
     porelo_host_distribution: snapshots
     porelo_host_forge: true
     porelo_host_kvm: $kvm

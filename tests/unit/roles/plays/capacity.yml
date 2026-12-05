@@ -7,8 +7,6 @@
       - ../../../../roles/forge/defaults/main.yml
   vars:
       porelo_host_name: fixture-host
-      vpn_address: 192.0.2.1/24
-      porelo_host_network: 7
   tasks:
       - name: Prevent main argument validation failing before capacity computes job bounds
         ansible.builtin.validate_argument_spec:
