@@ -9,7 +9,7 @@ Tests are sorted by what they check, and each folder has its own command:
 
 | Folder | Checks | Run |
 | --- | --- | --- |
-| `tests/unit` | the shipped roles, playbooks and plugins | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible tests/unit` |
+| `tests/unit` | the shipped roles, playbooks and plugins | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible -n auto tests/unit` |
 | `build/tests` | the Build's own tools: `check-snapshot.py`, `tools.sh`, `molecule.sh`, `stage-packages.sh`, `fetch-host-deb.sh`, `measure-tables.py` and the Molecule scenario's static guards | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests --ignore=build/tests/rehearsal` |
 | `build/tests/rehearsal` | the rehearsal tools `rehearse-move.sh`, `move-check.sh` and `rehearse-steps` | `build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests/rehearsal` |
 
@@ -104,8 +104,10 @@ It does what `host up` does on a host: Ubuntu's own `ansible-core`, the collecti
 
 ### In the Build
 
-The same script runs on GitHub's runner, after the linters and the tarball, on `main` and on the project's own pull
-requests: about three minutes, the runner adding libvirt by pinned versions first.
+The same script runs on GitHub's runner, on `main` and on the project's own pull requests, the runner adding libvirt
+by pinned versions first. Its two legs, with KVM and without, start beside the `build` job with the linters, the unit
+tests and the tarball rather than after it: they take nothing from that job, so the run ends with the slower leg
+instead of both in a row. A red `build` job still fails the run; the legs run on regardless.
 
 ### The forge's images in the Build
 

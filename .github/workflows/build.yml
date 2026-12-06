@@ -1,6 +1,6 @@
 # Checks the collection on every push to main and every pull request: the documents' shared rules, then yamllint,
-# ansible-lint in its production profile, and the tarball, which may hold only what the collection ships; then the
-# Molecule scenario on a VM the runner makes and deletes. The Ansible tools run from the image build/tools-image pins,
+# ansible-lint in its production profile, and the tarball, which may hold only what the collection ships; and, beside
+# that job, the Molecule scenario on a VM the runner makes and deletes. The Ansible tools run from the image build/tools-image pins,
 # as they do locally. It rents no machine.
 name: Build
 
@@ -77,13 +77,14 @@ jobs:
 
             # The collection's Python, with what the pinned image holds: its format, that it compiles, and the tests
             # that run it under the image's own ansible-playbook. The image's pytest-ansible plugin is left out, since
-            # it would link the collection into the checkout as collections/.
+            # it would link the collection into the checkout as collections/. The unit tests spread over the runner's
+            # cores with the image's pytest-xdist, so a red one is reported sooner.
             - name: The plugins' Python and the tests
               run: |
                   set -eu
                   build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure
                   build/tools.sh python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" plugins/callback/lines.py
-                  build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible tests/unit
+                  build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible -n auto tests/unit
 
             # The tests of the Build's own tools. The rehearsal tools' tests in build/tests/rehearsal run by hand and
             # stay out.
@@ -134,9 +135,9 @@ jobs:
 
     # The roles on a VM made and deleted for the run, as build/molecule.sh runs them locally and as the Forgejo build
     # runs them: GitHub's runner offers KVM, measured by a probe that ran the scenario green there. Never for a fork's
-    # pull request, whose code would run with this repository's runner.
+    # pull request, whose code would run with this repository's runner. It starts beside the build job, not after it:
+    # it takes nothing from that job, and the run then ends with the slower Molecule leg instead of both in a row.
     molecule:
-        needs: build
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-26.04
         # Its scenario also boots a pool VM nested below the Molecule VM, a third level of virtualization on the runner.
