@@ -77,9 +77,9 @@ def unstaged_block(tmp_path, index, answer=0):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "index").write_text(index)
-    curl = bin_dir / "curl"
-    curl.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/curl.args\ncat {tmp_path}/index\nexit {answer}\n')
-    curl.chmod(0o755)
+    stand_in = bin_dir / "curl"
+    stand_in.write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/curl.args\ncat {tmp_path}/index\nexit {answer}\n')
+    stand_in.chmod(0o755)
     script = "set -euo pipefail\nstaging=/nonexistent digest=\n" + text[begin:end].replace("/root/", f"{root}/")
     environment = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
     done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False, env=environment)
