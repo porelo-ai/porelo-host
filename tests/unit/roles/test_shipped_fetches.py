@@ -213,6 +213,11 @@ def test_apt_tries_again_on_the_network_failing_and_not_on_what_waiting_cannot_m
         {"failed": True, "msg": "x", "stderr": "E: Failed to fetch http://x/y  407  Proxy Authentication Required"},
         {"failed": True, "msg": "x", "stderr": "E: Failed to fetch https://x/y  410  Gone [IP: 192.0.2.1 443]"},
         {"failed": True, "msg": "x", "stderr": "E: Failed to fetch https://x/y  429  Too Many Requests [IP: ::1 443]"},
+        # apt's own lines for a 4xx whose reason is empty, and for a reason in lower case.
+        {"failed": True, "msg": "x", "stderr": "E: Failed to fetch http://x/y  418   [IP: 127.0.0.1 18431]"},
+        {"failed": True, "msg": "x", "stderr": "E: Failed to fetch http://x/y  418  [IP: 127.0.0.1 18431]"},
+        {"failed": True, "msg": "x", "stderr": "E: Failed to fetch http://x/y  404  not found [IP: 192.0.2.1 80]"},
+        {"failed": True, "msg": "x", "stderr": "E: Failed to fetch http://x/y  418"},
         {
             "failed": True,
             "msg": "x",
@@ -230,6 +235,12 @@ def test_apt_tries_again_on_a_5xx_whose_address_names_port_443_and_on_a_held_lis
         {"failed": True, "msg": "x", "stderr": "E: Failed to fetch https://x/y  503  Unavailable [IP: 1.2.3.4 443]"},
         {"failed": True, "msg": "x", "stderr": "E: Failed to fetch https://x/y  Connection failed [IP: 1.2.3.4 443]"},
         {"failed": True, "msg": "x", "stderr": "E: Could not get lock /var/lib/apt/lists/lock. Held by 7"},
+        {
+            "failed": True,
+            "msg": "x",
+            "stderr": "E: Failed to fetch http://x/y  Operation too slow. Less than 10 bytes/sec transferred the last "
+            "400 seconds [IP: 192.0.2.1 80]",
+        },
     ):
         assert tries_again(step, again), again
     assert not tries_again(

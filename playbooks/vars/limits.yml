@@ -24,8 +24,11 @@ __porelo_host_unanswered: "^(Connection failure: |Request failed: <urlopen error
 # lists' lock held by apt's own daily refresh (which the dpkg lock wait does not cover). A task that runs out of its
 # time is never handed to until, so it fails at once. A missing package or version, a held dpkg lock and broken
 # dependencies say none of these, and a fetch that failed with a status of 4xx (apt prints it as the code, then its
-# reason, before "[IP: x 443]", so the port is no status) or with a refused certificate stops at once.
-__porelo_host_apt_unanswered: "(Failed to fetch (?!.*(?:\\s4\\d\\d\\s+[A-Z]|[Cc]ertificate))\
+# reason, before "[IP: x 443]", so the port, followed by "]", is no status) or with a refused certificate stops at once.
+# A reason in lower case or none at all counts only between apt's two spaces on each side, so a timeout's "the last 400
+# seconds" is no status.
+__porelo_host_apt_unanswered: "(Failed to fetch (?!.*(?:\\s4\\d\\d\\s+[A-Z]\
+  |\\s\\s4\\d\\d(?:\\s\\s+(?:[a-z]|\\[IP:)|\\s*$)|[Cc]ertificate))\
   |Could not fetch updated apt files|Could not resolve\
   |Temporary failure (?:resolving|in name resolution)|Connection (?:timed out|failed|reset|refused)\
   |Could not connect|Unable to connect|Cannot initiate the connection|Hash Sum mismatch|Reading from server\
