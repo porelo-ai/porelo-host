@@ -111,6 +111,8 @@ hosts:
       reason: A rehearsal step reads another repository's newest runs; the answer has no digest and no second source.
 
 exempt:
+    - file: .github/scripts/package-list.sh
+      reason: Its apt-get install only simulates; nothing is fetched.
     - file: porelo.yml
       reason: A task's image is built from this file, which cannot copy the checkout, so it cannot call the shared
           scripts; its GraalVM is checked against a digest in the same line.

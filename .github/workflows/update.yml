@@ -1,0 +1,67 @@
+# Proposes, once a week, the versions the archive offers now for the Ubuntu packages the Build installs before
+# Molecule: packages/ubuntu-26.04.list, resolved with everything apt installs with them. A moved list becomes one pull
+# request. One opened by the workflow's own token starts no Build by itself; its Build runs once someone pushes to the
+# branch, closes and reopens the request, or a token of a person or app opens it. The workflow's own token opens it only
+# where the repository lets GitHub Actions create pull requests; elsewhere the job fails at that step.
+name: Propose the pinned Ubuntu packages
+on:
+    schedule:
+        # Wednesdays, apart from the agent repositories' Monday and shared-rules.yml's daily run.
+        - cron: '41 5 * * 3'
+    workflow_dispatch:
+permissions:
+    contents: read
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    packages:
+        # On GitHub alone, since gh and the token speak to no other forge, and from main alone, which the request is against.
+        if: github.server_url == 'https://github.com' && github.ref == 'refs/heads/main'
+        runs-on: ubuntu-26.04
+        timeout-minutes: 25
+        permissions:
+            contents: write
+            pull-requests: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - name: The versions the archive offers now
+              run: |
+                  set -euo pipefail
+                  bash .github/scripts/package-list.sh ubuntu-26.04 libvirt-daemon-system qemu-system-x86 qemu-utils \
+                      dnsmasq-base virt-install xorriso > "$RUNNER_TEMP/packages.list"
+                  cp "$RUNNER_TEMP/packages.list" packages/ubuntu-26.04.list
+            - name: Open the pull request
+              env:
+                  # A request by the workflow's own token starts no Build.
+                  GH_TOKEN: ${{ secrets.PORELO_UPDATE_TOKEN || github.token }}
+              run: |
+                  set -euo pipefail
+                  if git diff --quiet; then
+                      echo "the list is what the archive offers"
+                      exit 0
+                  fi
+                  git config user.name 'porelo-update'
+                  git config user.email 'noreply@fuin.org'
+                  BRANCH=update/packages-ubuntu-26.04
+                  git checkout -b "$BRANCH"
+                  git commit -am 'Move the pinned Ubuntu 26.04 packages'
+                  OPEN="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+                  FOUND="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$BRANCH" --jq "map(select(.ref == \"refs/heads/$BRANCH\")) | length")"
+                  if [ "$FOUND" -gt 0 ]; then
+                      # A branch made on an older main holds that main's workflows, which this token may not move.
+                      [ -z "$OPEN" ] || gh pr close "$OPEN" --comment "Run $GITHUB_RUN_NUMBER opens a fresh request."
+                      gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" > /dev/null
+                  fi
+                  # The checkout keeps no token, so the push alone gets it: through its environment, masked.
+                  BASIC="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+                  echo "::add-mask::$BASIC"
+                  GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $BASIC"
+                  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0
+                  git push origin "$BRANCH"
+                  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 BASIC
+                  gh pr create --title 'Move the pinned Ubuntu 26.04 packages' --head "$BRANCH" --base main \
+                      --body 'The versions the archive offers now, resolved by the update workflow.'

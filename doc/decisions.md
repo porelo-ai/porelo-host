@@ -69,8 +69,10 @@ hosted runner `ubuntu-24.04` offers KVM (an AMD CPU with `svm`, `/dev/kvm`, `kvm
 `build/molecule.sh` green there: the VM answered after 17 s, and the job took about three minutes. Forgejo builds with
 the same workflows, so one test runs the same in all three places, with no rented machine. The Build runs it on `main`
 and on the project's own pull requests, never on a fork's, whose code would run on this repository's runner. The
-packages the runner adds are pinned by version; a version the archive no longer carries stops the Build, and the pins
-are moved by hand.
+packages are listed by version in `packages/ubuntu-26.04.list`, with everything apt installs with them, and those the
+runner lacks are installed at those versions, so the image's own packages stay as it ships them; a version the archive
+no longer carries stops the Build, and a weekly job (`update.yml`) proposes the versions the
+archive offers now as one pull request. One opened by the workflow's own token starts no Build by itself.
 
 ## `ansible-test sanity`
 

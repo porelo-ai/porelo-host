@@ -163,18 +163,29 @@ jobs:
                   sudo udevadm trigger --name-match=kvm
                   ls -l /dev/kvm
 
-            # Pinned by version and installed from the shared mirror lists and their cache; a version the index no longer
-            # carries stops here, and the pins are moved by hand. skopeo comes with the images below.
+            # libvirt with its network, qemu-img, virt-install and xorriso, and all they need, listed by version in
+            # packages/ubuntu-26.04.list, which update.yml's weekly packages job proposes anew. Only the packages the
+            # runner lacks are installed at the list's versions, so a pin never downgrades what the image ships: a package
+            # the image has stays at the image's version, and what follows from the image is the image's. skopeo comes
+            # with the images below.
+            - name: The pinned packages the runner lacks
+              id: libvirt
+              run: |
+                  set -euo pipefail
+                  missing=
+                  while IFS= read -r pin; do
+                      # No -q: grep ending early would end the pipeline with SIGPIPE, which pipefail reads as a miss.
+                      dpkg-query -W -f='${db:Status-Status}\n' "${pin%%=*}" 2> /dev/null | grep -x installed > /dev/null \
+                          || missing+="$pin "
+                  done < packages/ubuntu-26.04.list
+                  echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+            # Installed from the shared mirror lists and their cache; a version the index no longer carries stops here.
             - name: libvirt with its network, qemu-img, virt-install and xorriso, by version
+              if: steps.libvirt.outputs.missing != ''
               uses: ./.github/actions/porelo-fetch/packages
               with:
-                  packages: |
-                      libvirt-daemon-system=12.0.0-1ubuntu5.7
-                      qemu-system-x86=1:10.2.1+ds-1ubuntu3.3
-                      qemu-utils=1:10.2.1+ds-1ubuntu3.3
-                      dnsmasq-base=2.92-1ubuntu0.5
-                      virtinst=1:5.1.0-1
-                      xorriso=1:1.5.6-1.1ubuntu4
+                  packages: ${{ steps.libvirt.outputs.missing }}
 
             - name: libvirt's pool, network and socket
               run: |

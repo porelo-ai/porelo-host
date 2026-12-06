@@ -36,6 +36,7 @@ build_ignore:
   - CLAUDE.md
   - porelo.yml
   - downloads.yml
+  - packages
   - CONTRIBUTING.md
   - SECURITY.md
   - citations-exempt.txt
