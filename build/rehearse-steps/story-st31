@@ -136,19 +136,30 @@ case $status in
     *) wait_on porelo#B228 "the pasted key was refused, exit $status" ;;
 esac
 
-# Step 4: read back whole. The vault never shows a value; it names each entry's type and length, and the pasted key
-# holds what the key from its file holds.
-echo "== vault list"
+# Step 4: read back whole. The vault never shows a value or its length; its listing as JSON names each entry's type,
+# and the pasted key is kept as the same type as the key from its file.
+echo "== vault list --json"
 status=0
-on_host 60 porelo vault list < /dev/null > "$out/list.out" 2>&1 || status=$?
-cat "$out/list.out"
+on_host 60 porelo vault list --json < /dev/null > "$out/list.json" 2> "$out/list.err" || status=$?
+cat "$out/list.json" "$out/list.err"
+# The type of the entry named, or nothing when the listing names no such entry or is no JSON array.
+type_of() {
+    python3 -I -c 'import json, sys
+try:
+    entries = json.load(open(sys.argv[1]))
+except ValueError:
+    sys.exit(0)
+types = [e.get("type", "") for e in entries if isinstance(e, dict) and e.get("name") == sys.argv[2]] if isinstance(
+    entries, list) else []
+print(types[0] if len(types) == 1 else "")' "$out/list.json" "$1"
+}
 if [ "$status" != 0 ]; then
-    fail "vault list" "exit $status"
+    fail "vault list --json" "exit $status"
 else
-    from_file=$(awk '$1 == "st31-from-file" { print $2, $3 }' "$out/list.out")
-    pasted=$(awk '$1 == "st31-pasted" { print $2, $3 }' "$out/list.out")
+    from_file=$(type_of st31-from-file)
+    pasted=$(type_of st31-pasted)
     if [ -z "$from_file" ]; then
-        fail "vault list" "no entry st31-from-file"
+        fail "vault list --json" "no entry st31-from-file"
     elif [ "$pasted" != "$from_file" ]; then
         case " ${waiting[*]} " in
             *" porelo#B228 "*) ;;
