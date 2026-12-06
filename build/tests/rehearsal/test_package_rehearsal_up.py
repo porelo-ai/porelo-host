@@ -9,19 +9,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def stage(tmp_path, environment):
-    dest = tmp_path / "staged"
-    done = subprocess.run(
-        ["sh", str(ROOT / "build/stage-packages.sh"), str(dest)],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return done, dest
-
-
-def packages_block(tmp_path, package_inputs):
+def packages_block(tmp_path, package_inputs, stage):
     """The up script's local package part, run against a staged set with root's paths under tmp_path."""
     unused, environment = package_inputs
     text = (ROOT / "build/rehearse-move.sh").read_text()
@@ -30,7 +18,7 @@ def packages_block(tmp_path, package_inputs):
     root = tmp_path / "root"
     root.mkdir()
     block = text[begin:end].replace("/root/", f"{root}/")
-    done, staged = stage(tmp_path, environment)
+    done, staged = stage(environment)
     assert done.returncode == 0, done.stderr
     staging = tmp_path / "remote-staging"
     staging.mkdir()
@@ -55,9 +43,9 @@ def test_rehearse_move_takes_its_vm_tool_from_build():
     assert (ROOT / "build/porelo-vm").is_file()
 
 
-def test_staged_packages_reach_up_as_its_local_packages_and_pins(tmp_path, package_inputs):
+def test_staged_packages_reach_up_as_its_local_packages_and_pins(tmp_path, package_inputs, stage):
     """Prevent a rehearsal installing a published host program in place of the staged one."""
-    run, root, staging, digest = packages_block(tmp_path, package_inputs)
+    run, root, staging, digest = packages_block(tmp_path, package_inputs, stage)
     done = run()
     assert done.returncode == 0, done.stderr
     inventory = (root / "porelo-host-inventory.yml.tmp").read_text()
@@ -124,9 +112,9 @@ def test_without_local_packages_an_unreadable_channel_stops_up(tmp_path):
     assert "porelo_version" not in inventory
 
 
-def test_remote_package_sets_use_separate_directories(tmp_path, package_inputs):
+def test_remote_package_sets_use_separate_directories(tmp_path, package_inputs, stage):
     """Prevent a package removed from a later handover from being installed out of an old cache."""
-    run, root, unused_staging, digest = packages_block(tmp_path, package_inputs)
+    run, root, unused_staging, digest = packages_block(tmp_path, package_inputs, stage)
     (root / f"porelo-packages-{digest}").mkdir()
     (root / f"porelo-packages-{digest}/stale.deb").write_text("left from an older set")
     assert run().returncode == 0
@@ -135,9 +123,9 @@ def test_remote_package_sets_use_separate_directories(tmp_path, package_inputs):
     assert "hash('sha256')" in converge["vars"]["converge_remote_packages"]
 
 
-def test_a_package_set_other_than_the_staged_one_is_refused(tmp_path, package_inputs):
+def test_a_package_set_other_than_the_staged_one_is_refused(tmp_path, package_inputs, stage):
     """Prevent up running on packages that changed on their way to the host."""
-    run, root, unused_staging, digest = packages_block(tmp_path, package_inputs)
+    run, root, unused_staging, digest = packages_block(tmp_path, package_inputs, stage)
     other = ("0" if digest[0] != "0" else "1") + digest[1:]
     assert run(other).returncode != 0
     assert not (root / "porelo-host-inventory.yml.tmp").exists()

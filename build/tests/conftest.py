@@ -2,9 +2,31 @@
 
 import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def stage(tmp_path):
+    """Run build/stage-packages.sh into tmp_path/staged; the function returns the run and that folder."""
+
+    def run(environment):
+        dest = tmp_path / "staged"
+        done = subprocess.run(
+            ["sh", str(ROOT / "build/stage-packages.sh"), str(dest)],
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done, dest
+
+    return run
 
 
 @pytest.fixture

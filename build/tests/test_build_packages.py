@@ -32,30 +32,18 @@ def test_verify_refuses_the_wrong_host_version():
     assert not check(verify_host_program_version={"stdout": "porelo-host stale"}, verify_host_version="pinned")
 
 
-def stage(tmp_path, environment):
-    dest = tmp_path / "staged"
-    done = subprocess.run(
-        ["sh", str(ROOT / "build/stage-packages.sh"), str(dest)],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return done, dest
-
-
-def test_local_host_package_is_required_before_staging(tmp_path, package_inputs):
+def test_local_host_package_is_required_before_staging(tmp_path, package_inputs, stage):
     """Refuse a run that could silently fall back to a different published host program."""
     unused, environment = package_inputs
     environment.pop("PORELO_HOST_DEB")
-    done, dest = stage(tmp_path, environment)
+    done, dest = stage(environment)
     assert done.returncode != 0 and "PORELO_HOST_DEB" in done.stderr
     assert not dest.exists()
 
 
-def test_both_local_programs_and_their_exact_versions_are_staged(tmp_path, package_inputs):
+def test_both_local_programs_and_their_exact_versions_are_staged(tmp_path, package_inputs, stage):
     host, environment = package_inputs
-    done, dest = stage(tmp_path, environment)
+    done, dest = stage(environment)
     assert done.returncode == 0, done.stderr
     assert (dest / "porelo-host.deb").read_bytes() == host.read_bytes()
     assert (dest / "porelo.deb").exists()
@@ -63,31 +51,31 @@ def test_both_local_programs_and_their_exact_versions_are_staged(tmp_path, packa
     assert (dest / "porelo.version").read_text().strip() == "0.5.1~snapshot.1"
 
 
-def test_a_different_package_cannot_impersonate_the_host_program(tmp_path, package_inputs):
+def test_a_different_package_cannot_impersonate_the_host_program(tmp_path, package_inputs, stage):
     """Prevent installing the wrong local artifact as the privileged host program."""
     host, environment = package_inputs
     host.write_text(json.dumps({"Package": "unrelated", "Version": "1"}))
-    done, dest = stage(tmp_path, environment)
+    done, dest = stage(environment)
     assert done.returncode != 0 and "PORELO_HOST_DEB" in done.stderr
     assert not dest.exists()
 
 
-def test_multiline_versions_never_reach_inventory(tmp_path, package_inputs):
+def test_multiline_versions_never_reach_inventory(tmp_path, package_inputs, stage):
     """Prevent package metadata from injecting additional host inventory settings."""
     host, environment = package_inputs
     host.write_text(json.dumps({"Package": "porelo-host", "Version": "1\nextra: setting"}))
-    done, dest = stage(tmp_path, environment)
+    done, dest = stage(environment)
     assert done.returncode != 0 and "Version" in done.stderr
     assert not dest.exists()
 
 
-def test_conflicting_host_artifacts_are_refused(tmp_path, package_inputs):
+def test_conflicting_host_artifacts_are_refused(tmp_path, package_inputs, stage):
     """Prevent a packages directory from silently replacing the explicitly selected host build."""
     unused, environment = package_inputs
     (Path(environment["PORELO_HOST_PACKAGES"]) / "other-host.deb").write_text(
         json.dumps({"Package": "porelo-host", "Version": "0.5.1~snapshot.1"})
     )
-    done, dest = stage(tmp_path, environment)
+    done, dest = stage(environment)
     assert done.returncode != 0 and "conflicting" in done.stderr
     assert not dest.exists()
 
