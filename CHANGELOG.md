@@ -164,6 +164,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An apt fetch that fails with a 4xx whose reason is empty or in lower case stops at once, as one with a reason
   does, instead of being tried again until its time runs out.
+- A measured build's CPU time no longer counts its commit: `porelo-host-measure` reads the runner's CPU once the
+  commit stands, as it already did the build's time.
 - The matrix role starts the Matrix transport where its package installs it,
   `/usr/libexec/porelo/adapters/matrix/adapter` (`matrix_transport_command`, the gate unit and the gate's preparation);
   the old path is gone from the package, so a host set up from current packages had no working Matrix gate. The

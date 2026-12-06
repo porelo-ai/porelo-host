@@ -893,6 +893,35 @@ def test_the_job_step_builds_the_pinned_tree_cold_and_cached_at_each_count(tmp_p
     assert not any(r["step"] == "job" and "not measured" in r.get("why", "") for r in report["facts"])
 
 
+# A build's CPU time counts only what the runner used from its commit on, never the commit's own time.
+def test_a_builds_cpu_time_starts_once_its_commit_stands(tmp_path):
+    module = load()
+    machine = job_standin(module, prepare(tmp_path / "machine"))
+    forge = machine.forge
+
+    def using(method, route, body=None):
+        answer = forge(method, route, body)
+        stat = machine.path("/sys/fs/cgroup/user.slice/user-996.slice/cpu.stat")
+        if stat.exists() and (route.endswith("measure.yml") or route.endswith("/actions/tasks")):
+            # The idle runner polls while the commit is made: 5 s; the build, a second a poll.
+            used = int(stat.read_text().split()[1]) + (5_000_000 if route.endswith("measure.yml") else 1_000_000)
+            stat.write_text(f"usage_usec {used}\n")
+        return answer
+
+    machine.forge = using
+    out = tmp_path / "result.json"
+    assert module.main(["--fresh", "--out", str(out), "--given", "{}", "--steps", "job"], machine) == 0
+    rows = {
+        r["subject"]: r["value"]
+        for r in json.loads(out.read_text())["facts"]
+        if r["step"] == "job" and r["field"] == "cpu.time"
+    }
+    # A run of n parts is polled n times before every part has its row.
+    assert rows["1 job, cold"] == pytest.approx(1.0)
+    assert rows["2 jobs, with the cache"] == pytest.approx(2.0)
+    assert rows["4 jobs past the half, cold"] == pytest.approx(4.0)
+
+
 # The workflow each count commits is one YAML document: N parts of one build, the count's own cache key.
 def test_the_job_workflow_runs_n_parts_of_the_pinned_build_with_the_counts_own_cache():
     module = load()
