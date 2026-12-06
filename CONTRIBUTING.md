@@ -17,8 +17,8 @@ podman, so nothing but podman and Java 25 is installed:
     build/tools.sh yamllint --strict -c build/yamllint.yml .
     build/tools.sh ansible-lint -c build/ansible-lint.yml
     build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure
-    build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible -n auto tests/unit
-    build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests --ignore=build/tests/rehearsal
+    build/tools.sh python3 -m pytest -q -n auto tests/unit
+    build/tools.sh python3 -m pytest -q build/tests --ignore=build/tests/rehearsal
     build/tools.sh ansible-galaxy collection build --output-path target --force
     build/check-tarball.sh target/porelo-host-*.tar.gz
 
@@ -26,7 +26,7 @@ The two pytest lines are the Build's tests: `tests/unit` holds those of the ship
 `build/tests` those of the Build's own tools. The tests of the rehearsal tools in `build/tests/rehearsal` are not the
 Build's; run them by hand before changing `build/rehearse-move.sh`, `build/move-check.sh` or `build/rehearse-steps`:
 
-    build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests/rehearsal
+    build/tools.sh python3 -m pytest -q build/tests/rehearsal
 
 The documents' checks take the shared build tools by `build/pom.xml`:
 

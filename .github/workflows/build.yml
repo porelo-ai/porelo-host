@@ -76,20 +76,20 @@ jobs:
               run: build/tools.sh ansible-lint -c build/ansible-lint.yml
 
             # The collection's Python, with what the pinned image holds: its format, that it compiles, and the tests
-            # that run it under the image's own ansible-playbook. The image's pytest-ansible plugin is left out, since
-            # it would link the collection into the checkout as collections/. The unit tests spread over the runner's
+            # that run it under the image's own ansible-playbook; pytest.ini leaves the image's pytest-ansible plugin and
+            # the cache out, so nothing is written into the checkout. The unit tests spread over the runner's
             # cores with the image's pytest-xdist, so a red one is reported sooner.
             - name: The plugins' Python and the tests
               run: |
                   set -eu
                   build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure
                   build/tools.sh python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" plugins/callback/lines.py
-                  build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible -n auto tests/unit
+                  build/tools.sh python3 -m pytest -q -n auto tests/unit
 
             # The tests of the Build's own tools. The rehearsal tools' tests in build/tests/rehearsal run by hand and
             # stay out.
             - name: The Build's own tools' tests
-              run: build/tools.sh python3 -m pytest -q -p no:cacheprovider -p no:pytest-ansible build/tests --ignore=build/tests/rehearsal
+              run: build/tools.sh python3 -m pytest -q build/tests --ignore=build/tests/rehearsal
 
             # ansible-test sanity on the whole collection, in the tools image with sanity's requirements installed by
             # hash and no network while it runs; what it leaves out on purpose is named in tests/sanity/ with its reason.

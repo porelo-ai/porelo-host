@@ -31,6 +31,7 @@ build_ignore:
   - issues
   - stats
   - mkdocs.yml
+  - pytest.ini
   - AGENTS.md
   - CLAUDE.md
   - porelo.yml
