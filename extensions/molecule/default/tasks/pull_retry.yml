@@ -1,0 +1,96 @@
+---
+# The collection's one rule for when a pull is asked again, run against a registry on the VM's loopback that answers
+# its first manifest request with 503: the second attempt gets the image, and a name the registry does not know fails
+# at once. The roles' own pulls name the same settled condition, so this shows it works under Ansible's until.
+- name: Pull from a registry that refuses once, and clean up whatever happens
+  block:
+    - name: Read the collection's retry rules, as the plays load them
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../../playbooks/vars/limits.yml"
+
+    - name: Install the registry that refuses once
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/files/refuse-once-registry.py"
+        dest: /root/refuse-once-registry.py
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Start the registry on the loopback
+      ansible.builtin.shell:
+        cmd: >-
+          echo $$ > /root/refuse-once-registry.pid;
+          exec python3 -I /root/refuse-once-registry.py --port 5599 --digest /root/refuse-once-registry.digest
+          --log /root/refuse-once-registry.log
+      async: 600
+      poll: 0
+      changed_when: true
+      register: verify_pull_registry
+
+    - name: Wait for the registry to listen
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 5599
+        timeout: 30
+
+    - name: Read the digest of the image it holds
+      ansible.builtin.slurp:
+        src: /root/refuse-once-registry.digest
+      register: verify_pull_digest
+
+    - name: Pull the image, asked again as the host's pulls are
+      ansible.builtin.command:
+        argv:
+          - podman
+          - pull
+          - --quiet
+          - --tls-verify=false
+          # podman's own retries off, so the answer that is repeated is Ansible's.
+          - --retry=0
+          - "127.0.0.1:5599/stub/refuse@{{ verify_pull_digest.content | b64decode }}"
+      timeout: 120
+      register: __porelo_host_pull_tried
+      retries: 3
+      delay: 1
+      until: __porelo_host_pull_settled
+      changed_when: true
+
+    - name: Pull a name the registry does not know, which waiting cannot mend
+      ansible.builtin.command:
+        argv: [podman, pull, --quiet, --tls-verify=false, --retry=0, "127.0.0.1:5599/stub/refuse@sha256:{{ '0' * 64 }}"]
+      timeout: 120
+      register: __porelo_host_pull_tried
+      retries: 3
+      delay: 1
+      until: __porelo_host_pull_settled
+      changed_when: false
+      ignore_errors: true
+
+    - name: Read what the registry answered
+      ansible.builtin.slurp:
+        src: /root/refuse-once-registry.log
+      register: verify_pull_log
+
+    - name: Assert the refused pull succeeded on its second attempt and the unknown name was asked once
+      ansible.builtin.assert:
+        that:
+          - verify_pull_answers == ['manifest 503', 'manifest 200', 'manifest 404']
+          - __porelo_host_pull_tried is failed
+        fail_msg: >-
+          asked for one 503, then the image, then one 404 for the unknown name; the registry answered
+          {{ verify_pull_answers }}
+      vars:
+        verify_pull_answers: "{{ verify_pull_log.content | b64decode | split('\n') | select | list }}"
+
+  always:
+    - name: Stop the registry and remove what the step left, the image only where it was pulled
+      ansible.builtin.shell:
+        cmd: |
+          set -e
+          if [ -f /root/refuse-once-registry.pid ]; then kill "$(cat /root/refuse-once-registry.pid)" || true; fi
+          if [ -f /root/refuse-once-registry.digest ]; then
+              image="127.0.0.1:5599/stub/refuse@$(cat /root/refuse-once-registry.digest)"
+              if podman image exists "$image"; then podman rmi --force "$image"; fi
+          fi
+          rm -f /root/refuse-once-registry.*
+      changed_when: true

@@ -19,11 +19,17 @@
   check_mode: false
 
 - name: images | Pull the runner's image by its digest
+  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
   ansible.builtin.command:
-    argv: [podman, pull, --quiet, "{{ __forge_runner_image }}"]
+    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_runner_image }}"]
   become: true
   become_user: "{{ forge_runner_account }}"
   environment: "{{ __forge_runner_environment }}"
+  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_pull_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_pull_settled
   when: __forge_runner_image_there.rc == 1
   changed_when: true
 
@@ -47,10 +53,16 @@
   check_mode: false
 
 - name: images | Pull the runner's proxy image by its digest
+  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
   ansible.builtin.command:
-    argv: [podman, pull, --quiet, "{{ __forge_runner_proxy_image }}"]
+    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_runner_proxy_image }}"]
   become: true
   become_user: "{{ forge_runner_account }}"
   environment: "{{ __forge_runner_environment }}"
+  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_pull_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_pull_settled
   when: __forge_runner_proxy_image_there.rc == 1
   changed_when: true

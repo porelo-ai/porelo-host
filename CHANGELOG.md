@@ -40,6 +40,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every apt install, the `apt-get` install of handed-over packages and every image pull of the roles has a time limit
+  and is tried again, within `porelo_host_limits_services` and `porelo_host_limits_retries`, only where waiting may
+  mend it: apt failing to fetch, resolve or connect, and a pull that gets a 5xx or no answer. A missing package or
+  version and a held dpkg lock fail at once. `porelo-host-measure` tries its reads of published files and of the
+  host's forge again on a 5xx, no answer or a broken connection, with growing pauses and each try said without a body
+  or a token, never a 4xx; a repository, branch or commit on the forge whose answer was lost is looked for before it is
+  made again.
+- An apt fetch that fails with any 4xx status or a refused certificate, and an image pull that fails with a 4xx, an
+  unknown manifest, a refusal of the credentials, a refused certificate or a wrong digest, fail at once instead of
+  being tried again; apt's `[IP: x 443]` is no status. A task that runs out of its time limit fails at once, and podman
+  tries nothing again itself (`--retry=0`), so the task's retries are the only ones. The rule for apt and the one for
+  pulls are each one variable in `playbooks/vars/limits.yml`, with the condition every task names, so no task writes
+  the expression out itself.
+- The package index is refreshed in a task of its own with `APT::Update::Error-Mode=any`, apart from the install, in
+  the `base`, `porelo` and `vm_pool` roles (`tasks_from: apt_update` of `base`): one source that does not answer fails
+  the refresh with apt's own words. In `base` and `vm_pool` the refresh is skipped while the last good one is under an
+  hour old; `porelo` always refreshes. It waits for the dpkg lock as long as the apt tasks do, and the package lists'
+  lock, held by apt's own daily refresh, is tried again like a network failure.
 - A followed project that names no `review` merges on the host's forge without an approval: Porelo reads an absent
   review as `optional`, so the person's merge is the approval; `review: "required"` still asks one approval by
   another member of `Owners` or `developers`.

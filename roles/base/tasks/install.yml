@@ -1,7 +1,13 @@
 ---
+- name: install | Refresh the package index
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/apt_update.yml"
+
 - name: install | Install the packages, podman's, and KVM's where asked for
   ansible.builtin.apt:
     name: "{{ base_packages + __base_podman_packages + (__base_kvm_packages if base_kvm | bool else []) }}"
     state: present
-    update_cache: true
-    cache_valid_time: 3600
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled

@@ -84,7 +84,7 @@ def test_proxy_has_only_loopback_listeners_and_the_runner_socket():
         t
         for t in runner_tasks
         if t.get("ansible.builtin.command", {}).get("argv")
-        == ["podman", "pull", "--quiet", "{{ __forge_runner_proxy_image }}"]
+        == ["podman", "pull", "--quiet", "--retry=0", "{{ __forge_runner_proxy_image }}"]
     )
     assert pull["when"] == "__forge_runner_proxy_image_there.rc == 1"
     assert pull["become_user"] == "{{ forge_runner_account }}"

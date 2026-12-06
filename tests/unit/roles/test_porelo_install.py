@@ -199,10 +199,9 @@ def test_local_installation_refreshes_its_new_repository_before_dependencies():
     """Prevent fresh hosts from failing to resolve dependencies of the supplied local packages."""
     tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
     refresh = next(
-        i
-        for i, t in enumerate(tasks)
-        if t.get("ansible.builtin.apt", {}).get("update_cache")
-        and t.get("when") == "porelo_local_packages | length > 0"
+        i for i, t in enumerate(tasks) if t.get("ansible.builtin.include_role", {}).get("tasks_from") == "apt_update"
     )
-    install = next(i for i, t in enumerate(tasks) if t.get("register") == "__porelo_local_installed")
+    install = next(
+        i for i, t in enumerate(tasks) if "apt-get" in str(t.get("ansible.builtin.command", {}).get("argv", ""))
+    )
     assert refresh < install

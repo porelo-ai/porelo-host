@@ -1167,3 +1167,282 @@ def test_a_handed_over_package_that_does_not_match_its_sum_is_refused_before_any
     assert module.main(arguments, machine) != 0
     assert not machine.calls, "nothing was played"
     assert not out.exists()
+
+
+class Answer:
+    """What urlopen hands back: a body inside a with block."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def fetching(monkeypatch, tmp_path, outcomes):
+    """A real Machine whose network answers from a list, each an Answer or an exception, and whose pauses are noted."""
+    import urllib.request
+
+    module = load()
+    machine = module.Machine(tmp_path)
+    machine.pauses, machine.asked = [], []
+    machine.pause = machine.pauses.append
+
+    def urlopen(url, timeout):
+        machine.asked.append((url, timeout))
+        outcome = outcomes[min(len(machine.asked), len(outcomes)) - 1]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return machine
+
+
+def refused(code):
+    import urllib.error
+
+    return urllib.error.HTTPError("https://files.example/x", code, "answer", {}, None)
+
+
+# A read that failed for the network's sake is repeated; each try is said, with the service's answer and no body.
+def test_a_fetch_answered_with_503_twice_is_tried_again_with_growing_pauses_and_each_try_is_logged(
+    monkeypatch, tmp_path, capsys
+):
+    machine = fetching(monkeypatch, tmp_path, [refused(503), refused(503), Answer(b"index")])
+    assert machine.fetch("https://files.example/x", 120) == b"index"
+    assert machine.pauses == [5, 10]
+    assert [timeout for unused, timeout in machine.asked] == [120, 120, 120]
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 2 and all("https://files.example/x" in line and "HTTP 503" in line for line in said)
+    assert "try 1 of" in said[0] and "try 2 of" in said[1]
+
+
+@pytest.mark.parametrize("code", [403, 404])
+def test_a_fetch_answered_with_a_4xx_is_not_tried_again(monkeypatch, tmp_path, code):
+    machine = fetching(monkeypatch, tmp_path, [refused(code), Answer(b"never")])
+    with pytest.raises(OSError):
+        machine.fetch("https://files.example/x", 120)
+    assert len(machine.asked) == 1 and machine.pauses == []
+
+
+def test_a_fetch_that_timed_out_or_was_broken_off_is_tried_again_and_a_failed_certificate_is_not(monkeypatch, tmp_path):
+    import http.client
+    import ssl
+    import urllib.error
+
+    broken = [TimeoutError("timed out"), http.client.IncompleteRead(b"x"), Answer(b"ok")]
+    machine = fetching(monkeypatch, tmp_path, broken)
+    assert machine.fetch("https://files.example/x", 5) == b"ok" and machine.pauses == [5, 10]
+    bad = urllib.error.URLError(ssl.SSLCertVerificationError("certificate verify failed"))
+    machine = fetching(monkeypatch, tmp_path, [bad, Answer(b"never")])
+    with pytest.raises(OSError):
+        machine.fetch("https://files.example/x", 5)
+    assert len(machine.asked) == 1
+
+
+def test_a_fetch_that_never_answers_gives_up_after_its_tries_with_the_last_error(monkeypatch, tmp_path):
+    machine = fetching(monkeypatch, tmp_path, [refused(502)])
+    with pytest.raises(OSError, match="502"):
+        machine.fetch("https://files.example/x", 5)
+    assert len(machine.asked) == 4 and machine.pauses == [5, 10, 20]
+
+
+def forging(tmp_path, answers):
+    """A real Machine with the forge's token in a file, whose curl answers from a list of (code, output)."""
+    module = load()
+    root = prepare(tmp_path / "machine")
+    with (root / "etc/passwd").open("a") as stream:
+        stream.write("porelo-forge:x:997:997::/var/lib/porelo-forge:/bin/sh\n")
+    token = root / "var/lib/porelo-forge/.config/porelo-forge/api.token"
+    token.parent.mkdir(parents=True)
+    token.write_text(SECRET + "\n")
+    machine = module.Machine(root)
+    machine.pauses, machine.asked = [], []
+    machine.pause = machine.pauses.append
+
+    def command(arguments, timeout, given=None):
+        machine.asked.append(arguments)
+        return answers[min(len(machine.asked), len(answers)) - 1]
+
+    machine.command = command
+    return machine
+
+
+def test_a_forge_read_with_no_answer_or_a_5xx_is_tried_again_and_logged_without_the_token(tmp_path, capsys):
+    machine = forging(tmp_path, [(28, ""), (0, '{"a": 1}\n502'), (0, '{"a": 1}\n200')])
+    assert machine.forge("GET", "repos/a/b") == (200, {"a": 1})
+    assert machine.pauses == [5, 10]
+    said = capsys.readouterr().err
+    assert said.count("GET repos/a/b") == 2 and "status 0" in said and "status 502" in said
+    assert SECRET not in said
+
+
+def test_a_forge_read_answered_with_a_4xx_is_not_tried_again(tmp_path):
+    machine = forging(tmp_path, [(0, "\n404"), (0, '{"a": 1}\n200')])
+    assert machine.forge("GET", "repos/a/b") == (404, None)
+    assert len(machine.asked) == 1 and machine.pauses == []
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE"])
+def test_a_forge_write_with_no_answer_is_never_repeated_by_the_call_itself(tmp_path, method):
+    machine = forging(tmp_path, [(28, ""), (0, "\n201")])
+    assert machine.forge(method, "repos/migrate", {"x": 1}) == (0, None)
+    assert len(machine.asked) == 1 and machine.pauses == []
+
+
+def scripted_forge(module, machine, script):
+    """The machine's forge from a table of (method, route) to the answers it gives, one for each ask in turn."""
+    machine.api, machine.pauses = [], []
+    machine.pause = machine.pauses.append
+    given = {}
+
+    def forge(method, route, body=None):
+        machine.api.append((method, route))
+        answers = script[(method, route)]
+        position = given.get((method, route), 0)
+        given[(method, route)] = position + 1
+        return answers[min(position, len(answers) - 1)]
+
+    machine.forge = forge
+
+
+def test_a_repository_whose_create_answer_is_lost_is_found_by_a_lookup_and_not_made_twice(tmp_path):
+    module = load()
+    machine = module.Machine(tmp_path)
+    tree = {"commit": {"id": module.JOB_TREE}}
+    scripted_forge(module, machine, {
+        ("POST", "repos/migrate"): [(0, None)],
+        ("GET", f"repos/{module.JOB_REPOSITORY}"): [(200, {"name": "measure-jobs"})],
+        ("POST", f"repos/{module.JOB_REPOSITORY}/branches"): [(201, tree)],
+    })  # fmt: skip
+    from porelo_host_measure import forge_client
+
+    assert forge_client.carry_tree(machine) is None
+    assert [call for call in machine.api if call[1] == "repos/migrate"] == [("POST", "repos/migrate")]
+    assert machine.pauses == [5], "the pause goes through the machine's own"
+
+
+def test_a_repository_that_the_lookup_does_not_find_is_made_again_and_a_conflict_is_not_looked_for(tmp_path):
+    module = load()
+    machine = module.Machine(tmp_path)
+    repository = f"repos/{module.JOB_REPOSITORY}"
+    scripted_forge(module, machine, {
+        ("POST", "repos/migrate"): [(502, None), (201, {})],
+        ("GET", repository): [(404, None)],
+        ("POST", repository + "/branches"): [(409, None)],
+    })  # fmt: skip
+    from porelo_host_measure import forge_client
+
+    assert "tag" in forge_client.carry_tree(machine)
+    assert [call for call in machine.api if call == ("POST", "repos/migrate")] == [("POST", "repos/migrate")] * 2
+    assert machine.api.count(("GET", repository)) == 1
+    assert ("GET", repository + "/branches/measure") not in machine.api, "a 409 is an answer"
+
+
+@pytest.mark.parametrize("step", ["repository", "branch"])
+def test_a_lookup_that_gets_no_answer_stops_the_create_and_never_makes_it_blind(tmp_path, step):
+    """Prevent a lookup that could not answer from reading as "not there" and the thing being made twice."""
+    module = load()
+    machine = module.Machine(tmp_path)
+    repository = f"repos/{module.JOB_REPOSITORY}"
+    branch = repository + "/branches"
+    scripted_forge(module, machine, {
+        ("POST", "repos/migrate"): [(0, None)] if step == "repository" else [(201, {})],
+        ("GET", repository): [(503, None)],
+        ("POST", branch): [(0, None)],
+        ("GET", branch + "/measure"): [(0, None)],
+    })  # fmt: skip
+    from porelo_host_measure import forge_client
+
+    assert forge_client.carry_tree(machine)
+    made = ("POST", "repos/migrate") if step == "repository" else ("POST", branch)
+    assert machine.api.count(made) == 1
+
+
+def test_a_lookup_that_gets_no_answer_stops_a_commit_and_never_makes_it_blind(tmp_path):
+    """Prevent a workflow commit from being made a second time over a read-back that could not answer."""
+    module = load()
+    from porelo_host_measure import forge_client
+
+    machine = module.Machine(tmp_path)
+    place = forge_client.WORKFLOW
+    scripted_forge(module, machine, {
+        ("POST", place): [(0, None)],
+        ("GET", place + "?ref=measure"): [(0, None)],
+    })  # fmt: skip
+
+    commit, why = forge_client.commit_workflow(machine, "bWFya2Vy", "cold", False)
+    assert commit is None and why
+    assert machine.api.count(("POST", place)) == 1
+
+
+def test_the_up_play_is_bounded_beyond_the_time_its_own_tasks_may_take(tmp_path):
+    """Prevent the program's bound on up from ending an up whose apt task waits out one of its own bounded tries."""
+    module = load()
+    machine = module.Machine(tmp_path)
+    bounds = []
+    machine.command = lambda words, seconds, *rest: bounds.append(seconds) or (0, "")
+    machine.play(tmp_path / "inventory.json", "up")
+    assert bounds[0] > 4 * 1200 + 3 * 60
+
+
+def test_a_branch_whose_create_answer_is_lost_is_looked_up_before_it_is_made_again(tmp_path):
+    module = load()
+    machine = module.Machine(tmp_path)
+    branch = f"repos/{module.JOB_REPOSITORY}/branches"
+    scripted_forge(module, machine, {
+        ("POST", "repos/migrate"): [(201, {})],
+        ("POST", branch): [(0, None)],
+        ("GET", branch + "/measure"): [(200, {"commit": {"id": module.JOB_TREE}})],
+    })  # fmt: skip
+    from porelo_host_measure import forge_client
+
+    assert forge_client.carry_tree(machine) is None
+    assert [call for call in machine.api if call == ("POST", branch)] == [("POST", branch)]
+
+
+@pytest.mark.parametrize("change", [False, True])
+def test_a_commit_whose_answer_is_lost_is_found_by_reading_the_file_back_and_not_made_twice(tmp_path, change):
+    module = load()
+    from porelo_host_measure import forge_client
+
+    machine = module.Machine(tmp_path)
+    place = forge_client.WORKFLOW
+    reads = [(200, {"sha": "old"})] if change else []
+    reads += [(200, {"sha": "new", "last_commit_sha": "c9"})]
+    scripted_forge(module, machine, {
+        ("POST", place): [(0, None)],
+        ("PUT", place): [(0, None)],
+        ("GET", place + "?ref=measure"): reads,
+    })  # fmt: skip
+    assert forge_client.commit_workflow(machine, "x", "a subject", change) == ("c9", None)
+    writes = [call for call in machine.api if call[0] in ("POST", "PUT")]
+    assert writes == [("PUT" if change else "POST", place)]
+
+
+def test_a_changed_commit_that_did_not_land_is_made_again_over_the_same_file_blob(tmp_path):
+    module = load()
+    from porelo_host_measure import forge_client
+
+    machine = module.Machine(tmp_path)
+    place = forge_client.WORKFLOW
+    scripted_forge(module, machine, {
+        ("PUT", place): [(0, None), (200, {"commit": {"sha": "c2"}})],
+        ("GET", place + "?ref=measure"): [(200, {"sha": "old"})],
+    })  # fmt: skip
+    assert forge_client.commit_workflow(machine, "x", "a subject", True) == ("c2", None)
+    assert [call[0] for call in machine.api if call[0] == "PUT"] == ["PUT", "PUT"]
+
+
+# The check reports what it finds, so its probes keep their bound and no retry helper reaches them.
+def test_the_check_keeps_its_probe_bound_and_has_no_retry_helper():
+    source = (ROOT / "roles/check/files/porelo-host-check").read_text()
+    assert "PROBE_SECONDS = 5\n" in source
+    assert "retried" not in source and "porelo_host_measure" not in source

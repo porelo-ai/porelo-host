@@ -1,0 +1,34 @@
+---
+# Refreshes apt's package index, apart from any install, so an index that cannot be fetched stops here with apt's own
+# words and not in the middle of an install. apt-get's Error-Mode any makes one source that failed fail the whole
+# update, where apt would otherwise go on with an old list. base_apt_valid_seconds is how old the last good update may
+# be before another is made, 0 for always; the refresh is not a state of the host, so it never reports a change.
+# The dpkg lock is waited for as long as the apt module's lock_timeout of the plays waits; the package lists' lock,
+# which that wait does not cover, is tried again by the apt rule like a network failure.
+- name: apt_update | Find whether the package index was refreshed within the valid time
+  ansible.builtin.find:
+    paths: /var/lib/apt/periodic
+    patterns: update-success-stamp
+    age: "-{{ base_apt_valid_seconds | int }}s"
+  register: __base_apt_index
+  when: base_apt_valid_seconds | int > 0
+
+- name: apt_update | Refresh the package index, and fail on any source that does not answer
+  ansible.builtin.command:
+    argv:
+      - apt-get
+      - -o
+      - APT::Update::Error-Mode=any
+      - -o
+      - "DPkg::Lock::Timeout={{ (300 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+      - -qq
+      - update
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+  changed_when: false
+  when: base_apt_valid_seconds | int == 0 or __base_apt_index.matched == 0

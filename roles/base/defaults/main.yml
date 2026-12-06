@@ -21,3 +21,6 @@ base_host_path: /etc/porelo-host/host.json
 
 # Setup pins the host admin's key here before up enables the root-owned SSH key source.
 base_host_admin_key_file: /root/.ssh/authorized_keys
+
+# How old the last good apt update may be, in seconds, before tasks_from: apt_update makes another; 0 for always.
+base_apt_valid_seconds: 3600

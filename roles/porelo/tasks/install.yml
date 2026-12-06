@@ -59,17 +59,28 @@
     owner: root
     group: root
     mode: "0644"
-  register: __porelo_repository
 
 # What porelo-setup.sh always installs: Porelo, its message filter and rootless networking. The people's accounts
 # are made by the host program, each with its own subordinate ID range, which the script would give them alike.
+# Always refreshed, since the repository's newest index is what the pinned versions are asked of.
+- name: install | Refresh the package index, now that Porelo's repository is named
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: apt_update
+  vars:
+    base_apt_valid_seconds: 0
+
 - name: install | Install Porelo from it, with its filter and rootless networking
   ansible.builtin.apt:
     name: >-
       {{ __porelo_pinned_programs
          + ['porelo-message-sluice-filter', 'uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
     state: present
-    update_cache: true
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
   when: porelo_local_packages | length == 0
 
 # A program whose version nobody named is the newest the channel's signed index holds, just refreshed above.
@@ -77,6 +88,11 @@
   ansible.builtin.apt:
     name: "{{ __porelo_newest_programs }}"
     state: latest  # noqa: package-latest
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
   when:
     - porelo_local_packages | length == 0
     - __porelo_newest_programs | length > 0
@@ -86,12 +102,6 @@
     that: porelo_local_packages is string and porelo_local_packages is match('^/')
     fail_msg: "porelo_local_packages must name an absolute directory on the host"
     quiet: true
-  when: porelo_local_packages | length > 0
-
-- name: install | Refresh the repository before resolving local package dependencies
-  ansible.builtin.apt:
-    update_cache: true
-    cache_valid_time: "{{ 0 if __porelo_repository is changed else 3600 }}"
   when: porelo_local_packages | length > 0
 
 - name: install | Find the handed-over packages on the host
@@ -119,9 +129,13 @@
          + ['porelo-message-sluice-filter', 'uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
   environment:
     DEBIAN_FRONTEND: noninteractive
-  register: __porelo_local_installed
-  changed_when: __porelo_local_installed.stdout | trim | length > 0
+  register: __porelo_host_apt_tried
+  changed_when: __porelo_host_apt_tried.stdout | trim | length > 0
   when: porelo_local_packages | length > 0
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
 
 - name: install | Read the installed Porelo package version
   ansible.builtin.command:
@@ -192,11 +206,21 @@
   ansible.builtin.apt:
     name: "{{ __porelo_agents }}"
     state: present
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
 
 - name: install | Install the build reader for the host's forge
   ansible.builtin.apt:
     name: porelo-adapter-forgejo
     state: present
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
   when: porelo_host_forge | default(false) | bool
 
 # The host's settings and stop files live here; the directory itself holds no secret.

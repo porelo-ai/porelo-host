@@ -25,6 +25,11 @@
   ansible.builtin.apt:
     name: skopeo
     state: present
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
   when: forge_image_archives | length > 0
 
 - name: service | Load Forgejo's image from its archive where forge_image_archives holds it
@@ -47,11 +52,17 @@
   check_mode: false
 
 - name: service | Pull Forgejo's image by its digest
+  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
   ansible.builtin.command:
-    argv: [podman, pull, --quiet, "{{ __forge_image }}"]
+    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_image }}"]
   become: true
   become_user: "{{ forge_account }}"
   environment: "{{ __forge_environment }}"
+  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_pull_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_pull_settled
   when: __forge_image_there.rc == 1
   changed_when: true
 

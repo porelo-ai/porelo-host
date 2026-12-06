@@ -86,11 +86,12 @@ def job_runs(machine, report, label, count, runner):
     for run in JOB_RUNS:
         subject = f"{label}, {run}"
         before = machine.slice_reading(runner) if runner is not None else {"cpu": None}
-        start = machine.clock()
         content = base64.b64encode(job_workflow(count, label, run).encode()).decode()
         commit, why = forge_client.commit_workflow(machine, content, subject, run != JOB_RUNS[0])
         if why:
             return why
+        # The build's time starts once its commit stands, so a commit tried again is not measured as the build.
+        start = machine.clock()
         status, rows = None, []
         while machine.clock() - start < JOB_WAIT:
             machine.pause(15)

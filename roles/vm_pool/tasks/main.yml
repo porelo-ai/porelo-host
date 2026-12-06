@@ -61,13 +61,21 @@
   register: __vm_pool_started
   changed_when: __vm_pool_started.stdout == 'yes'
 
+- name: Refresh the package index
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: apt_update
+
 - name: Install the pool's VM prerequisites
   ansible.builtin.apt:
     name: [jq, virtinst, xorriso]
     state: present
     install_recommends: false
-    update_cache: true
-    cache_valid_time: 3600
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
 
 - name: Make the pool's directories
   ansible.builtin.file:

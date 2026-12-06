@@ -1,16 +1,20 @@
 """All contact with the host: files, commands, the clock and the kernel's readings."""
 
 import fcntl
+import http.client
 import json
 import os
 import re
 import signal
+import ssl
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 from . import forge_client
+from .retry import retried
 
 SERVICES = {"porelo", "porelo-forge", "porelo-runner", "porelo-matrix"}
 UNITS = {"system.slice", "user.slice", "machine.slice", "init.scope"}
@@ -89,9 +93,27 @@ class Machine:
         return forge_client.forge(self, method, route, body)
 
     def fetch(self, url, timeout):
-        """Read one published file anonymously; an answer other than 200 is an OSError."""
-        with urllib.request.urlopen(url, timeout=timeout) as answer:
-            return answer.read()
+        """Read one published file anonymously, each try bounded by the timeout; a 5xx, a timeout or a broken connection
+        is tried again with growing pauses, a 4xx or a certificate that fails is not. An answer other than 200 is an
+        OSError."""
+
+        def once():
+            try:
+                with urllib.request.urlopen(url, timeout=timeout) as answer:
+                    return answer.read(), "HTTP 200", False
+            except urllib.error.HTTPError as error:
+                return error, f"HTTP {error.code}", error.code >= 500
+            except urllib.error.URLError as error:
+                return error, f"{type(error.reason).__name__}", not isinstance(error.reason, ssl.SSLError)
+            except (TimeoutError, ConnectionError, http.client.HTTPException) as error:
+                return error, type(error).__name__, True
+            except OSError as error:
+                return error, type(error).__name__, False
+
+        result = retried(self, url, once)
+        if isinstance(result, BaseException):
+            raise result
+        return result
 
     def pause(self, seconds):
         """Wait without using wall-clock time in tests."""
@@ -257,5 +279,7 @@ class Machine:
         """Run with only this run's inventory, not the invoking person's inventory."""
         return self.command(
             ["ansible-playbook", "-c", "local", "-i", str(inventory), f"porelo.host.{name}"],
-            600 if name == "up" else 300,
+            # A backstop only: up's own tasks are bounded and tried again, so the bound leaves room for all the tries of
+            # one apt task (four of 20 minutes and three pauses of a minute); down removes and fetches nothing.
+            5400 if name == "up" else 300,
         )

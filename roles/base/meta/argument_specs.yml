@@ -18,6 +18,17 @@ argument_specs:
         type: path
         default: /root/.ssh/authorized_keys
         description: The root-owned pinned host admin key file seeded before SSH reloads.
+      base_apt_valid_seconds:
+        type: int
+        default: 3600
+        description: How old apt's last good index refresh may be before another is made; 0 refreshes always.
+  apt_update:
+    short_description: Refresh apt's package index apart from any install, failing on any source that does not answer.
+    options:
+      base_apt_valid_seconds:
+        type: int
+        default: 3600
+        description: How old apt's last good index refresh may be before another is made; 0 refreshes always.
   controllers:
     short_description: Refuse an account without the delegated controllers its container bounds need.
     options:

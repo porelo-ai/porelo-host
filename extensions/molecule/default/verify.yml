@@ -156,6 +156,9 @@
     - name: Verify the containers' resource bounds and the host's refusals
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/resources.yml"
 
+    - name: Verify a pull from a registry that refuses once succeeds on its second attempt
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/pull_retry.yml"
+
     - name: Read which collections the host has
       ansible.builtin.command:
         cmd: ansible-galaxy collection list porelo.host --format json

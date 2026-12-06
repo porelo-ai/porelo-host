@@ -19,3 +19,35 @@ __porelo_host_limits_line: >-
 __porelo_host_unanswered: "^(Connection failure: |Request failed: <urlopen error |Incomplete read\
   |failed to create temporary content file: (.*timed out|.*Connection (reset|aborted)|.*Broken pipe|IncompleteRead\
   |EOF))"
+# What apt and apt-get say when the network let them down, so a try again may mend it: a fetch that failed, a name not
+# resolved, a connection that timed out or was refused, a mirror caught mid-sync, a server in trouble, the package
+# lists' lock held by apt's own daily refresh (which the dpkg lock wait does not cover). A task that runs out of its
+# time is never handed to until, so it fails at once. A missing package or version, a held dpkg lock and broken
+# dependencies say none of these, and a fetch that failed with a status of 4xx (apt prints it as the code, then its
+# reason, before "[IP: x 443]", so the port is no status) or with a refused certificate stops at once.
+__porelo_host_apt_unanswered: "(Failed to fetch (?!.*(?:\\s4\\d\\d\\s+[A-Z]|[Cc]ertificate))\
+  |Could not fetch updated apt files|Could not resolve\
+  |Temporary failure (?:resolving|in name resolution)|Connection (?:timed out|failed|reset|refused)\
+  |Could not connect|Unable to connect|Cannot initiate the connection|Hash Sum mismatch|Reading from server\
+  |Bad header line|Undetermined Error|Could not get lock /var/lib/apt/lists/lock)"
+# What podman pull says when the registry or the network let it down: a status of 5xx, no connection, a timeout, a
+# reply broken off. A 4xx, a manifest or a name the registry does not know, a refusal to the credentials, a refused
+# certificate and a wrong digest say none of these, so one match of the first group stops at once (a status of 4xx is
+# the code followed by its reason, as apt's is).
+__porelo_host_pull_unanswered: "(?s)^(?!.*(?:\\s4\\d\\d\\s+[A-Z]|(?i:manifest unknown|name unknown|unauthorized\
+  |denied|toomanyrequests|x509|certificate|digest did not match|manifest digest.*does not match|invalid checksum\
+  |not found|no such image)))\
+  .*(?:\\s5\\d\\d\\s+[A-Z]|\\b5\\d\\d\\b\\s*[,(]|(?i:internal server error|service unavailable|bad gateway\
+  |gateway time-?out|connection (?:refused|reset|timed out)\
+  |tls handshake timeout|i/o timeout|no such host|temporary failure in name resolution|network is unreachable\
+  |no route to host|unexpected eof|broken pipe))"
+# Each apt task, and each pull, registers its result under the one name below, so the until of every one of them is the
+# one condition that follows: true when the task is done, because it succeeded or because waiting cannot mend it.
+__porelo_host_apt_settled: >-
+  {{ __porelo_host_apt_tried is succeeded
+     or not (((__porelo_host_apt_tried.msg | default('')) ~ ' ' ~ (__porelo_host_apt_tried.stderr | default('')))
+             is regex(__porelo_host_apt_unanswered)) }}
+__porelo_host_pull_settled: >-
+  {{ __porelo_host_pull_tried is succeeded
+     or not (((__porelo_host_pull_tried.msg | default('')) ~ ' ' ~ (__porelo_host_pull_tried.stderr | default('')))
+             is regex(__porelo_host_pull_unanswered)) }}
