@@ -112,6 +112,11 @@ def host_services(_value, forge=None, room=None):
                 "settings": settings,
             }
         )
+    return _checked(services)
+
+
+def _checked(services):
+    """The list as it stands, once every entry has a plain name and a known opens and no name or port is given twice."""
     names = [entry["name"] for entry in services]
     ports = [entry["port"] for entry in services]
     for entry in services:

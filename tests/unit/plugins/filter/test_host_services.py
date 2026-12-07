@@ -8,7 +8,7 @@ import pytest
 from ansible.errors import AnsibleFilterError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "plugins/filter"))
-from host_services import host_services  # noqa: E402
+from host_services import _checked, host_services  # noqa: E402
 
 FORGE = {"web_port": 3000, "git_port": 3001}
 DESCRIBE = json.dumps(
@@ -80,3 +80,10 @@ def test_a_list_out_of_shape_stops_up_naming_what_is_wrong(forge, room, named):
     """Prevent a malformed summary reaching the card, where porelo would refuse it or forward the wrong port."""
     with pytest.raises(AnsibleFilterError, match=named):
         host_services(None, forge=forge, room=room)
+
+
+def test_two_entries_of_one_name_stop_up_though_their_ports_differ():
+    """Prevent two entries of one name, where porelo connect would forward to whichever it read first."""
+    web = {"name": "forge-web", "port": 3000, "opens": "browser", "socket": "/run/porelo-forge/web.sock"}
+    with pytest.raises(AnsibleFilterError, match="two services share a name or a port"):
+        _checked([web, dict(web, port=3002)])
