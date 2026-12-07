@@ -2,9 +2,13 @@
 
 The host's base: the packages every host gets and podman, with KVM and libvirt running where `base_kvm` asks for them, installed machine-wide, the SSH forwarding policy and the public-interface firewall; the
 `controllers` check for an account's delegated cgroup controllers; and `tasks_from: host` at the end of `up`, writing
-`/etc/porelo-host/host.json` (`0644`) and printing `porelo-host: host {json}` with what a project's `access.yml` needs
-of the host. With the forge enabled, `services.forge` names `web_port` and `git_port`, the local ports Porelo
-forwards to the forge's browser and Git Unix sockets; defaults are `3000` and `3001`.
+`/etc/porelo-host/host.json` (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs
+of the host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
+`name`, `port`, `opens` (`browser`, `git` or `messaging`), `socket` and, for the transport, `settings` passed on unread
+(its `homeserver`). With the forge enabled it holds `forge-web` and `forge-git` (ports `3000` and `3001` by default);
+with the room enabled `transport` (port `8448` by default), whose socket is the one the transport adapter's `describe`
+reports. An entry out of shape (its name, port, `opens`, socket or `settings`), a `describe` that names not exactly one
+socket, or two entries sharing a name or a port stops `up`.
 
 ## Requirements
 
@@ -19,6 +23,8 @@ one without `vmx` or `svm`, before it installs anything. A later run with it fal
 | `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server]` | Packages beside podman's and any KVM's. |
 | `base_account` | required when called | An existing account; for `controllers` or `down`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |
+| `base_transport_command` | `matrix_transport_command`, else the Matrix adapter's path | The transport adapter whose `describe` names the transport entry's socket. |
+| `base_transport_port` | `matrix_client_port`, else `8448` | The port a person's machine forwards to the transport. |
 
 `base_host_admin_key_file` defaults to root's `authorized_keys` in the SSH folder, which setup must populate with the pinned
 host admin key. Until a follow has taken a state, every `up` adds it to `/etc/ssh/authorized_keys/root` before enabling

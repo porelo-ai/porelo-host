@@ -1,0 +1,78 @@
+---
+# The summary's cases a single up does not reach: an up without the room lists no transport, and an up whose service
+# list is out of shape stops at the list's check before host.json is written. The host is left with the summary of
+# the plain up it had before.
+- name: Read host.json before the summary's cases
+  ansible.builtin.slurp:
+    src: /etc/porelo-host/host.json
+  register: verify_cases_before
+
+- name: Run up without the room, and up with the transport's port shared with the forge's git port and out of range
+  ansible.builtin.shell:
+    cmd: |
+      set -uo pipefail
+      run() {
+          ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up -e "$2" > "/root/summary-$1.lines"
+          echo "$1 rc=$?"
+      }
+      run room-off '{"porelo_host_room": false}'
+      {% if verify_forge == 'on' %}
+      run shared-port '{"base_transport_port": 3001}'
+      {% endif %}
+      run out-of-range '{"base_transport_port": 65536}'
+      ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up > /root/summary-restored.lines
+      echo "restored rc=$?"
+    executable: /bin/bash
+  environment:
+    ANSIBLE_STDOUT_CALLBACK: porelo.host.lines
+    LC_ALL: C.UTF-8
+  register: verify_cases_runs
+  changed_when: false
+  failed_when: false
+
+- name: Read the cases' lines and host.json after them
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop:
+    - /root/summary-room-off.lines
+    - /root/summary-out-of-range.lines
+    - "{{ '/root/summary-shared-port.lines' if verify_forge == 'on' else '/root/summary-out-of-range.lines' }}"
+    - /root/summary-restored.lines
+    - /etc/porelo-host/host.json
+  register: verify_cases_files
+
+- name: Assert up without the room lists no transport, and an out-of-shape list stops at its check naming the port
+  ansible.builtin.assert:
+    that:
+      - "'room-off rc=0' in verify_cases_runs.stdout_lines"
+      - verify_cases_room_off | length == 1
+      - verify_cases_room_off[0].host.services | map(attribute='name') | list == verify_cases_names_without_room
+      - "'out-of-range rc=2' in verify_cases_runs.stdout_lines"
+      - verify_cases_out_failed | length == 1
+      - verify_cases_out_failed[0].task is search('Assemble what the host.s card needs of the host')
+      - verify_cases_out_failed[0].msg is search("the transport's port is no port from 1 to 65535. 65536")
+      - verify_forge == 'off' or 'shared-port rc=2' in verify_cases_runs.stdout_lines
+      - verify_forge == 'off' or verify_cases_shared_failed | length == 1
+      - verify_forge == 'off' or verify_cases_shared_failed[0].task is search('Assemble what the host.s card needs')
+      - verify_forge == 'off' or verify_cases_shared_failed[0].msg is search('two services share a name or a port')
+      - "'restored rc=0' in verify_cases_runs.stdout_lines"
+      - (verify_cases_files.results[4].content | b64decode | from_json)
+        == (verify_cases_before.content | b64decode | from_json)
+    fail_msg: >-
+      asked up without the room to list {{ verify_cases_names_without_room }}, up with the transport's port 65536
+      {{ 'and 3001 ' if verify_forge == 'on' else '' }}to stop at the list's check naming it, and the plain up to give
+      back host.json as before; got {{ verify_cases_runs.stdout_lines }},
+      room-off host lines {{ verify_cases_room_off }},
+      failed lines {{ verify_cases_out_failed }} {{ verify_cases_shared_failed }},
+      host.json {{ verify_cases_files.results[4].content | b64decode }}
+  vars:
+    verify_cases_room_off: >-
+      {{ (verify_cases_files.results[0].content | b64decode).splitlines() | select | map('from_json')
+         | selectattr('state', 'equalto', 'host') | list }}
+    verify_cases_out_failed: >-
+      {{ (verify_cases_files.results[1].content | b64decode).splitlines() | select | map('from_json')
+         | selectattr('state', 'equalto', 'failed') | list }}
+    verify_cases_shared_failed: >-
+      {{ (verify_cases_files.results[2].content | b64decode).splitlines() | select | map('from_json')
+         | selectattr('state', 'equalto', 'failed') | list }}
+    verify_cases_names_without_room: "{{ ['forge-web', 'forge-git'] if verify_forge == 'on' else [] }}"

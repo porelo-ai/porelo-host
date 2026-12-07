@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The host's summary (`/etc/porelo-host/host.json` and `up`'s host line) lists its services in one general form, which
+  porelo's host card and porelo-frontend read without a product's name: one entry per forwarded port with `name`,
+  `port`, `opens` (`browser`, `git` or `messaging`), `socket` and, for the transport, `settings`. The forge gives
+  `forge-web` and `forge-git`, the room `transport`, whose socket comes from the transport adapter's `describe`; the
+  top-level `homeserver` is gone and is the transport entry's `settings.homeserver`. The transport's port is the
+  host's own `matrix_client_port` (8448). A malformed entry stops `up`.
+
 ### Security
 
 - Every forge job gets Temurin 25.0.5.1+2, by its digest, in place of 25.0.5+8, and the repository's task image

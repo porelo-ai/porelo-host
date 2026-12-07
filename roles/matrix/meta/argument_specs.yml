@@ -15,7 +15,11 @@ argument_specs:
       matrix_transport_command:
         type: path
         default: /usr/libexec/porelo/adapters/matrix/adapter
-        description: The Matrix transport command providing gate --prepare.
+        description: The Matrix transport command providing gate --prepare and describe.
+      matrix_client_port:
+        type: int
+        default: 8448
+        description: The port a person's machine forwards to the gate's socket, named in the host's summary.
   down:
     short_description: The gate, homeserver, admins files and service account removed.
     options:

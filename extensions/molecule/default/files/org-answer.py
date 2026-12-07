@@ -31,7 +31,13 @@ host = Path("/etc/porelo-host/forge.conf").read_text(encoding="utf-8")
 host = next(line[5:] for line in host.splitlines() if line.startswith("host="))
 answer = {
     "revision": revision,
-    "host_card": {"host": host, "services": {"forge": {"git_port": 3001}}},
+    "host_card": {
+        "host": host,
+        "services": [
+            {"name": "forge-web", "port": 3000, "opens": "browser"},
+            {"name": "forge-git", "port": 3001, "opens": "git"},
+        ],
+    },
     "admins": [
         {"login": login, "key": key(login), "fingerprint": fingerprint(login), "backup": False}
         for login in wanted["admins"]

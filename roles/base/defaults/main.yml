@@ -18,6 +18,10 @@ base_packages:
 base_ssh_host_key_path: /etc/ssh/ssh_host_ed25519_key.pub
 base_matrix_name: "{{ matrix_name | default('matrix.' ~ porelo_host_name ~ '.porelo.internal') }}"
 base_host_path: /etc/porelo-host/host.json
+# The transport adapter whose describe names the socket the summary's transport entry forwards to, and the port a
+# person's machine forwards to it.
+base_transport_command: "{{ matrix_transport_command | default('/usr/libexec/porelo/adapters/matrix/adapter') }}"
+base_transport_port: "{{ matrix_client_port | default(8448) }}"
 
 # Setup pins the host admin's key here before up enables the root-owned SSH key source.
 base_host_admin_key_file: /root/.ssh/authorized_keys

@@ -3,3 +3,5 @@
 matrix_account: porelo-matrix
 matrix_name: "matrix.{{ porelo_host_name }}.porelo.internal"
 matrix_transport_command: /usr/libexec/porelo/adapters/matrix/adapter
+# The port a person's machine forwards to the gate's socket, named in the host's summary.
+matrix_client_port: 8448

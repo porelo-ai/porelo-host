@@ -26,7 +26,8 @@ its containers and database volume, disables linger, stops its user manager, and
 ## Requirements
 
 Ubuntu 26.04, run as root on the host itself (`-c local`), after Porelo's apt repository is configured. The installed
-transport must provide `gate`, `gate --prepare` and `expel <login>`.
+transport must provide `gate`, `gate --prepare`, `expel <login>` and `describe`, whose `sockets` names the one socket
+the host's summary forwards to.
 
 ## Variables
 
@@ -34,7 +35,8 @@ transport must provide `gate`, `gate --prepare` and `expel <login>`.
 |---|---|---|
 | `matrix_account` | `porelo-matrix` | The account the host's Matrix homeserver runs as. |
 | `matrix_name` | `matrix.{{ porelo_host_name }}.porelo.internal` | The homeserver's server name. |
-| `matrix_transport_command` | `/usr/libexec/porelo/adapters/matrix/adapter` | The transport command used for gate preparation. The socket unit uses the package's fixed `/usr/bin` path. |
+| `matrix_transport_command` | `/usr/libexec/porelo/adapters/matrix/adapter` | The transport command used for gate preparation and for its `describe`, whose socket the host's summary names. The gate unit runs the adapter at its package's fixed path. |
+| `matrix_client_port` | `8448` | The port a person's machine forwards to the gate's socket, named in the host's summary. |
 
 ## License
 
