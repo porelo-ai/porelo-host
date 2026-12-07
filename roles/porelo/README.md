@@ -6,8 +6,15 @@ inventory names them, and an empty one installs the newest the channel's signed 
 took on a note line. A dpkg version comparison refuses a host program older than the named version, or else older than
 `0.5.1~snapshot.575`, whose verbs the collection calls, and names both versions. Snapshot pins must name the complete
 Debian build version.
+The person's planner, `porelo-planner`, comes from the same repository: pinned by `porelo_planner_version`, or else the
+snapshots channel's newest. The releases channel publishes no planner yet, so there up installs none unless the
+inventory names a version or local packages bring one, and says so on its note line. Its package installs the planner and its user unit
+`porelo-planner.service`, enabled for no account: the collection never enables it, for a person or with
+`systemctl --global`. A person switches it on in their own account; it then runs from the host's boot without a login,
+since the host program lets every admitted person's account linger. A locked person's account keeps its linger until
+the purge, but its user manager, and with it the planner, does not start at the next boot.
 With `porelo_local_packages` set to a root-owned package directory on the host, up refreshes the repository for
-dependencies and installs that local batch before comparing versions. The version variables still pin both programs.
+dependencies and installs that local batch before comparing versions. The version variables still pin the programs they name.
 
 The follow service and runtime restoration call `porelo-host org follow`. Immediate refresh and pin renewal use
 `org refresh` and `org renew-pin`, with their input on standard input. No person helper, stop helper or token wrapper
@@ -126,6 +133,7 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_distribution` | `{{ porelo_host_distribution \| default('releases') }}` | Which of Porelo's published distributions (`releases` or `snapshots`) the host installs from. |
 | `porelo_version` | `0.5.0`; on snapshots empty | Exact Debian version of Porelo; empty takes the channel's newest. |
 | `porelo_host_version` | `0.5.1~snapshot.575`; on snapshots empty | Exact Debian version of the host program, from the same source; empty takes the channel's newest. |
+| `porelo_planner_version` | empty | Exact Debian version of the person's planner; empty takes the snapshots channel's newest and installs none from the releases channel, which publishes none yet. |
 | `porelo_local_packages` | empty | Root's directory of local Debian packages; empty selects the signed repository. |
 | `porelo_key_url` | in `defaults/main.yml` | Where Porelo's package key is fetched from. |
 | `porelo_key_sha256` | in `defaults/main.yml` | The digest of the key's file, which it is fetched by. |

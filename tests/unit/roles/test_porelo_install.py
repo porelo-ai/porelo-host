@@ -100,6 +100,10 @@ def test_up_refuses_an_older_host_program_with_both_versions(tmp_path, monkeypat
 
 
 ENV = jinja2.Environment(undefined=jinja2.StrictUndefined)
+# Ansible's bool filter, which reads a rendered "True" or "False" back as the truth it names.
+ENV.filters["bool"] = lambda value: (
+    value if isinstance(value, bool) else str(value).strip().lower() in ("true", "yes", "1")
+)
 
 
 def rendered(text, values):
@@ -114,7 +118,7 @@ def role_values(channel, **given):
     names = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())
     values = {"porelo_host_distribution": channel, "porelo_local_packages": ""}
     values["porelo_distribution"] = rendered(defaults["porelo_distribution"], values)
-    for key in ("porelo_version", "porelo_host_version"):
+    for key in ("porelo_version", "porelo_host_version", "porelo_planner_version"):
         values[key] = given.get(key, rendered(defaults[key], values))
     for key in ("__porelo_pinned_programs", "__porelo_newest_programs", "__porelo_host_floor"):
         if key in names:
@@ -122,8 +126,22 @@ def role_values(channel, **given):
     return values
 
 
+def with_task_vars(task, values):
+    """The values as a task sees them, its own vars rendered over the role's."""
+    seen = dict(values)
+    for key, text in (task.get("vars") or {}).items():
+        seen[key] = rendered(text, seen) if isinstance(text, str) else text
+    return seen
+
+
+def planner_installed(version):
+    """What the planner's dpkg-query answers: installed at a version, or not there (no stdout, exit 1)."""
+    return {"stdout": f"install ok installed|{version}", "rc": 0} if version else {"stdout": "", "rc": 1}
+
+
 def runs(task, values):
     """Whether a task's when holds for these values."""
+    values = with_task_vars(task, values)
     conditions = task.get("when", [])
     conditions = [conditions] if isinstance(conditions, str) else conditions
     return all(ENV.compile_expression(condition)(**values) for condition in conditions)
@@ -149,8 +167,8 @@ def test_the_snapshots_channel_without_versions_installs_its_newest():
     values = role_values("snapshots")
     installs = program_installs(values)
     newest = {name for names, state in installs if state == "latest" for name in names}
-    assert {"porelo", "porelo-host"} <= newest, installs
-    named = [name for names, state in installs for name in names if name.startswith(("porelo=", "porelo-host="))]
+    assert {"porelo", "porelo-host", "porelo-planner"} <= newest, installs
+    named = [name for names, state in installs for name in names if "=" in name]
     assert not named, "no version may be pinned the inventory did not name"
 
 
@@ -158,9 +176,17 @@ def test_the_snapshots_channel_without_versions_installs_its_newest():
     "channel,given",
     [
         ("releases", {}),
-        ("snapshots", {"porelo_version": "0.5.1~snapshot.600", "porelo_host_version": "0.5.1~snapshot.601"}),
+        (
+            "snapshots",
+            {
+                "porelo_version": "0.5.1~snapshot.600",
+                "porelo_host_version": "0.5.1~snapshot.601",
+                "porelo_planner_version": "0.1.0~snapshot.176",
+            },
+        ),
+        ("releases", {"porelo_planner_version": "0.1.0"}),
     ],
-    ids=["the releases' pins", "versions an inventory names"],
+    ids=["the releases' pins", "versions an inventory names", "a planner version named on the releases channel"],
 )
 def test_pinned_versions_are_installed_exactly(channel, given):
     """Prevent a host taking another version than the release or the inventory names."""
@@ -168,6 +194,8 @@ def test_pinned_versions_are_installed_exactly(channel, given):
     installs = program_installs(values)
     names = {name for names, state in installs for name in names}
     assert {"porelo=" + values["porelo_version"], "porelo-host=" + values["porelo_host_version"]} <= names
+    if values["porelo_planner_version"]:
+        assert "porelo-planner=" + values["porelo_planner_version"] in names
     assert not [names for names, state in installs if state == "latest"], "nothing named is upgraded past its pin"
 
 
@@ -179,10 +207,45 @@ def test_the_newest_versions_taken_are_named_on_a_note_line():
     values = role_values("snapshots")
     values["__porelo_package"] = {"stdout": "0.5.1~snapshot.612"}
     values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.613"}
+    values["__porelo_planner_package"] = planner_installed("0.1.0~snapshot.176")
     assert runs(notes[0], values)
-    message = rendered(notes[0]["ansible.builtin.debug"]["msg"], values)
+    message = rendered(notes[0]["ansible.builtin.debug"]["msg"], with_task_vars(notes[0], values))
     assert "0.5.1~snapshot.612" in message and "0.5.1~snapshot.613" in message and "snapshots" in message
-    assert not runs(notes[0], role_values("releases")), "a pinned host has nothing to say"
+    assert "porelo-planner 0.1.0~snapshot.176." in message, message
+    pinned = role_values("releases", porelo_planner_version="0.1.0")
+    pinned["__porelo_planner_package"] = planner_installed("0.1.0")
+    assert not runs(notes[0], pinned), "a pinned host says nothing"
+
+
+def test_the_releases_channel_without_a_planner_version_installs_no_planner_and_says_so():
+    """Prevent up on the releases channel failing on a planner the channel does not publish, or leaving it unsaid."""
+    values = role_values("releases")
+    assert values["porelo_planner_version"] == ""
+    names = {name for names, state in program_installs(values) for name in names}
+    assert not {name for name in names if name.startswith("porelo-planner")}, names
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    (note,) = [task for task in tasks if "porelo_host_note" in task.get("tags", [])]
+    values["__porelo_package"] = {"stdout": "0.5.0"}
+    values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.575"}
+    values["__porelo_planner_package"] = planner_installed("")
+    assert runs(note, values)
+    assert "no porelo-planner" in rendered(note["ansible.builtin.debug"]["msg"], with_task_vars(note, values))
+    (read,) = [task for task in tasks if task.get("register") == "__porelo_planner_package"]
+    assert "when" not in read, "the planner's state is read on every channel, installed or not"
+    failed = ENV.compile_expression(read["failed_when"])
+    assert not failed(__porelo_planner_package={"rc": 1}), "a planner not installed is no failure"
+    assert failed(__porelo_planner_package={"rc": 2}), "dpkg-query failing otherwise stops up"
+
+
+def test_a_planner_handed_over_on_the_releases_channel_is_not_denied_on_the_note_line():
+    """Prevent the note line saying no planner was installed when local packages brought one."""
+    values = role_values("releases")
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    (note,) = [task for task in tasks if "porelo_host_note" in task.get("tags", [])]
+    values["__porelo_package"] = {"stdout": "0.5.0"}
+    values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.575"}
+    values["__porelo_planner_package"] = planner_installed("0.1.0~snapshot.200")
+    assert not runs(note, values), "a releases host whose planner came along has nothing new to say"
 
 
 def test_the_newest_host_program_is_held_to_the_collections_floor():

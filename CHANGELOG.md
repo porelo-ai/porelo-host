@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `up` installs the person's planner, `porelo-planner`, beside Porelo: pinned by the new `porelo_planner_version`,
+  or else the snapshots channel's newest, named on the note line. The releases channel publishes no planner yet, so
+  there `up` installs none without a version and says so. The collection enables the planner's user unit for no
+  account; a person who switches it on has it running from the host's boot without a login.
 - Every download of the Build, the release, `build/molecule.sh`, `build/rehearse-move.sh`, `build/fetch-host-deb.sh`
   and `build/tools.sh` goes through the shared download scripts: the wrapper's Maven, the cloud image and the package
   key by their pinned digests with Artifactory's `porelo-files` second, the tools image and the forge's images as

@@ -8,7 +8,7 @@ argument_specs:
         required: true
         description: The account Porelo's tasks run as.
   install:
-    short_description: Porelo's repository by its pinned key and both pinned programs from it.
+    short_description: Porelo's repository by its pinned key and Porelo's programs from it, pinned or the newest.
     options:
       porelo_version:
         type: str
@@ -20,6 +20,12 @@ argument_specs:
         description: >-
           Exact Debian version of the porelo-host package, from the same repository and distribution; on the
           snapshots channel empty by default, the newest the channel holds, never older than 0.5.1~snapshot.575.
+      porelo_planner_version:
+        type: str
+        default: ""
+        description: >-
+          Exact Debian version of the porelo-planner package, from the same repository and distribution; empty takes
+          the snapshots channel's newest and installs none from the releases channel, which publishes no planner yet.
       porelo_local_packages:
         type: path
         default: ""

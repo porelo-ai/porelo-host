@@ -1,5 +1,5 @@
 ---
-# Both programs come from the same signed repository, at the collection's pinned package versions.
+# The programs come from the same signed repository, at the collection's pinned package versions.
 - name: install | Make the directory the key is kept in
   ansible.builtin.file:
     path: /var/cache/porelo-host
@@ -151,13 +151,27 @@
   changed_when: false
   check_mode: false
 
+# The planner as dpkg holds it, whichever way it came; the releases channel publishes none yet, so it may be missing.
+- name: install | Read the installed planner package version
+  ansible.builtin.command:
+    argv: [dpkg-query, --show, '--showformat=${Status}|${Version}', porelo-planner]
+  register: __porelo_planner_package
+  changed_when: false
+  failed_when: __porelo_planner_package.rc not in [0, 1]
+  check_mode: false
+
 - name: install | Say which versions the host took as the newest
   ansible.builtin.debug:
     msg: >-
-      No version named for {{ __porelo_newest_programs | join(' and ') }}: took the newest of the
-      {{ porelo_distribution }} channel. Installed porelo {{ __porelo_package.stdout }}
-      and porelo-host {{ __porelo_host_package.stdout }}.
-  when: __porelo_newest_programs | length > 0
+      {% if __porelo_newest_programs | length > 0 %}No version named for {{ __porelo_newest_programs | join(', ') }}:
+      took the newest of the {{ porelo_distribution }} channel. {% endif %}Installed porelo
+      {{ __porelo_package.stdout }} and porelo-host {{ __porelo_host_package.stdout
+      }}{% if __porelo_planner_installed | bool %}, and porelo-planner {{ __porelo_planner_package.stdout.split('|')[1]
+      }}.{% else %}, and no porelo-planner: the {{ porelo_distribution }} channel publishes none, and
+      porelo_planner_version names none.{% endif %}
+  when: __porelo_newest_programs | length > 0 or not (__porelo_planner_installed | bool)
+  vars:
+    __porelo_planner_installed: "{{ __porelo_planner_package.stdout.startswith('install ok installed|') }}"
   tags: [porelo_host_note]
 
 - name: install | Compare the installed host package with the pinned version

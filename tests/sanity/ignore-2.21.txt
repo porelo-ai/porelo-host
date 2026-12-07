@@ -6,6 +6,7 @@ build/measure-tables.py shebang # a script run by hand to build the machine page
 doc/images/local-forge-svg.py pylint:disallowed-name # _ names a thrown-away value
 doc/images/local-forge-svg.py shebang # a script run by hand to draw the picture, not a module
 extensions/molecule/default/files/follow_act.py shebang # Molecule's own script, run on the VM
+extensions/molecule/default/files/planner_act.py shebang # Molecule's own script, run on the VM
 extensions/molecule/default/files/org-answer.py shebang # Molecule's own script, run on the VM
 extensions/molecule/default/files/porelo-org-standin.py shebang # Molecule's own script, run on the VM
 extensions/molecule/default/files/verify-ssh.py pylint:disallowed-name # _ names a thrown-away value

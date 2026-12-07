@@ -7,6 +7,9 @@ porelo_distribution: "{{ porelo_host_distribution | default('releases') }}"
 # channel both default to none: the newest the channel's signed index holds, which up names on a note line.
 porelo_version: "{{ '' if porelo_distribution == 'snapshots' else '0.5.0' }}"
 porelo_host_version: "{{ '' if porelo_distribution == 'snapshots' else '0.5.1~snapshot.575' }}"
+# The person's planner, which up installs and enables for no account. On the snapshots channel empty takes the newest;
+# the releases channel publishes no planner yet, so there empty installs none, and up says so on its note line.
+porelo_planner_version: ""
 # Root's directory of explicitly supplied local Debian packages; empty uses the signed repository.
 porelo_local_packages: ""
 

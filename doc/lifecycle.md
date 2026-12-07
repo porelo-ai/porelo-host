@@ -13,7 +13,10 @@ The first play:
 2. **`base`**: packages, KVM with libvirt only where `porelo_host_kvm` asks for it, podman, the SSH policy and a
    firewall allowing only port 22 on public interfaces.
 3. **`porelo`'s install**: Porelo's signed repository and packages, which make Porelo's account with linger and
-   subordinate ids, the pinned host program and every agent the repository publishes.
+   subordinate ids, the pinned host program, the person's planner where the channel publishes it or its version is
+   named, and every agent the repository publishes. The host starts nothing of its own for a person: a planner the
+   person switched on runs in their account from the boot, and starts only what a run or plan the person ordered
+   provides; after a restart of the host, nothing goes on before the person lets it.
 
 The second play:
 

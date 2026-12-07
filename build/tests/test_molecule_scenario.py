@@ -47,8 +47,11 @@ def test_expected_follow_refusals_are_not_counted_as_failures():
 
 def test_fixture_installation_and_execution_share_restoration():
     """Prevent a failed fixture installation leaving the installed CLI diverted."""
-    tasks = yaml.safe_load((ROOT / "extensions/molecule/default/verify.yml").read_text())[0]["tasks"]
-    block = next((t for t in tasks if any("org_standin.yml" in str(child) for child in t.get("block", []))), None)
-    assert block is not None
-    assert any("follow.yml" in str(t) for t in block["block"])
-    assert any("dpkg-divert" in str(t) for t in block.get("always", []))
+    scenario = ROOT / "extensions/molecule/default"
+    tasks = yaml.safe_load((scenario / "verify.yml").read_text())[0]["tasks"]
+    blocks = [t for t in tasks if any("org_standin.yml" in str(child) for child in t.get("block", []))]
+    assert any("follow.yml" in str(t) for block in blocks for t in block["block"])
+    restore = yaml.safe_load((scenario / "tasks/org_standin_restore.yml").read_text())
+    assert any("dpkg-divert" in str(t) and "--remove" in str(t) for t in restore)
+    for block in blocks:
+        assert any("org_standin_restore.yml" in str(t) for t in block.get("always", [])), block["name"]

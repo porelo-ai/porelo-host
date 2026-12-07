@@ -1,0 +1,18 @@
+---
+# The installed porelo back in place of the stand-in, whether or not the stand-in was installed.
+- name: Read whether the CLI was diverted
+  ansible.builtin.stat:
+    path: /usr/bin/porelo-molecule-real
+  register: verify_cli_diverted
+
+- name: Remove the temporary organization transport fixture
+  ansible.builtin.file:
+    path: /usr/bin/porelo
+    state: absent
+  when: verify_cli_diverted.stat.exists
+
+- name: Restore the installed CLI
+  ansible.builtin.command:
+    argv: [dpkg-divert, --local, --rename, --remove, --divert, /usr/bin/porelo-molecule-real, /usr/bin/porelo]
+  changed_when: true
+  when: verify_cli_diverted.stat.exists

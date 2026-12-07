@@ -1,0 +1,25 @@
+---
+# The person's planner, by the act's phase: "prepare" while the stand-in answers porelo org, before the reboot, "check"
+# after it, with the real porelo back, and "release" with the stand-in again. One script, as it acts as several people.
+- name: Copy the planner's act onto the host
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/files/planner_act.py"
+    dest: /root/planner_act.py
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Run the planner's act
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, /root/planner_act.py, "{{ verify_planner_phase }}"]
+  register: verify_planner
+  changed_when: verify_planner_phase != 'check'
+  failed_when: false
+
+- name: Assert the planner's act ran to its end
+  ansible.builtin.assert:
+    that: verify_planner.rc == 0
+    fail_msg: >-
+      the planner's {{ verify_planner_phase }} ended: {{ verify_planner.stderr }};
+      last right: {{ verify_planner.stdout_lines[-3:] }}
+    success_msg: "{{ verify_planner.stdout_lines | length }} facts of the planner hold"

@@ -741,9 +741,6 @@
     - name: Verify an up without the room and an up whose service list is out of shape
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/host_summary_cases.yml"
 
-    - name: Verify that the host comes back from a reboot with its firewall, homeserver and forge
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/reboot.yml"
-
     - name: Verify organization follow and restore its transport fixture
       block:
         - name: Install the organization transport fixture
@@ -751,23 +748,36 @@
 
         - name: Verify organization follow through the host program
           ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/follow.yml"
+
+        - name: Two people switch their planner on, and the follow locks one of them
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/planner.yml"
+          vars:
+            verify_planner_phase: prepare
       always:
-        - name: Read whether the CLI was diverted
-          ansible.builtin.stat:
-            path: /usr/bin/porelo-molecule-real
-          register: verify_cli_diverted
+        - name: Restore the installed CLI in place of the stand-in
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin_restore.yml"
 
-        - name: Remove the temporary organization transport fixture
-          ansible.builtin.file:
-            path: /usr/bin/porelo
-            state: absent
-          when: verify_cli_diverted.stat.exists
+    # After the people's act, so the reboot also shows what a locked person's account runs at the next boot.
+    - name: Verify that the host comes back from a reboot with its firewall, homeserver and forge
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/reboot.yml"
 
-        - name: Restore the installed CLI
-          ansible.builtin.command:
-            argv: [dpkg-divert, --local, --rename, --remove, --divert, /usr/bin/porelo-molecule-real, /usr/bin/porelo]
-          changed_when: true
-          when: verify_cli_diverted.stat.exists
+    - name: Verify the planner runs for the person who switched it on, and for nobody else, with no login
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/planner.yml"
+      vars:
+        verify_planner_phase: check
+
+    - name: Take the planner's people off the host, so down finds no membership left
+      block:
+        - name: Install the organization transport fixture again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin.yml"
+
+        - name: Follow an organization without the planner's people
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/planner.yml"
+          vars:
+            verify_planner_phase: release
+      always:
+        - name: Restore the installed CLI in place of the stand-in again
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin_restore.yml"
 
     - name: Verify the host's TCP listeners and person socket forwarding over SSH
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/ssh.yml"
