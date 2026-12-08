@@ -9,7 +9,9 @@ image=$(cat "$root/build/tools-image")
 printf '%s\n' "$image" | grep -Eqx '[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' \
     || { echo "REFUSED: build/tools-image names no image by digest: $image" >&2; exit 1; }
 command -v podman >/dev/null || { echo "REFUSED: podman is not installed, and it runs the sanity" >&2; exit 1; }
-podman build -q --pull=missing --build-arg "TOOLS_IMAGE=$image" -t localhost/porelo-host-sanity "$root/build/sanity" \
+# The tools image comes from its archive by the shared rule, as tools.sh takes it, and the build never pulls it.
+sh "$root/build/tools.sh" --fetch-only
+podman build -q --pull=never --build-arg "TOOLS_IMAGE=$image" -t localhost/porelo-host-sanity "$root/build/sanity" \
     >/dev/null
 # ansible-test takes the collection as a copy of the files git holds or would add, so nothing is written to the checkout
 # and a worktree is read as a clone is. An empty or failed list stops the run rather than checking nothing.

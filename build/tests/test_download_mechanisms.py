@@ -129,6 +129,53 @@ def test_tools_load_nothing_where_podman_has_the_image(tmp_path, stubs):
     assert [line.split()[0] for line in calls] == ["image", "run"], calls
 
 
+def run_sanity(tmp_path, stubs, reference, archives):
+    """sanity.sh in a git checkout of its own, with podman a stand-in that logs each call."""
+    bin_dir, _serves = stubs
+    executable(bin_dir / "podman", PODMAN)
+    copy = tree(tmp_path, "build/tools.sh", "build/sanity.sh")
+    (copy / "build/tools-image").write_text(reference + "\n")
+    git = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"}
+    subprocess.run(["git", "init", "-q", str(copy)], check=True, env=git)
+    subprocess.run(["git", "-C", str(copy), "add", "build"], check=True, env=git)
+    log = tmp_path / "podman.log"
+    env = environment(tmp_path, bin_dir, STUB_PODMAN_LOG=str(log), HOST_TOOLS_IMAGES=str(archives))
+    done = subprocess.run(["sh", str(copy / "build/sanity.sh")], capture_output=True, text=True, check=False, env=env)
+    return done, log.read_text().splitlines() if log.exists() else []
+
+
+def test_sanity_builds_on_the_tools_image_from_the_archive_and_never_pulls_it(tmp_path, stubs):
+    """Prevent the sanity image's build pulling the tools image from a registry that may be down, past the archive."""
+    reference = archive(tmp_path / "archives")
+    done, calls = run_sanity(tmp_path, stubs, reference, tmp_path / "archives")
+    assert done.returncode == 0, done.stderr
+    verbs = [" ".join(line.split()[:2]) for line in calls]
+    assert verbs[:2] == ["image exists", "load --input"], calls
+    build = next(line for line in calls if line.startswith("build "))
+    assert "--pull=never" in build.split(), build
+    assert verbs.index("load --input") < calls.index(build), calls
+    assert not any(line.startswith("pull") or "--pull=missing" in line for line in calls), calls
+
+
+def test_tools_fetch_only_loads_the_image_and_runs_nothing(tmp_path, stubs):
+    """Prevent the fetch a caller makes before its own build starting a tool container or skipping the archive."""
+    bin_dir, _serves = stubs
+    reference = archive(tmp_path / "archives")
+    executable(bin_dir / "podman", PODMAN)
+    copy = tree(tmp_path, "build/tools.sh")
+    (copy / "build/tools-image").write_text(reference + "\n")
+    log = tmp_path / "podman.log"
+    env = environment(tmp_path, bin_dir, STUB_PODMAN_LOG=str(log), HOST_TOOLS_IMAGES=str(tmp_path / "archives"))
+    done = subprocess.run(
+        ["sh", str(copy / "build/tools.sh"), "--fetch-only"], capture_output=True, text=True, check=False, env=env
+    )
+    assert done.returncode == 0, done.stderr
+    calls = log.read_text().splitlines()
+    verbs = [" ".join(line.split()[:2]) for line in calls]
+    assert verbs[:2] == ["image exists", "load --input"], calls
+    assert not any(line.startswith(("run ", "pull")) for line in calls), calls
+
+
 def molecule_tree(tmp_path, stubs, content):
     """molecule.sh in a checkout whose package staging, libvirt and VM script are stand-ins that stop it after the image."""
     bin_dir, serves = stubs

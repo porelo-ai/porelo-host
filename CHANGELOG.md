@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build/sanity.sh` takes the tools image from its archive through the new `build/tools.sh --fetch-only` and builds the
+  sanity image with `--pull=never`, so a registry that is down no longer fails the sanity step.
 - The host program's floor is `0.5.1~snapshot.629`, the oldest published `porelo-host` with identity export and
   import, so a host with an older one is refused at install instead of at the import; the channel no longer serves the
   earlier floor.

@@ -2,8 +2,9 @@
 # Runs one of the Ansible tools from the image build/tools-image pins, on this checkout mounted where ansible-galaxy
 # expects a collection, as the account that calls it; the same here and in the Build.
 # usage: build/tools.sh <command> [<argument>...]    e.g. build/tools.sh ansible-lint -c build/ansible-lint.yml
+#        build/tools.sh --fetch-only    puts the image into podman from its archive, as a build on it needs, and runs nothing
 set -eu
-[ $# -ge 1 ] || { echo "usage: $0 <command> [<argument>...]" >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: $0 <command> [<argument>...] | --fetch-only" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 image=$(cat "$root/build/tools-image")
 # Taken by digest only: a tag alone could be moved to another image under the same name.
@@ -11,7 +12,7 @@ printf '%s\n' "$image" | grep -Eqx '[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]
     || { echo "REFUSED: build/tools-image names no image by digest: $image" >&2; exit 1; }
 # Inside that image already, as a Porelo task built from porelo.yml is, the command runs here, with the checkout linked
 # where Ansible finds it as the collection porelo.host.
-if [ "${HOST_TOOLS_IN_IMAGE:-}" = 1 ]; then
+if [ "${HOST_TOOLS_IN_IMAGE:-}" = 1 ] && [ "$1" != --fetch-only ]; then
     links=$(mktemp -d)
     mkdir -p "$links/ansible_collections/porelo"
     ln -s "$root" "$links/ansible_collections/porelo/host"
@@ -27,6 +28,7 @@ if ! podman image exists "$image"; then
     bash "$root/.github/actions/porelo-fetch/porelo-image.sh" fetch "$image" "$archives" >&2
     bash "$root/.github/actions/porelo-fetch/porelo-image.sh" load "$image" "$archives" >&2
 fi
+[ "$1" != --fetch-only ] || exit 0
 work=/work/ansible_collections/porelo/host
 # Only this collection's own variables pass in, so nothing else of the caller's environment reaches the tools.
 # The checkout is mounted where Ansible finds it as the collection porelo.host, so the playbooks name its roles so.
