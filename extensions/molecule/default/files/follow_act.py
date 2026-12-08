@@ -567,25 +567,35 @@ if FORGE_ON:
     code, pull = forge("POST", f"{repository}/pulls", {"head": "page", "base": "main", "title": "page"})
     number = (pull or {}).get("number")
     check(code == 201 and isinstance(number, int), "a pull request from page", [code, pull])
-    # Forgejo works out whether a new pull request can merge after it answers; its form refuses one not yet worked out.
+    # Forgejo works out whether a new pull request can merge after it answers, and works it out again when main moves
+    # under it, as the merge of alone does; its form refuses one not worked out. So the form is sent again, within the
+    # same 60 s, while the forge answers that the pull request is not ready, each time once the forge finds it mergeable.
     deadline = time.monotonic() + 60
-    while True:
-        code, state = forge("GET", f"{repository}/pulls/{number}")
-        if code == 200 and (state or {}).get("mergeable") is True or time.monotonic() > deadline:
-            break
+
+    def page_merge():
+        while True:
+            code, state = forge("GET", f"{repository}/pulls/{number}")
+            if code == 200 and (state or {}).get("mergeable") is True or time.monotonic() > deadline:
+                break
+            time.sleep(2)
+        check(
+            code == 200 and (state or {}).get("mergeable") is True,
+            "the forge to find page's pull request mergeable within 60 s",
+            [code, {key: (state or {}).get(key) for key in ("mergeable", "state", "merged")}],
+        )
+        code, page = browser("GET", f"/{PROJECT}/{code_name}/pulls/{number}", FETCH)
+        check(code == "200", "fa's browser to open the pull request's page", [code, page[:300]])
+        form = {"do": "fast-forward-only"}
+        token = re.search(r'name="_csrf" value="([^"]+)"', page)
+        if token:
+            form["_csrf"] = token.group(1)
+        return browser("POST", f"/{PROJECT}/{code_name}/pulls/{number}/merge", SAME, form)
+
+    code, reply = page_merge()
+    while code == "400" and "not ready to be merged" in reply and time.monotonic() <= deadline:
+        print("again: the forge answered the page's merge that the pull request is not ready")
         time.sleep(2)
-    check(
-        code == 200 and (state or {}).get("mergeable") is True,
-        "the forge to find page's pull request mergeable within 60 s",
-        [code, {key: (state or {}).get(key) for key in ("mergeable", "state", "merged")}],
-    )
-    code, page = browser("GET", f"/{PROJECT}/{code_name}/pulls/{number}", FETCH)
-    check(code == "200", "fa's browser to open the pull request's page", [code, page[:300]])
-    form = {"do": "fast-forward-only"}
-    token = re.search(r'name="_csrf" value="([^"]+)"', page)
-    if token:
-        form["_csrf"] = token.group(1)
-    code, reply = browser("POST", f"/{PROJECT}/{code_name}/pulls/{number}/merge", SAME, form)
+        code, reply = page_merge()
     check(
         code in ("200", "303"),
         "fa's browser to merge by the page's form",
