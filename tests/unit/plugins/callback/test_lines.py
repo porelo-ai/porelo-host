@@ -10,9 +10,12 @@ import pytest
 PLAYS = Path(__file__).parent / "plays"
 
 
-def run(play, *, traceback=False, extra_vars=None, inventory="localhost,"):
+def run(play, *, traceback=False, extra_vars=None, inventory="localhost,", lines_file=None, raw=False):
     """Runs a play with the callback and returns its exit code and its stdout as parsed lines."""
     environment = dict(os.environ, ANSIBLE_STDOUT_CALLBACK="porelo.host.lines", ANSIBLE_NOCOLOR="1")
+    environment.pop("PORELO_HOST_LINES_FILE", None)
+    if lines_file is not None:
+        environment["PORELO_HOST_LINES_FILE"] = str(lines_file)
     if traceback:
         environment["ANSIBLE_DISPLAY_TRACEBACK"] = "always"
     command = ["ansible-playbook", "-i", str(inventory), str(PLAYS / play)]
@@ -25,7 +28,8 @@ def run(play, *, traceback=False, extra_vars=None, inventory="localhost,"):
         text=True,
         check=False,
     )
-    lines = [json.loads(line) for line in done.stdout.splitlines()]
+    # A refused start leaves stdout with no JSON at all.
+    lines = None if raw else [json.loads(line) for line in done.stdout.splitlines()]
     return done.returncode, lines, done.stdout + done.stderr
 
 
@@ -369,3 +373,43 @@ def test_a_note_is_its_own_line_and_no_other_message_becomes_one():
     assert [line for line in lines if line["state"] == "note"] == [
         {"v": 1, "state": "note", "msg": "The firewall stays on."}
     ], output
+
+
+# A run started as a unit is followed again from its first line only if the file holds every line stdout had.
+def test_a_named_lines_file_holds_every_line_of_the_run_for_root_alone(tmp_path):
+    named = tmp_path / "runs" / "one.lines"
+    code, lines, output = run("steps.yml", lines_file=named)
+    assert code != 0 and lines, output
+    assert [json.loads(line) for line in named.read_text().splitlines()] == lines, output
+    assert named.stat().st_mode & 0o777 == 0o600, oct(named.stat().st_mode)
+    assert named.parent.stat().st_mode & 0o777 == 0o700, oct(named.parent.stat().st_mode)
+    assert "planted-secret-value" not in named.read_text(), "the no_log task's message must not reach the file"
+
+
+# A second run, or a link planted at the name, must never overwrite or redirect another run's lines.
+@pytest.mark.parametrize("planted", ["a file", "a link"])
+def test_a_lines_file_that_stands_already_stops_the_run_naming_it(tmp_path, planted):
+    named = tmp_path / "one.lines"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text("kept\n")
+    if planted == "a file":
+        named.write_text("kept\n")
+    else:
+        named.symlink_to(elsewhere)
+    code, _, output = run("steps.yml", lines_file=named, raw=True)
+    assert code != 0, output
+    assert str(named) in output, output
+    assert elsewhere.read_text() == "kept\n"
+    if planted == "a file":
+        assert named.read_text() == "kept\n"
+
+
+# A directory others may enter would let them read a run's name or plant one before it.
+def test_a_lines_file_in_a_directory_others_may_enter_stops_the_run(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir(mode=0o755)
+    shared.chmod(0o755)
+    code, _, output = run("steps.yml", lines_file=shared / "one.lines", raw=True)
+    assert code != 0, output
+    assert str(shared / "one.lines") in output, output
+    assert not (shared / "one.lines").exists()

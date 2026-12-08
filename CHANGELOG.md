@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `lines` callback also writes every line to the file `PORELO_HOST_LINES_FILE` names
+  (`/var/lib/porelo-host/runs/<run>.lines` on a host), made new and readable by the run's account alone, so a run
+  started as a unit can be followed again from its first line; a name that stands already, or a directory another
+  account may enter, stops the run.
 - `up` installs the person's planner, `porelo-planner`, beside Porelo: pinned by the new `porelo_planner_version`,
   or else the snapshots channel's newest, named on the note line. The releases channel publishes no planner yet, so
   there `up` installs none without a version and says so. The collection enables the planner's user unit for no

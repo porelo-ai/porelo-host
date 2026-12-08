@@ -88,6 +88,16 @@ something missing, it stops with one line in place of a failure:
 - **At present.** No role of the collection adds a need: `up` prepares the host with no project and no person, so it
   runs through without this line.
 
+## The lines kept in a file
+
+A run whose environment names a file in `PORELO_HOST_LINES_FILE` writes every line there too, as it writes it to
+standard output, so a run started as a unit can be followed again from its first line after the connection is lost.
+On a host the place is `/var/lib/porelo-host/runs/<run>.lines`: the file is made new, readable by the account the run
+runs as (root on a host) alone, in a directory only that account enters. A name that stands already, a link among them,
+or a directory another account may enter or that is not the run's account's stops the run before its first line and
+names the file; an earlier run's lines are never written over. A write that fails later is said on standard error, and
+the file is then incomplete. Without the variable no file is written.
+
 ## The version
 
 `v` is the contract's version. An added field or state keeps it; a field that changes or goes away raises it. A reader

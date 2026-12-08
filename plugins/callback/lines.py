@@ -23,11 +23,17 @@ description:
   - A task tagged C(porelo_host_note) adds a C(note) line with its message, for a person to read though nothing failed.
   - A failed line's C(msg) includes command stderr, else stdout, with failed loop items labeled and output bounded.
   - A task with C(no_log) never has its message written.
+  - When the environment names a file in C(PORELO_HOST_LINES_FILE), every line also goes there, so a run started as
+    a unit can be followed again from its first line. The file is made new, readable by its owner alone, in a
+    directory only its owner enters; a name that stands already, a link among them, or a directory another account
+    may enter stops the run naming it.
 requirements:
   - Set as the stdout callback, C(ANSIBLE_STDOUT_CALLBACK=porelo.host.lines).
 """
 
 import json
+import os
+import stat
 import sys
 from collections.abc import Mapping
 
@@ -42,6 +48,8 @@ NOTE_TAG = "porelo_host_note"
 # The task whose message is the host's values for its card, which the interface reads from its own line.
 HOST_TAG = "porelo_host_summary"
 HIDDEN = "hidden, the task has no_log"
+# The file a run names for its lines besides stdout.
+LINES_FILE = "PORELO_HOST_LINES_FILE"
 META_ACTIONS = ("meta", "ansible.builtin.meta", "ansible.legacy.meta")
 
 
@@ -57,10 +65,38 @@ class CallbackModule(CallbackBase):
         self._play = ""
         self._playbook = None
         self._planned = False
+        self._file = self._lines_file(os.environ.get(LINES_FILE, ""))
+
+    @staticmethod
+    def _lines_file(name):
+        """The run's own new file for its lines, or None when the run names none."""
+        if not name:
+            return None
+        directory = os.path.dirname(os.path.abspath(name))
+        try:
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+            # A directory another account may enter or write lets it read the name or plant one: refused.
+            status = os.lstat(directory)
+            if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid() or status.st_mode & 0o077:
+                raise AnsibleError(f"{LINES_FILE} names {name}, whose directory is not its owner's alone")
+            # Made new, never followed through a link and never an earlier run's: O_EXCL with O_NOFOLLOW.
+            descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError as error:
+            raise AnsibleError(f"{LINES_FILE} names {name}, which cannot be made new: {error.strerror}") from error
+        return os.fdopen(descriptor, "w", encoding="utf-8")
 
     def _line(self, **fields):
-        sys.stdout.write(json.dumps({"v": VERSION, **fields}, sort_keys=True) + "\n")
+        text = json.dumps({"v": VERSION, **fields}, sort_keys=True) + "\n"
+        sys.stdout.write(text)
         sys.stdout.flush()
+        if self._file is not None:
+            try:
+                self._file.write(text)
+                self._file.flush()
+            except OSError as error:
+                # Ansible turns a callback's exception into a warning; the file is short from here on, and says so.
+                sys.stderr.write(f"ERROR: the lines file {self._file.name} is incomplete: {error.strerror}\n")
+                self._file = None
 
     def _step(self, result, state, msg=""):
         # The task's own name, as its start line has it: result.task_name drops a role's prefix on some ansible-core.
