@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The host program's floor is `0.5.1~snapshot.629`, the oldest published `porelo-host` with identity export and
+  import, so a host with an older one is refused at install instead of at the import; the channel no longer serves the
+  earlier floor.
 - The releases channel no longer defaults `porelo_host_version` to a snapshot its index does not list: while it lists
   no `porelo-host`, `up` on that channel refuses before it installs anything unless the version is named or local
   packages bring it, and says so.

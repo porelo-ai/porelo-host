@@ -3,10 +3,10 @@
 `tasks_from: install` installs the exact Debian versions `porelo_version` and `porelo_host_version` of `porelo` and
 `porelo-host` from the same signed apt repository and distribution. On the snapshots channel both are empty unless the
 inventory names them, and an empty one installs the newest the channel's signed index holds; the releases channel lists
-no `porelo-host` yet, so there `up` refuses first unless the version is named or local packages bring it; `up` names the versions it
-took on a note line. A dpkg version comparison refuses a host program older than the named version, or else older than
-`0.5.1~snapshot.575`, whose verbs the collection calls, and names both versions. Snapshot pins must name the complete
-Debian build version.
+no `porelo-host` yet, so there `up` refuses first unless the version is named or local packages bring it; `up` names the
+versions it took on a note line. A dpkg version comparison refuses a host program older than the named version, or else
+older than `0.5.1~snapshot.629`, the oldest published one with the verbs the collection calls, identity export and
+import among them, and names both versions. Snapshot pins must name the complete Debian build version.
 The person's planner, `porelo-planner`, comes from the same repository: pinned by `porelo_planner_version`, or else the
 snapshots channel's newest. The releases channel publishes no planner yet, so there up installs none unless the
 inventory names a version or local packages bring one, and says so on its note line. Its package installs the planner and its user unit
