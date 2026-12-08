@@ -8,6 +8,9 @@ ansible:
         - --inventory=${PORELO_HOST_INVENTORY}
   env:
     ANSIBLE_FORCE_COLOR: "false"
+    # An inventory source Ansible cannot parse, such as the run's inventory.yml gone, stops the step naming it;
+    # Ansible's default warns and plays on no host, and Molecule then counts the step successful.
+    ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED: "true"
 
 scenario:
   test_sequence:
