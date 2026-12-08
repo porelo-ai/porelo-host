@@ -48,7 +48,7 @@ CHANNEL = "https://fuinorg.jfrog.io/artifactory/porelo-dist-deb/dists/{}/main/bi
 
 
 def pinned(machine, distribution):
-    """The package versions up is to install: the roles' own for releases, the channel's newest for snapshots."""
+    """The package versions up is to install: none named for releases, the channel's newest for snapshots."""
     if distribution != "snapshots":
         return {}
     try:

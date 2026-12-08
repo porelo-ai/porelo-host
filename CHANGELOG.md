@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The releases channel no longer defaults `porelo_host_version` to a snapshot its index does not list: while it lists
+  no `porelo-host`, `up` on that channel refuses before it installs anything unless the version is named or local
+  packages bring it, and says so.
 - The host's summary (`/etc/porelo-host/host.json` and `up`'s host line) lists its services in one general form, which
   porelo's host card and porelo-frontend read without a product's name: one entry per forwarded port with `name`,
   `port`, `opens` (`browser`, `git` or `messaging`), `socket` and, for the transport, `settings`. The forge gives

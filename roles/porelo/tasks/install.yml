@@ -1,4 +1,15 @@
 ---
+# The releases channel's index lists no porelo-host yet: a host on it names the version, or brings it as a local
+# package, and is refused here, before anything is fetched, rather than at apt's install.
+- name: install | Refuse the releases channel without a host program it lists
+  ansible.builtin.assert:
+    that: >-
+      porelo_distribution != 'releases' or porelo_host_version | length > 0 or porelo_local_packages | length > 0
+    fail_msg: >-
+      the releases channel lists no released porelo-host yet: name porelo_host_version, hand the package over with
+      porelo_local_packages, or take the snapshots channel
+    quiet: true
+
 # The programs come from the same signed repository, at the collection's pinned package versions.
 - name: install | Make the directory the key is kept in
   ansible.builtin.file:

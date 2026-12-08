@@ -66,7 +66,7 @@ def test_up_refuses_an_older_host_program_with_both_versions(tmp_path, monkeypat
     """Prevent incompatible privileged commands being started after an incomplete package upgrade."""
     tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
     monkeypatch.setenv("PATH", str(tmp_path))
-    required = role_values("releases")["porelo_host_version"]
+    required = role_values("releases", porelo_host_version="0.5.2")["porelo_host_version"]
     installed = {"older": "0~older", "equal": required, "newer": "9999"}[relation]
     calls = tmp_path / "dpkg-arguments"
     dpkg = tmp_path / "dpkg"
@@ -95,7 +95,8 @@ def test_up_refuses_an_older_host_program_with_both_versions(tmp_path, monkeypat
     assert env.compile_expression(refusal["that"])(**values) is accepted
     message = env.from_string(refusal["fail_msg"]).render(**values)
     assert installed in message and required in message
-    names = {name for names, state in program_installs(role_values("releases")) for name in names}
+    releases = role_values("releases", porelo_host_version=required)
+    names = {name for names, state in program_installs(releases) for name in names}
     assert "porelo-host=" + required in names
 
 
@@ -172,10 +173,45 @@ def test_the_snapshots_channel_without_versions_installs_its_newest():
     assert not named, "no version may be pinned the inventory did not name"
 
 
+def refusals(values):
+    """The fail messages of the asserts at the head of install.yml, before its first download, that fail here."""
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    failing = []
+    for task in tasks:
+        if "ansible.builtin.assert" not in task:
+            break
+        seen = with_task_vars(task, values)
+        that = task["ansible.builtin.assert"]["that"]
+        that = [that] if isinstance(that, str) else that
+        if runs(task, values) and not all(ENV.compile_expression(t)(**seen) for t in that):
+            failing.append(rendered(task["ansible.builtin.assert"]["fail_msg"], seen))
+    return failing
+
+
+def test_the_releases_channel_without_a_released_host_program_is_refused_before_anything_is_installed():
+    """Prevent up on the releases channel installing a snapshot its index does not list, and failing late."""
+    values = role_values("releases")
+    assert values["porelo_host_version"] == "", "no snapshot version stands as the releases channel's default"
+    (refused,) = refusals(values)
+    assert "releases" in refused and "porelo-host" in refused and "porelo_host_version" in refused, refused
+
+
+@pytest.mark.parametrize(
+    "channel,host_version,local",
+    [("releases", "0.5.2", ""), ("snapshots", None, ""), ("releases", None, "/root/porelo-packages")],
+    ids=["a host program named", "the snapshots channel", "local packages"],
+)
+def test_the_releases_refusal_lets_a_named_or_handed_over_host_program_pass(channel, host_version, local):
+    """Prevent the refusal stopping a host whose porelo-host is named or brought along."""
+    values = role_values(channel, **({"porelo_host_version": host_version} if host_version else {}))
+    values["porelo_local_packages"] = local
+    assert refusals(values) == []
+
+
 @pytest.mark.parametrize(
     "channel,given",
     [
-        ("releases", {}),
+        ("releases", {"porelo_host_version": "0.5.2"}),
         (
             "snapshots",
             {
@@ -184,9 +220,9 @@ def test_the_snapshots_channel_without_versions_installs_its_newest():
                 "porelo_planner_version": "0.1.0~snapshot.176",
             },
         ),
-        ("releases", {"porelo_planner_version": "0.1.0"}),
+        ("releases", {"porelo_host_version": "0.5.2", "porelo_planner_version": "0.1.0"}),
     ],
-    ids=["the releases' pins", "versions an inventory names", "a planner version named on the releases channel"],
+    ids=["the release's pin and a named host program", "versions an inventory names", "a planner version named"],
 )
 def test_pinned_versions_are_installed_exactly(channel, given):
     """Prevent a host taking another version than the release or the inventory names."""
@@ -212,7 +248,7 @@ def test_the_newest_versions_taken_are_named_on_a_note_line():
     message = rendered(notes[0]["ansible.builtin.debug"]["msg"], with_task_vars(notes[0], values))
     assert "0.5.1~snapshot.612" in message and "0.5.1~snapshot.613" in message and "snapshots" in message
     assert "porelo-planner 0.1.0~snapshot.176." in message, message
-    pinned = role_values("releases", porelo_planner_version="0.1.0")
+    pinned = role_values("releases", porelo_host_version="0.5.2", porelo_planner_version="0.1.0")
     pinned["__porelo_planner_package"] = planner_installed("0.1.0")
     assert not runs(notes[0], pinned), "a pinned host says nothing"
 
@@ -239,7 +275,7 @@ def test_the_releases_channel_without_a_planner_version_installs_no_planner_and_
 
 def test_a_planner_handed_over_on_the_releases_channel_is_not_denied_on_the_note_line():
     """Prevent the note line saying no planner was installed when local packages brought one."""
-    values = role_values("releases")
+    values = role_values("releases", porelo_host_version="0.5.2")
     tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
     (note,) = [task for task in tasks if "porelo_host_note" in task.get("tags", [])]
     values["__porelo_package"] = {"stdout": "0.5.0"}

@@ -17,9 +17,12 @@ argument_specs:
           empty, the newest the channel holds.
       porelo_host_version:
         type: str
+        default: ""
         description: >-
-          Exact Debian version of the porelo-host package, from the same repository and distribution; on the
-          snapshots channel empty by default, the newest the channel holds, never older than 0.5.1~snapshot.575.
+          Exact Debian version of the porelo-host package, from the same repository and distribution; empty by
+          default. On the snapshots channel empty takes the newest the channel holds, never older than the
+          collection's floor; the releases channel lists no porelo-host yet, so there up refuses an empty one unless
+          local packages bring it.
       porelo_planner_version:
         type: str
         default: ""
