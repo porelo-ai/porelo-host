@@ -286,15 +286,15 @@ def test_a_planner_handed_over_on_the_releases_channel_is_not_denied_on_the_note
 
 def test_the_newest_host_program_is_held_to_the_collections_floor():
     """Prevent a snapshots channel serving a host program older than the verbs the collection calls, among them the
-    identity export and import a re-rented host needs and the starts hold down needs, which a host would otherwise miss
-    only at the import or at down."""
+    identity export and import a re-rented host needs, the starts hold down needs and the follow refused during that
+    hold, which a host would otherwise miss only at the import or at down."""
     tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
     compare = next(t for t in tasks if t.get("register") == "__porelo_host_version_comparison")
     values = role_values("snapshots")
     values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.613"}
     argv = [rendered(arg, values) for arg in compare["ansible.builtin.command"]["argv"]]
-    # 658 is the oldest published porelo-host with `starts hold` and `starts release`.
-    assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.658", argv
+    # 662 is the oldest published porelo-host whose follow is refused while a down's hold stands.
+    assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.662", argv
 
 
 def test_local_installation_refreshes_its_new_repository_before_dependencies():
