@@ -1731,7 +1731,10 @@ def test_rented_phase_two_runs_every_step_in_order_and_leaves_the_organization(r
     assert verbs == ["uncarry", "remove", "add", "change", "carry", "refresh", "uncarry", "remove"], org
     assert org[0][-2:] == ["machines-foo", "foo-project"] and org[1][-1] == "machines-foo"
     assert "--admin=test-person" in org[2] and org[2][-1] == "rented"
-    assert {"--address=192.0.2.10", "--ssh-port=22", "--forge-web-port=3000", "--forge-git-port=3001"} <= set(org[3])
+    # The card names the forge as services, the form porelo's org host change takes (NAME=PORT:OPENS).
+    card = {"--address=192.0.2.10", "--ssh-port=22", "--service=forge=3000:browser", "--service=forge-git=3001:git"}
+    assert card <= set(org[3]), org[3]
+    assert not [a for a in org[3] if a.startswith("--forge-")], org[3]
     assert "--host-key=ssh-ed25519 AAAAHOST" in org[3]
     assert org[4][-2:] == ["rented", "foo-project"] and org[6][-2:] == ["rented", "foo-project"]
     assert all(any(a.startswith("--id") for a in arguments) for arguments in org if arguments[0] != "refresh")

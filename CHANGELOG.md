@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build/rehearse-move.sh rented` files the host's card with its forge as the services `forge=3000:browser` and
+  `forge-git=3001:git`, as `porelo org host change` takes them, so phase 2 passes the card step.
 - `build/move-check.sh` reads the task's forge branch from `porelo task status --json` (`forgeBranch`) and the
   conversation from `porelo talk log --json` (a `sent` line whose `detail` is `matrix`), never porelo's printed text;
   a field the answer lacks fails the line that needs it and names the field. It needs a porelo whose task status

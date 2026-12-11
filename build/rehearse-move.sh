@@ -818,7 +818,7 @@ rented_org() {
     on_rented ssh-keygen -lf /etc/porelo-host/organization/read/organization | awk '{print $2}' > "$state/org-read-key"
     on_org add --id "$change-add" --admin="$person" rented
     on_org change --id "$change-change" --address="$server" --ssh-port=22 --host-key="$host_key" \
-        --forge-web-port=3000 --forge-git-port=3001 rented
+        --service=forge=3000:browser --service=forge-git=3001:git rented
     : > "$state/org-carried"
     on_org carry --id "$change-carry" rented "$project"
 }
