@@ -91,9 +91,14 @@
       asked enabled apt timers and AppArmor and a /var/log/journal directory;
       got {{ verify_hardening_units.stdout_lines }} and {{ verify_journal_stat.stat }}
 
-# Fifteen new connections within seconds from where Molecule connects: the source must end up blocked. The host itself
-# records the blocked set and takes the block and the rate off again 40 seconds later, so the rest of the run reaches
-# it whether or not Ansible's own connection outlives the burst.
+# Five more new connections than the role's burst, within seconds, from where Molecule connects: the source must end up
+# blocked. The host itself records the blocked set and takes the block and the rate off again 40 seconds later, so the
+# rest of the run reaches it whether or not Ansible's own connection outlives the burst.
+- name: hardening | Read the base role's SSH limits, as the role takes them
+  ansible.builtin.include_vars:
+    file: "{{ playbook_dir }}/../../../roles/base/defaults/main.yml"
+    name: verify_base_defaults
+
 - name: hardening | Have the host record the blocked set and lift the block 40 seconds from now
   ansible.builtin.command:
     argv:
@@ -107,7 +112,7 @@
         nft flush set inet porelo_host ssh_blocked4; nft flush set inet porelo_host ssh_rate4
   changed_when: true
 
-- name: hardening | Open fifteen new SSH connections from where Molecule connects, then one more
+- name: hardening | Open five more new SSH connections than the burst from where Molecule connects, then one more
   ansible.builtin.command:
     argv:
       - python3
@@ -116,7 +121,7 @@
       - |
         import socket, sys
         host = sys.argv[1]
-        for _ in range(15):
+        for _ in range(int(sys.argv[2])):
             try:
                 socket.create_connection((host, 22), timeout=1).close()
             except OSError:
@@ -127,6 +132,7 @@
         except OSError:
             print("blocked")
       - "{{ ansible_host }}"
+      - "{{ verify_base_defaults.base_ssh_burst | int + 5 }}"
   register: verify_burst
   changed_when: false
   delegate_to: localhost
@@ -152,5 +158,5 @@
       - verify_burst.stdout == 'blocked'
       - (verify_blocked.content | b64decode) is search('"elem"')
     fail_msg: >-
-      asked a burst of 15 to end blocked with its source in ssh_blocked4;
-      got {{ verify_burst.stdout }} and {{ verify_blocked.content | b64decode }}
+      asked a burst of {{ verify_base_defaults.base_ssh_burst | int + 5 }} to end blocked
+      with its source in ssh_blocked4; got {{ verify_burst.stdout }} and {{ verify_blocked.content | b64decode }}
