@@ -29,7 +29,7 @@ __porelo_newest_programs: >-
   {{ ([] if porelo_version | length > 0 else ['porelo'])
      + ([] if porelo_host_version | length > 0 else ['porelo-host'])
      + ([] if porelo_planner_version | length > 0 or porelo_distribution != 'snapshots' else ['porelo-planner']) }}
-# The oldest published host program whose verbs the collection calls (org follow-now, and identity export and import
-# for a re-rented host) and whose Porelo provides the agent protocol the published agents require (6); a newest one is
-# held to it, so a host with an older one is refused at install instead of at the import.
-__porelo_host_floor: "0.5.1~snapshot.629"
+# The oldest published host program whose verbs the collection calls (org follow-now, identity export and import for
+# a re-rented host, starts hold and release for down and up) and whose Porelo provides the agent protocol the published
+# agents require (6); a newest one is held to it, so a host with an older one is refused at install.
+__porelo_host_floor: "0.5.1~snapshot.658"
