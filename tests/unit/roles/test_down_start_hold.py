@@ -138,8 +138,9 @@ def test_no_people_and_no_host_program_let_down_through_without_a_hold(tmp_path)
     assert code == 0, output
 
 
-def test_up_releases_the_downs_hold_after_the_follow_restored_the_people():
-    """Prevent people a down held from staying held after the next up, or an up lifting more than that hold."""
+def test_up_releases_the_downs_hold_before_anything_follows():
+    """Prevent an up after a down that failed past its hold from never following again, since follows refuse while
+    the hold stands, or an up lifting more than that hold."""
     root = Path(__file__).resolve().parents[3]
     tasks = yaml.safe_load((root / "roles/porelo/tasks/person.yml").read_text())
     argv = [task.get("ansible.builtin.command", {}).get("argv") for task in tasks]
@@ -147,7 +148,11 @@ def test_up_releases_the_downs_hold_after_the_follow_restored_the_people():
     release = argv.index(
         ["env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/sbin/porelo-host", "starts", "release"]
     )
-    assert follow < release
+    timer = next(
+        i for i, task in enumerate(tasks) if "organization.yml" in str(task.get("ansible.builtin.include_tasks"))
+    )
+    assert release < timer, "the release must come before organization.yml starts the follow timer"
+    assert release < follow, "the release must come before up's own follow"
     lifts = [a for a in argv if a and ("lift" in a or "hold" in a)]
     assert lifts == [], f"up lifts nothing but the down's hold: {lifts}"
     up = yaml.safe_load((root / "playbooks/up.yml").read_text())

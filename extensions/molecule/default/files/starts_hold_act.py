@@ -511,6 +511,7 @@ def up():
     check(held.returncode == 0, "porelo-host starts hold to answer 0", held.stdout + held.stderr)
     check(host_reasons("hostadmin") == ["down"], "hostadmin held by the host for a down", holds("hostadmin"))
     check(host_reasons(ON) == ["lock"], f"the locked {ON} held for the lock alone, not given the down", holds(ON))
+    refused_while_held()
     done = subprocess.run(
         ["ansible-playbook", "-c", "local", "-i", "/root/porelo-host-inventory.yml", "porelo.host.up"],
         text=True,
@@ -523,6 +524,54 @@ def up():
     check(host_reasons("hostadmin") == [], "up to release the down's hold", holds("hostadmin"))
     check(others("hostadmin") == kept, "hostadmin's other holds where they stood after up", (kept, holds("hostadmin")))
     check(host_reasons(ON) == ["lock"], f"the locked {ON}'s lock kept by up", holds(ON))
+    again = follow_now("hostadmin")
+    check(again.returncode == 0, "hostadmin's follow-now to run after up", (again.returncode, again.stderr))
+
+
+APPLIED = Path("/etc/porelo-host/organization/applied.json")
+FOLLOW_UNIT = "porelo-host-follow.service"
+
+
+def follow_now(login):
+    return run("runuser", "-u", login, "--", "sudo", "-n", HELPER, "org", "follow-now")
+
+
+def applied():
+    """The organization state the last follow applied, as it stands on disk, or None when there is none."""
+    try:
+        found = APPLIED.stat()
+    except FileNotFoundError:
+        return None
+    return found.st_ino, found.st_mtime_ns, APPLIED.read_bytes()
+
+
+def unit_result():
+    shown = run("systemctl", "show", "-p", "Result", "-p", "ExecMainStatus", FOLLOW_UNIT)
+    return dict(line.split("=", 1) for line in shown.stdout.splitlines() if "=" in line)
+
+
+def refused_while_held():
+    """While a down's hold stands, a person's follow-now takes no newer state and the follow unit ends it as a skip,
+    not a failure."""
+    before = applied()
+    check(before is not None, f"{APPLIED} written by the follows before", before)
+    # An earlier phase's failed pass would otherwise stand in for this one's result.
+    run("systemctl", "reset-failed", FOLLOW_UNIT)
+    asked = follow_now("hostadmin")
+    said = asked.stdout + asked.stderr
+    check(
+        asked.returncode == HELD,
+        "hostadmin's follow-now refused while the down's hold stands",
+        (asked.returncode, said),
+    )
+    check("taken down" in said, "the refusal to say the host is being taken down", said)
+    check(applied() == before, f"{APPLIED} left as it was by the refused follow-now", "it changed")
+    result = unit_result()
+    check(
+        result.get("Result") == "success" and result.get("ExecMainStatus") == str(HELD),
+        f"{FOLLOW_UNIT} to have run the refused pass and ended it as a success",
+        result,
+    )
 
 
 PHASES = {"cycle": cycle, "up": up, "down": down}

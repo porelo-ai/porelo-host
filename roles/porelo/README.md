@@ -45,7 +45,9 @@ the host admin's act, and an organization never lacks one.
 pauses the follow, waiting for an active one, and asks both again. On a refusal it resumes the follow and fails with
 the refusal's text. With `porelo_host_give_back_hold` true, as `down` sets it, it holds every admitted person's
 unattended starts (`porelo-host starts hold`) before the second answer, and a refusal or a failed hold releases them
-again (`porelo-host starts release`). `tasks_from: person` releases the down's hold on the next `up`.
+again (`porelo-host starts release`). While the hold stands, every follow is refused with exit 75, which the
+follow unit counts as a skipped pass. `tasks_from: person` releases the down's hold first on the next `up`, before it
+starts the follow.
 
 Root's `porelo-host-follow.timer` runs `org follow` a minute after boot and then five minutes after each run ended,
 times `porelo_host_limits_polling`. It fetches the organization using

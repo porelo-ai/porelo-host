@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- While `down`'s hold stands, no follow takes a newer signed state: `porelo-host org follow` and a person's
+  `sudo porelo-host org follow-now` are refused with exit 75, which the follow unit counts as a skipped pass
+  (`SuccessExitStatus=75`), so the second check's answer holds until `down` ends. `up`'s person step releases the
+  down's hold first, before it starts the follow timer and runs `org follow`.
 - `build/sanity.sh` takes the tools image from its archive through the new `build/tools.sh --fetch-only` and builds the
   sanity image with `--pull=never`, so a registry that is down no longer fails the sanity step.
 - The host program's floor is `0.5.1~snapshot.658`, the oldest published `porelo-host` with identity export and

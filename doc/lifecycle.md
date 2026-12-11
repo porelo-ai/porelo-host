@@ -63,7 +63,10 @@ What `up` refuses or notes:
    `porelo-host starts hold` and checks again. A refusal there, or a hold that fails for anyone, releases the hold
    with `porelo-host starts release`, resumes the timer and names the refusal and each person the hold failed for.
    The people `down` keeps, a host admin by default, start nothing unattended while the host goes down; their
-   attended starts go on. Recorded people with no host program to hold them refuse `down`.
+   attended starts go on. Recorded people with no host program to hold them refuse `down`. The hold waits for a follow
+   under way to end; while it stands, every follow, the timer's and a person's `sudo porelo-host org follow-now`
+   alike, is refused with exit 75 and takes no newer signed state, so the second check's answer holds until `down`
+   ends. The follow unit counts that refusal as a skipped pass, not a failure.
 2. **Refuses while any project's `main` on the host's forge is not known to be at its central forge**, asked afresh
    with `porelo-host project give-back-check`: `ahead`, `moved-on` or `cannot-say`, naming each repository.
     - A row the project file gives no central address has no copy there to hold it.
@@ -77,10 +80,11 @@ What `up` refuses or notes:
    ends by saying so, with the command that takes it off.
 
 Every step takes down only what is there, so `down` after a failed `up` works too. A `down` that fails after its
-hold leaves the hold standing until the next `up`, whose person step releases it with `porelo-host starts release`
-after `porelo-host org follow`. The release takes only the down's reason: a lock's hold, an emergency stop's and the
-one after a host's restart stay, the last until the person's own `porelo lift restart`. An `up` on a host that was
-never taken down releases nothing.
+hold leaves the hold standing, and with it every follow refused, until the next `up`, whose person step releases it
+with `porelo-host starts release` first, before the follow timer starts and before `porelo-host org follow`; the same
+release by hand lets follows run again without an `up`. The release takes only the down's reason: a lock's hold, an
+emergency stop's and the one after a host's restart stay, the last until the person's own `porelo lift restart`. An
+`up` on a host that was never taken down releases nothing.
 
 ## Running a role alone
 
