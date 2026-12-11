@@ -414,6 +414,9 @@
     - name: Verify SSH, the firewall's block of a burst, security updates and the kernel settings
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/hardening.yml"
 
+    - name: Verify root's login closes behind a host admin's own login and sudo, and opens again without one
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/admins.yml"
+
     - name: Verify the daily check passes after up and names each guard taken away
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/guard.yml"
 

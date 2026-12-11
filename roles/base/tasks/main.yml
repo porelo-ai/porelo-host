@@ -22,6 +22,9 @@
 - name: Run libvirt
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/kvm.yml"
 
+- name: Make the host admins' group and their sudo rule
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/admins.yml"
+
 - name: Restrict SSH and seed the host admin's access before reloading
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/ssh.yml"
 

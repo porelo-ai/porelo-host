@@ -68,6 +68,28 @@
     executable: /bin/bash
     creates: /etc/ssh/porelo-revoked.krl
 
+# Root's own login closes only once an admin can log in as themselves: a member of porelo-host-admins with a login
+# shell and a root-owned plain key file holding an Ed25519 key, the only kind SSH takes. Until then root's key login
+# stays, so a host's first setup, as root alone, works and no run locks its admins out.
+- name: ssh | Ask which host admins can log in with a key of their own
+  ansible.builtin.shell:
+    cmd: |
+      set -euf -o pipefail
+      entry=$(getent group porelo-host-admins) || { echo "no group porelo-host-admins" >&2; exit 1; }
+      IFS=,
+      for login in ${entry##*:}; do
+          [ -n "$login" ] || continue
+          shell=$(getent passwd "$login" | cut -d: -f7) || continue
+          case $shell in */nologin | */false | "") continue ;; esac
+          keys=/etc/ssh/authorized_keys/$login
+          [ -f "$keys" ] && [ ! -L "$keys" ] && [ "$(stat -c %u "$keys")" = 0 ] || continue
+          if ssh-keygen -l -f "$keys" 2>/dev/null | grep -Eq '\((ED25519|ED25519-SK)\)$'; then echo "$login"; fi
+      done
+    executable: /bin/bash
+  register: __base_admins_with_keys
+  changed_when: false
+  check_mode: false
+
 - name: ssh | Create the SSH daemon's drop-in directory
   ansible.builtin.file:
     path: /etc/ssh/sshd_config.d
@@ -96,6 +118,9 @@
       AllowAgentForwarding no
       X11Forwarding no
       PermitTunnel no
+      {% if __base_admins_with_keys.stdout_lines | length > 0 %}
+      PermitRootLogin no
+      {% endif %}
       PermitEmptyPasswords no
       MaxAuthTries 3
       LoginGraceTime 20

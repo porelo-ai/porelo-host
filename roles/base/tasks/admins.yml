@@ -1,0 +1,19 @@
+---
+# The host's admins log in as their own accounts and become root with sudo. Who is in the group is the follow's: the
+# collection makes the group and its rule and names no login in either.
+- name: admins | Make the host admins' group
+  ansible.builtin.group:
+    name: porelo-host-admins
+    system: true
+    state: present
+
+- name: admins | Let the host admins' group become root without a password
+  ansible.builtin.copy:
+    content: |
+      # Written by porelo-host: the host's admins, as the follow keeps the group.
+      %porelo-host-admins ALL=(ALL:ALL) NOPASSWD: ALL
+    dest: /etc/sudoers.d/porelo-host-admins
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
