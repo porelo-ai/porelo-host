@@ -2,8 +2,8 @@
 # Whether this host may go down: every project's work is at its central forge and, unless porelo_host_give_back_people
 # is false, no person still holds a membership. Asked once, then again with the follow paused, since a follow finishing
 # after the first answer can change both; on a refusal the follow resumes and the refusal's own text fails the play.
-# Down also holds every person's unattended starts before the second answer, so none starts while the host goes down;
-# a refusal or a failed hold takes that hold back, since the host then stays up.
+# Down also holds every person's starts before the second answer and stops their running tasks, so none pushes after
+# it while the host goes down; a refusal or a failed hold takes that hold back, since the host then stays up.
 - name: give_back_check | Read whether the host has projects to check
   ansible.builtin.stat:
     path: /etc/porelo-host/projects

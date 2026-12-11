@@ -59,11 +59,14 @@ What `up` refuses or notes:
 
 ## `porelo.host.down`, the other way round
 
-1. **Checks first**, then pauses the follow timer and service, holds every admitted person's unattended starts with
+1. **Checks first**, then pauses the follow timer and service, holds every admitted person's starts with
    `porelo-host starts hold` and checks again. A refusal there, or a hold that fails for anyone, releases the hold
    with `porelo-host starts release`, resumes the timer and names the refusal and each person the hold failed for.
-   The people `down` keeps, a host admin by default, start nothing unattended while the host goes down; their
-   attended starts go on. Recorded people with no host program to hold them refuse `down`. The hold waits for a follow
+   The hold also stops each held person's running tasks, as their lock would, and refuses the person's own
+   `porelo task start` while it stands, so no task of the people `down` keeps, a host admin by default, pushes to the
+   host's forge after the second check; a stop that fails refuses `down` by the person's name. Tasks a refused `down`
+   stopped stay stopped, for the person to start again; their own starts run as before once the hold is released.
+   Recorded people with no host program to hold them refuse `down`. The hold waits for a follow
    under way to end; while it stands, every follow, the timer's and a person's `sudo porelo-host org follow-now`
    alike, is refused with exit 75 and takes no newer signed state, so the second check's answer holds until `down`
    ends. The follow unit counts that refusal as a skipped pass, not a failure.
