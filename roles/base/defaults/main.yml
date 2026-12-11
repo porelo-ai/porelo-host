@@ -16,10 +16,10 @@ base_packages:
   - unattended-upgrades
 
 # A source that opens more new SSH connections than this rate, after the burst, is blocked for the minutes given; an
-# established connection keeps working.
+# established connection keeps working. The burst holds an admin's setup, page and refresh from one address in a minute.
 base_ssh_rate_per_minute: 10
-base_ssh_burst: 10
-base_ssh_block_minutes: 15
+base_ssh_burst: 30
+base_ssh_block_minutes: 5
 
 base_public_udp_ports: []
 
