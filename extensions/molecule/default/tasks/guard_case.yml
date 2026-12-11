@@ -1,0 +1,32 @@
+---
+# The guard comes back whatever happens between taking it and asking the check.
+- name: guard_case | Take the guard away, run the check and put the guard back
+  block:
+    - name: guard_case | Take the guard away
+      ansible.builtin.command:
+        argv: [/bin/sh, -c, "{{ verify_guard_case.take }}"]
+      changed_when: true
+
+    - name: guard_case | Run the daily check without it
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -I, /usr/local/libexec/porelo/porelo-host-check, --installed]
+      register: verify_guard_missing
+      changed_when: false
+      failed_when: false
+  always:
+    - name: guard_case | Put the guard back
+      ansible.builtin.command:
+        argv: [/bin/sh, -c, "{{ verify_guard_case.give }}"]
+      changed_when: true
+      failed_when: false
+
+- name: guard_case | Assert the check failed naming the guard
+  ansible.builtin.assert:
+    that:
+      - verify_guard_missing.rc == 1
+      - verify_guard_missing.stdout_lines | select('search', verify_guard_named) | list | length > 0
+    fail_msg: >-
+      asked exit 1 and a line '{{ verify_guard_case.line }}' without the {{ verify_guard_case.name }} guard;
+      got {{ verify_guard_missing.rc }} and {{ verify_guard_missing.stdout_lines }}
+  vars:
+    verify_guard_named: "{{ '^' ~ (verify_guard_case.line | regex_escape) }}"

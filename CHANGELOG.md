@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A daily check on every host, `porelo-host-check --installed` run by `porelo-host-guard.timer`, names each guard
+  that is gone, one line each in the journal, and fails its unit: the firewall table, the SSH drop-in and its settings,
+  unattended-upgrades and the apt timers, and anything but SSH listening on TCP on a public address.
 - Every host's SSH allows three tries, a 20-second login and only Ed25519 keys and certificates, and closes idle
   sessions, forwarding nothing but for the people and the groups `base_ssh_forward_groups` names; the firewall blocks a
   source that opens new SSH connections faster than 10 a minute after a burst of 10 for 15 minutes, leaving established

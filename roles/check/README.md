@@ -16,6 +16,19 @@ apart (at least once), the one clock spanning all tries, and a held package lock
 seconds; left out, all four are 1.0. `files/limits.json`, in the tarball, holds the limits, for an interface comparing an
 offer before renting too. The form of the answer is in [What a program reads](../../doc/lines.md).
 
+## The daily check
+
+    porelo-host-check --installed
+
+On a set-up host, as root: whether every guard `up` put in place still is, read only: the firewall table
+`inet porelo_host` with its SSH block sets, the SSH drop-in and `sshd -T`'s settings, the apt timers with
+unattended-upgrades and its settings, and what listens on TCP on the addresses of the default routes' interfaces or on
+every address, SSH alone allowed. UDP is left out: `ss` lists a client's socket, such as DHCP's or the clock's, as it
+lists a service's, and the firewall drops every UDP packet from outside. A failed `ip` or `ss`, or a host with no
+default route, is a line of its own. It takes no argument but `--root`, and prints one line per missing guard and exits
+1, `every guard is in place` and 0, or `the check could not run: <error>` and 2. The base role installs it with a daily timer; see
+[base](../base/README.md#hardening).
+
 ## What it reads
 
 | `id` | Asked |

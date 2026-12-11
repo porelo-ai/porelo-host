@@ -30,3 +30,6 @@
 
 - name: Install security updates daily and harden the kernel, AppArmor, the clock and the journal
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/hardening.yml"
+
+- name: Check daily that every guard is still in place
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/guard.yml"

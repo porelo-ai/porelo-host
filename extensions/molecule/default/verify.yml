@@ -414,6 +414,9 @@
     - name: Verify SSH, the firewall's block of a burst, security updates and the kernel settings
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/hardening.yml"
 
+    - name: Verify the daily check passes after up and names each guard taken away
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/guard.yml"
+
     - name: Verify up made no operator forge login
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/forge_person.yml"
       when: verify_forge == 'on'

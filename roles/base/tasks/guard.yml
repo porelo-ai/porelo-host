@@ -1,0 +1,59 @@
+---
+# porelo-host-check, the same program as the check before anything is installed, asks each day whether every guard
+# up put in place still is; a missing one fails the unit and names itself in the journal.
+- name: guard | Make the directory of the host's own programs
+  ansible.builtin.file:
+    path: /usr/local/libexec/porelo
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: guard | Install the daily check
+  ansible.builtin.copy:
+    src: "{{ role_path }}/../check/files/porelo-host-check"
+    dest: /usr/local/libexec/porelo/porelo-host-check
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: guard | Write the daily check's unit and timer
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "/etc/systemd/system/{{ item.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - name: porelo-host-guard.service
+      content: |
+        [Unit]
+        Description=Check that every guard porelo-host put in place still is
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/bin/python3 -I /usr/local/libexec/porelo/porelo-host-check --installed
+        NoNewPrivileges=yes
+        PrivateTmp=yes
+        ProtectHome=read-only
+    - name: porelo-host-guard.timer
+      content: |
+        [Unit]
+        Description=Check daily that every guard porelo-host put in place still is
+
+        [Timer]
+        OnCalendar=daily
+        RandomizedDelaySec=1h
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: guard | Run the daily check's timer
+  ansible.builtin.systemd_service:
+    name: porelo-host-guard.timer
+    state: started
+    enabled: true
+    daemon_reload: true

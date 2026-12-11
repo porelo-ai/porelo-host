@@ -7,8 +7,10 @@ the two cannot differ. Python's standard library alone, as Ansible is not there 
     python3 - --limits JSON --choices JSON      < porelo-host-check
     porelo-host-check [--limits-file FILE] --choices JSON
     porelo-host-check --fit JSON                the jobs a host of these sizes carries, as forge's capacity takes them
+    porelo-host-check --installed               on a set-up host, daily: whether every guard up put in place still is
 
 Answers one JSON object: exit 0 when nothing fails, 1 when something does, 2 when the check itself could not run.
+--installed answers one line per missing guard instead, for the journal, with the same exit codes.
 """
 
 import argparse
@@ -201,6 +203,16 @@ class Machine:
         host, port = target.rsplit(":", 1)
         with socket.create_connection((host.strip("[]"), int(port)), timeout=self.probe_seconds()):
             return True
+
+    def command(self, name, argv):
+        """A command's output, or None where it fails; a test records it as commands/<name>."""
+        if self.root:
+            return self.read("/commands/" + name)
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=self.probe_seconds())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return done.stdout if done.returncode == 0 else None
 
     def has(self, name):
         """Whether a file of the machine is there."""
@@ -603,6 +615,103 @@ def check_settings(findings, choices):
         findings.check("kvm_setting", isinstance(kvm, bool), kvm, "true or false", "Say yes or no.")
 
 
+# What up hardens and the daily check asks after, as sshd -T prints it.
+SSH_SETTINGS = (
+    "passwordauthentication no",
+    "kbdinteractiveauthentication no",
+    "permitemptypasswords no",
+    "maxauthtries 3",
+)
+# Loopback and link-local addresses, which nothing outside the host's own link reaches.
+LOCAL = re.compile(r"^(127\.|::1$|::ffff:127\.|fe80:)", re.IGNORECASE)
+
+
+def ip_json(machine, name, argv):
+    """What ip answers, as JSON; a failed ip is a finding, never an empty answer."""
+    answer = machine.command(name, argv)
+    if answer is None:
+        raise LookupError(" ".join(argv))
+    return json.loads(answer)
+
+
+def public_addresses(machine):
+    """The interfaces the default routes leave by, the ones the firewall closes, and their addresses."""
+    interfaces = set()
+    for family in ("4", "6"):
+        routes = ip_json(machine, "routes" + family, ["ip", "-json", "-" + family, "route", "show", "default"])
+        interfaces.update(route["dev"] for route in routes if route.get("dev"))
+    found = set()
+    for interface in sorted(interfaces):
+        for link in ip_json(machine, "addr-" + interface, ["ip", "-json", "addr", "show", "dev", interface]):
+            found.update(info["local"] for info in link.get("addr_info", []) if info.get("local"))
+    return interfaces, found
+
+
+def public_listeners(machine):
+    """What listens on TCP on a public address or on every address, but SSH, as ss prints it; a list of lines that
+    say why it cannot tell where it cannot. UDP is left out: ss lists a client's socket (DHCP, the clock, mDNS) as
+    it lists a service's, and the firewall drops every UDP packet from outside."""
+    listing = machine.command("ss", ["ss", "-Hltn"])
+    if listing is None:
+        return None, ["listeners: ss could not list what listens"]
+    try:
+        interfaces, addresses = public_addresses(machine)
+    except LookupError as error:
+        return None, [f"listeners: {error} failed, so the public addresses are unknown"]
+    if not interfaces:
+        return None, ["listeners: the host has no default route, so its public interface is unknown"]
+    listeners = []
+    for line in listing.splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        local = fields[3]
+        host, _, port = local.rpartition(":")
+        host, _, scope = host.partition("%")
+        host = host.strip("[]")
+        if LOCAL.match(host) or (scope and scope not in interfaces):
+            continue
+        if host not in ("*", "0.0.0.0", "::") and host not in addresses:
+            continue
+        if port == "22":
+            continue
+        listeners.append(f"tcp {local}")
+    return sorted(set(listeners)), []
+
+
+def check_installed(machine):
+    """One line per guard up put in place that is gone, read only."""
+    missing = []
+    table = machine.command("nft", ["nft", "list", "table", "inet", "porelo_host"]) or ""
+    if not ("set ssh_blocked4" in table and "set ssh_blocked6" in table and "tcp dport 22 accept" in table):
+        missing.append("firewall: the table inet porelo_host with its SSH block sets is not loaded")
+    if not machine.has("/etc/ssh/sshd_config.d/10-porelo-host.conf"):
+        missing.append("ssh: the drop-in /etc/ssh/sshd_config.d/10-porelo-host.conf is gone")
+    effective = (machine.command("sshd", ["sshd", "-T"]) or "").splitlines()
+    for setting in SSH_SETTINGS:
+        if setting not in effective:
+            missing.append(f"ssh: sshd -T does not say {setting}")
+    timers = (machine.command("timers", ["systemctl", "is-active", "apt-daily.timer", "apt-daily-upgrade.timer"]) or "")
+    if timers.split() != ["active", "active"]:
+        missing.append("updates: apt-daily.timer and apt-daily-upgrade.timer are not both active")
+    if not machine.has("/usr/bin/unattended-upgrade") or not machine.has("/etc/apt/apt.conf.d/52porelo-host"):
+        missing.append("updates: unattended-upgrades or its security-only settings are not installed")
+    listeners, unknown = public_listeners(machine)
+    missing.extend(unknown)
+    for listener in listeners or []:
+        missing.append(f"listeners: {listener} listens on a public address")
+    return missing
+
+
+def installed_from_arguments():
+    """The daily check's lines and exit code; it takes --root alone beside --installed."""
+    parser = Parser(add_help=False)
+    parser.add_argument("--installed", action="store_true", required=True)
+    parser.add_argument("--root", default="")
+    missing = check_installed(Machine(parser.parse_args().root, False))
+    return (missing or ["every guard is in place"]), 1 if missing else 0
+
+
 def run(machine, limits, choices, wait_packages=0):
     """Every check; one that breaks is a finding of its own, so the rest still answer."""
     findings = Findings()
@@ -665,7 +774,14 @@ def answer_from_arguments():
 
 
 def main():
-    """Answers one JSON object on standard output, whatever happens."""
+    """Answers one JSON object on standard output, whatever happens; --installed answers lines."""
+    if any(argument == "--installed" for argument in sys.argv[1:]):
+        try:
+            lines, code = installed_from_arguments()
+        except PROBLEMS as error:
+            lines, code = [f"the check could not run: {type(error).__name__}"], 2
+        print("\n".join(lines))
+        return code
     try:
         answer, code = answer_from_arguments()
     except PROBLEMS as error:

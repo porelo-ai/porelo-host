@@ -600,3 +600,81 @@ def test_a_host_that_is_down_passes_only_when_its_content_is_already_on_the_mach
     # What no file of the machine stands for is refused, a package source of Porelo's own too.
     for host in ("codeberg.org", "fuinorg.jfrog.io"):
         assert found["reach_" + host]["state"] == "fail", host
+
+
+GUARDED = {
+    "commands/nft": "table inet porelo_host {\n\tset ssh_blocked4 {\n\t}\n\tset ssh_blocked6 {\n\t}\n"
+    "\t\ttcp dport 22 accept\n}\n",
+    "etc/ssh/sshd_config.d/10-porelo-host.conf": "MaxAuthTries 3\n",
+    "commands/sshd": "port 22\npasswordauthentication no\nkbdinteractiveauthentication no\n"
+    "permitemptypasswords no\nmaxauthtries 3\n",
+    "commands/timers": "active\nactive\n",
+    "usr/bin/unattended-upgrade": "#!/usr/bin/python3\n",
+    "etc/apt/apt.conf.d/52porelo-host": 'Unattended-Upgrade::Automatic-Reboot "false";\n',
+    "commands/routes4": '[{"dst":"default","gateway":"192.0.2.1","dev":"eth0"}]',
+    "commands/routes6": "[]",
+    "commands/addr-eth0": '[{"ifname":"eth0","addr_info":[{"family":"inet","local":"192.0.2.5"},'
+    '{"family":"inet6","local":"fe80::1"}]}]',
+    "commands/ss": "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 4096 [::]:22 [::]:*\n"
+    "LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*\nLISTEN 0 4096 [fe80::1]%eth0:8000 [::]:*\n"
+    "LISTEN 0 128 10.0.0.1:53 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0%virbr0:53 0.0.0.0:*\n",
+}
+
+
+def installed(root, changes=None):
+    """Runs the daily check against a host set up as up leaves it, but for what the test changes."""
+    machine(root, {**GUARDED, **(changes or {})})
+    done = subprocess.run(
+        ["python3", str(SCRIPT), "--installed", "--root", str(root)], capture_output=True, text=True, check=False
+    )
+    return done.returncode, done.stdout.splitlines()
+
+
+def test_the_daily_check_passes_a_host_with_every_guard_in_place(tmp_path):
+    assert installed(tmp_path) == (0, ["every guard is in place"])
+
+
+@pytest.mark.parametrize(
+    ("change", "line"),
+    [
+        ({"commands/nft": None}, "firewall: the table inet porelo_host with its SSH block sets is not loaded"),
+        ({"etc/ssh/sshd_config.d/10-porelo-host.conf": None}, "ssh: the drop-in"),
+        (
+            {"commands/sshd": "passwordauthentication yes\nmaxauthtries 3\n"},
+            "ssh: sshd -T does not say passwordauthentication no",
+        ),
+        ({"commands/timers": None}, "updates: apt-daily.timer and apt-daily-upgrade.timer are not both active"),
+        ({"usr/bin/unattended-upgrade": None}, "updates: unattended-upgrades or its security-only settings"),
+        ({"commands/ss": None}, "listeners: ss could not list what listens"),
+        (
+            {"commands/ss": GUARDED["commands/ss"] + "LISTEN 0 128 192.0.2.5:8080 0.0.0.0:*\n"},
+            "listeners: tcp 192.0.2.5:8080 listens on a public address",
+        ),
+        (
+            {"commands/ss": GUARDED["commands/ss"] + "LISTEN 0 128 *:3000 *:*\n"},
+            "listeners: tcp *:3000 listens on a public address",
+        ),
+        ({"commands/routes4": None}, "listeners: ip -json -4 route show default failed"),
+        ({"commands/routes4": "[]"}, "listeners: the host has no default route"),
+    ],
+)
+def test_the_daily_check_names_each_missing_guard(tmp_path, change, line):
+    code, lines = installed(tmp_path, change)
+    assert code == 1, lines
+    assert [each for each in lines if each.startswith(line)], lines
+
+
+def test_the_daily_check_says_when_it_cannot_run(tmp_path):
+    code, lines = installed(tmp_path, {"commands/routes4": "not json"})
+    assert code == 2 and lines == ["the check could not run: JSONDecodeError"], lines
+
+
+def test_the_daily_check_takes_no_argument_but_its_root(tmp_path):
+    machine(tmp_path, GUARDED)
+    done = subprocess.run(
+        ["python3", str(SCRIPT), "--installed", "--root", str(tmp_path), "--choices", "{}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 2 and done.stdout.startswith("the check could not run"), done.stdout
