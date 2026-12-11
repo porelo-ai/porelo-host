@@ -212,15 +212,48 @@ case $pinned in
 esac
 left=$((REHEARSAL_DEADLINE - $(date +%s) - 60))
 [ "$left" -lt 600 ] || left=600
+# Detached with --json, a refused start answers one object on standard output, which --host passes through with the
+# remote's exit code: the refusal's name, its exit and the provider it is about (doc/commands-details.md, task start).
 timeout --kill-after=10 "$left" "$REHEARSAL_ORG" task start --host "$REHEARSAL_PERSON@$REHEARSAL_HOST" --no-input \
-    --agent=pi --provider=example-unknown --clearance=deny -p "$REHEARSAL_PROJECT" -r "$REHEARSAL_REPOSITORY" \
-    st31-unknown-provider < /dev/null > "$out/start.out" 2>&1 || status=$?
-cat "$out/start.out"
-on_host 60 porelo task list < /dev/null > "$out/tasks.out" 2>&1 || true
-if [ "$status" = 0 ] || grep -q 'st31-unknown-provider' "$out/tasks.out"; then
+    --detach --json --agent=pi --provider=example-unknown --clearance=deny -p "$REHEARSAL_PROJECT" \
+    -r "$REHEARSAL_REPOSITORY" st31-unknown-provider < /dev/null > "$out/start.json" 2> "$out/start.err" || status=$?
+cat "$out/start.json" "$out/start.err"
+listed=0
+if on_host 60 porelo task list --json < /dev/null > "$out/tasks.json" 2> "$out/tasks.err"; then
+    python3 -I -c 'import json, sys
+try:
+    answer = json.load(open(sys.argv[1]))
+except ValueError:
+    sys.exit(2)
+rows = answer.get("tasks") if isinstance(answer, dict) else None
+if not isinstance(rows, list): sys.exit(2)
+if any(not isinstance(row, dict) or not isinstance(row.get("task"), str) or not row["task"] for row in rows): sys.exit(2)
+sys.exit(0 if any(row["task"] == "st31-unknown-provider" for row in rows) else 1)' "$out/tasks.json" || listed=$?
+else
+    listed=3
+fi
+case $listed in
+    2) fail "the task list" "porelo task list --json answered no tasks with a task each" ;;
+    3) fail "the task list" "porelo task list --json failed: $(tail -n 1 "$out/tasks.err")" ;;
+esac
+if [ "$status" = 0 ] || [ "$listed" = 0 ]; then
     wait_on porelo#P09 "the task started with a provider Pi does not know"
-elif ! grep -q 'example-unknown' "$out/start.out"; then
-    fail "the refusal" "the start was refused (exit $status) without naming example-unknown: $(tail -n 1 "$out/start.out")"
+elif ! why=$(python3 -I -c 'import json, sys
+try:
+    answer = json.load(open(sys.argv[1]))
+except ValueError:
+    answer = None
+if not isinstance(answer, dict): sys.exit("the refused start answered no JSON object")
+for name in ("refused", "exit"):
+    if answer.get(name) is None or answer.get(name) == "": sys.exit("the refused start answered no " + name)
+if answer["refused"] != "AGENT_REFUSED":
+    detail = answer.get("detail") if isinstance(answer.get("detail"), list) else []
+    sys.exit("the start was refused as " + str(answer["refused"]) + ", not AGENT_REFUSED: " + " / ".join(map(str, detail)))
+if answer.get("provider") is None or answer.get("provider") == "": sys.exit("the refused start answered no provider")
+if answer["exit"] != int(sys.argv[2]): sys.exit("the refusal names exit " + str(answer["exit"]) + ", the start ended " + sys.argv[2])
+if answer["provider"] != "example-unknown": sys.exit("the refusal names the provider " + str(answer["provider"]) + ", not example-unknown")' \
+    "$out/start.json" "$status" 2>&1); then
+    fail "the refusal" "$why (exit $status)"
 fi
 
 if [ -n "$failed" ]; then

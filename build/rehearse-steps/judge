@@ -18,33 +18,45 @@ on_person() { # <command> <argument>...: on the host as the person, ended at the
     timeout "$(left)" "$REHEARSAL_PERSON_SSH" "$@" < /dev/null
 }
 in_task() { on_person podman exec "$container" sh -c "cd /workspace && $1"; }
-field() { # <field> of the JSON object on standard input; absent or null prints nothing
+field() { # <field> <command that answered>: the field of the JSON object on standard input; one that is absent,
+    # null or empty fails, naming the field and the command, so a changed answer never reads as a skip or a blank
     python3 -Ic 'import json,sys
+name, command = sys.argv[1], sys.argv[2]
 try:
-    value = json.load(sys.stdin).get(sys.argv[1])
-except (ValueError, AttributeError):
-    value = None
-print("" if value is None else str(value).lower() if isinstance(value, bool) else value)' "$1"
+    answer = json.load(sys.stdin)
+except ValueError:
+    answer = None
+if not isinstance(answer, dict):
+    print(command + " answered no JSON object"); sys.exit(1)
+value = answer.get(name)
+if value is None or value == "":
+    print(command + " answered no " + name); sys.exit(1)
+print(str(value).lower() if isinstance(value, bool) else value)' "$1" "$2"
 }
-forge_branch() { awk '$1 == "forge" { print $2; exit }'; }
+status_of() { # <task>: its `porelo task status --json`, kept in the report
+    on_person porelo task status "$1" --json > "$report/judge.$1.status.json" \
+        || { echo "porelo task status $1 --json failed" >&2; return 1; }
+    cat "$report/judge.$1.status.json"
+}
 
-# The task, its container and its branch at the forge, from `porelo task status` (doc/commands.md, task status).
-status=$(on_person porelo task status "$task" --json) || { echo "porelo task status $task failed"; exit 1; }
-printf '%s\n' "$status" > "$report/judge.status.json"
-[ "$(printf '%s' "$status" | field running)" = true ] || { echo "$task does not run"; exit 1; }
-container=$(printf '%s' "$status" | field container)
-page=$(on_person porelo task status "$task") || { echo "porelo task status $task failed"; exit 1; }
-class=$(printf '%s\n' "$page" | awk '$1 == "class" { print $2; exit }')
-branch=$(printf '%s\n' "$page" | forge_branch)
-others=$(on_person porelo task status "$other" | forge_branch)
-echo "$task runs in $container, class ${class:-unnamed}, its forge branch ${branch:-unnamed}"
-# Only an online gate passes the task's branch on to the forge, and only an online project has builds.
+# The task, its container, its class and its branch at the forge, from `porelo task status --json`
+# (doc/commands-details.md, JSON task status). A field it lacks fails the step by name.
+status=$(status_of "$task") || exit 1
+stated="porelo task status $task --json"
+running=$(printf '%s' "$status" | field running "$stated") || { echo "$running"; exit 1; }
+[ "$running" = true ] || { echo "$task does not run"; exit 1; }
+container=$(printf '%s' "$status" | field container "$stated") || { echo "$container"; exit 1; }
+class=$(printf '%s' "$status" | field securityClass "$stated") || { echo "$class"; exit 1; }
+# Only an online gate passes the task's branch on to the forge, and only an online project has builds: a task of
+# another class is a real skip, never a missing answer.
 [ "$class" = online ] || {
-    echo "$task is ${class:-of no class}, not online: its gate passes nothing to the forge"
+    echo "$task is $class, not online: its gate passes nothing to the forge"
     exit 77
 }
-[ -n "$container" ] && [ -n "$branch" ] && [ -n "$others" ] \
-    || { echo "task status names no container or forge branch for $task or $other"; exit 1; }
+branch=$(printf '%s' "$status" | field forgeBranch "$stated") || { echo "$branch"; exit 1; }
+others=$(status_of "$other") || exit 1
+others=$(printf '%s' "$others" | field forgeBranch "porelo task status $other --json") || { echo "$others"; exit 1; }
+echo "$task runs in $container, class $class, its forge branch $branch"
 
 # The commit, made in the task's workspace by podman exec as the person; the container's git signs it at the gate.
 commit=$(in_task 'git commit -q --allow-empty -m "rehearsal judge: pushes through the gate" && git rev-parse HEAD') \
@@ -86,9 +98,9 @@ while :; do
     printf '%s\n' "$build" > "$report/judge.build.json"
     case $asked in
         0 | 1)
-            [ "$(printf '%s' "$build" | field commit)" = "$commit" ] \
-                || { echo "the build read is not of $commit"; exit 1; }
-            verdict=$(printf '%s' "$build" | field verdict)
+            built=$(printf '%s' "$build" | field commit "porelo build status --json") || { echo "$built"; exit 1; }
+            [ "$built" = "$commit" ] || { echo "the build read is of $built, not of $commit"; exit 1; }
+            verdict=$(printf '%s' "$build" | field verdict "porelo build status --json") || { echo "$verdict"; exit 1; }
             case $verdict in success | failure | cancelled) break ;; esac
             ;;
         77 | 78)

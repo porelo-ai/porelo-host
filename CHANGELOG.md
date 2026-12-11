@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `build/move-check.sh` reads the task's forge branch from `porelo task status --json` (`forgeBranch`) and the
+  conversation from `porelo talk log --json` (a `sent` line whose `detail` is `matrix`), never porelo's printed text;
+  a field the answer lacks fails the line that needs it and names the field. It needs a porelo whose task status
+  carries `forgeBranch`.
 - While `down`'s hold stands, no follow takes a newer signed state: `porelo-host org follow` and a person's
   `sudo porelo-host org follow-now` are refused with exit 75, which the follow unit counts as a skipped pass
   (`SuccessExitStatus=75`), so the second check's answer holds until `down` ends. `up`'s person step releases the

@@ -79,21 +79,28 @@ done
 host_start c
 
 state() { # <task>: true or false as porelo's status says it runs; anything else is no answer and fails the step
-    # A start still under way has made no task yet: that is "not running", which the caller waits on.
+    # A start still under way has made no task yet: its status answers state "absent", running false, exit 0.
     if ! bounded 60 "$REHEARSAL_PERSON_SSH" porelo task status "rehearsal-$1" --json < /dev/null \
         > "$REHEARSAL_REPORT/tasks.$1.json" 2> "$REHEARSAL_REPORT/tasks.$1.err"; then
-        if grep -q "'rehearsal-$1' is not a task of this machine" "$REHEARSAL_REPORT/tasks.$1.err"; then
-            echo false
-            return 0
-        fi
         cat "$REHEARSAL_REPORT/tasks.$1.err" >&2
-        echo "porelo task status rehearsal-$1 failed" >&2
+        echo "porelo task status rehearsal-$1 --json failed" >&2
         exit 1
     fi
     python3 -I -c 'import json, sys
-running = json.load(open(sys.argv[1])).get("running")
-if not isinstance(running, bool): sys.exit("no running field in " + sys.argv[1])
+answer = json.load(open(sys.argv[1]))
+running = answer.get("running") if isinstance(answer, dict) else None
+if not isinstance(running, bool): sys.exit("porelo task status --json answered no running: " + sys.argv[1])
 print(str(running).lower())' "$REHEARSAL_REPORT/tasks.$1.json" || exit 1
+}
+listed() { # <file of porelo task list --json>: the task of each row, one a line; a row without its task fails
+    python3 -I -c 'import json, sys
+answer = json.load(open(sys.argv[1]))
+rows = answer.get("tasks") if isinstance(answer, dict) else None
+if not isinstance(rows, list): sys.exit("porelo task list --json answered no tasks: " + sys.argv[1])
+for row in rows:
+    task = row.get("task") if isinstance(row, dict) else None
+    if not isinstance(task, str) or not task: sys.exit("porelo task list --json answered a row without its task: " + sys.argv[1])
+    print(task)' "$1"
 }
 start_log() { # <task>: what its start said, for a failure
     echo "its start said:"
@@ -120,10 +127,11 @@ now=$(state c) || exit 1
 [ "$now" = false ] || { echo 'rehearsal-c still runs after its stop'; exit 1; }
 echo 'rehearsal-c is stopped'
 
-bounded 60 "$REHEARSAL_PERSON_SSH" porelo task list < /dev/null > "$REHEARSAL_REPORT/tasks.list"
-cat "$REHEARSAL_REPORT/tasks.list"
+bounded 60 "$REHEARSAL_PERSON_SSH" porelo task list --json < /dev/null > "$REHEARSAL_REPORT/tasks.list.json"
+names=$(listed "$REHEARSAL_REPORT/tasks.list.json") || exit 1
+echo "porelo task list names: $(printf '%s\n' "$names" | tr '\n' ' ')"
 for name in a b c; do
-    grep -q "rehearsal-$name" "$REHEARSAL_REPORT/tasks.list" || { echo "task list does not name rehearsal-$name"; exit 1; }
+    printf '%s\n' "$names" | grep -qxF "rehearsal-$name" || { echo "task list does not name rehearsal-$name"; exit 1; }
 done
 for name in a b; do
     now=$(state "$name") || exit 1
@@ -140,11 +148,6 @@ in_task() { on_host podman exec "$container" "$@"; }
 if ! bounded 1800 "$REHEARSAL_PERSON_SSH" porelo task start --all-repositories --detach --no-input --agent=pi \
     --provider=openrouter --model="$model" --clearance=deny -p "$REHEARSAL_PROJECT" "$all_task" < /dev/null \
     > "$REHEARSAL_REPORT/tasks-all.start" 2>&1; then
-    if grep -qiE "unknown option.*--all-repositories" "$REHEARSAL_REPORT/tasks-all.start"; then
-        echo "SKIP $all_task: the host's porelo does not know the start option; it said:"
-        cat "$REHEARSAL_REPORT/tasks-all.start"
-        exit 0
-    fi
     echo "$all_task did not start; its start said:"
     cat "$REHEARSAL_REPORT/tasks-all.start"
     exit 1
@@ -154,15 +157,19 @@ cat "$REHEARSAL_REPORT/tasks-all.start"
 running=$(on_host podman inspect --format '{{.State.Running}}' "$container") \
     || { echo "the container $container of $all_task cannot be inspected"; exit 1; }
 [ "$running" = true ] || { echo "the container $container of $all_task is not up after its start: $running"; exit 1; }
-# Every repository the project names, and its own, which the start names; one it could not read fails here.
-on_host porelo project show --json "$REHEARSAL_PROJECT" > "$REHEARSAL_REPORT/tasks-all.project.json"
-own=$(sed -n 's/^repository  *\([^ ]*\) (the project.s own)$/\1/p' "$REHEARSAL_REPORT/tasks-all.start")
-[ -n "$own" ] || { echo "the start of $all_task names no own repository of $REHEARSAL_PROJECT"; exit 1; }
+# Every repository the project names, and its own, from `porelo project show --json`; one it could not read fails here.
+on_host porelo project show --json "$REHEARSAL_PROJECT" > "$REHEARSAL_REPORT/tasks-all.project.json" \
+    || { echo "porelo project show --json $REHEARSAL_PROJECT failed"; exit 1; }
 python3 -I -c 'import json, sys
-for each in json.load(open(sys.argv[1]))["repositories"]["names"]:
+answer = json.load(open(sys.argv[1]))
+repositories = answer.get("repositories") if isinstance(answer, dict) else None
+names = repositories.get("names") if isinstance(repositories, dict) else None
+own = repositories.get("own") if isinstance(repositories, dict) else None
+if not isinstance(names, list): sys.exit("porelo project show --json answered no repositories.names")
+if not isinstance(own, str) or not own: sys.exit("porelo project show --json answered no repositories.own")
+for each in names:
     print(each["name"])
-print(sys.argv[2])' "$REHEARSAL_REPORT/tasks-all.project.json" "$own" > "$REHEARSAL_REPORT/tasks-all.expected" \
-    || { echo "no repositories in porelo project show"; exit 1; }
+print(own)' "$REHEARSAL_REPORT/tasks-all.project.json" > "$REHEARSAL_REPORT/tasks-all.expected" || exit 1
 # The own repository may be among those the project names; each is looked at once.
 expected=$(awk '!seen[$0]++' "$REHEARSAL_REPORT/tasks-all.expected")
 [ -n "$expected" ] || { echo "porelo project show names no repository of $REHEARSAL_PROJECT"; exit 1; }
@@ -212,9 +219,10 @@ echo "$all_task has no push target and no gate variable"
 on_host porelo task stop "$all_task" > "$REHEARSAL_REPORT/tasks-all.stop" 2>&1 \
     || { echo "$all_task did not stop:"; cat "$REHEARSAL_REPORT/tasks-all.stop"; exit 1; }
 on_host porelo task remove "$all_task" > "$REHEARSAL_REPORT/tasks-all.remove" 2>&1 || true
-on_host porelo task list > "$REHEARSAL_REPORT/tasks-all.list" \
-    || { echo "porelo task list failed after the removal of $all_task"; exit 1; }
-! grep -qw "$all_task" "$REHEARSAL_REPORT/tasks-all.list" || { echo "porelo still lists $all_task"; exit 1; }
+on_host porelo task list --json > "$REHEARSAL_REPORT/tasks-all.list.json" \
+    || { echo "porelo task list --json failed after the removal of $all_task"; exit 1; }
+names=$(listed "$REHEARSAL_REPORT/tasks-all.list.json") || exit 1
+! printf '%s\n' "$names" | grep -qxF "$all_task" || { echo "porelo still lists $all_task"; exit 1; }
 # Listed into a file first, so a host out of reach fails here and never reads as "nothing left".
 on_host sh -c "podman ps -a --format '{{.Names}}' && podman volume ls --format '{{.Name}}' && \
 { find ~/.local/state/porelo ~/.local/share/porelo -type d -name '*$all_task*' 2>/dev/null || true; }" \

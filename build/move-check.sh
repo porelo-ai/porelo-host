@@ -41,13 +41,20 @@ line() { # <0 when it holds> <what is checked>
     fi
 }
 
-field() { # <field>, from the JSON on standard input; an absent or null one prints nothing
+field() { # <field> <command that answered>: the field of the JSON object on standard input; one that is absent,
+    # null or empty fails, printing what is missing from which command instead of the value
     python3 -Ic 'import json,sys
+name, command = sys.argv[1], sys.argv[2]
 try:
-    value = json.load(sys.stdin).get(sys.argv[1])
+    answer = json.load(sys.stdin)
 except ValueError:
-    value = None
-print("" if value is None else str(value).lower() if isinstance(value, bool) else value)' "$1"
+    answer = None
+if not isinstance(answer, dict):
+    print(command + " answered no JSON object"); sys.exit(1)
+value = answer.get(name)
+if value is None or value == "":
+    print(command + " answered no " + name); sys.exit(1)
+print(str(value).lower() if isinstance(value, bool) else value)' "$1" "$2"
 }
 
 host_version=$(env -i PATH="$PATH" porelo-host --version 2>&1)
@@ -61,15 +68,29 @@ else
     line 1 "the host program: expected porelo-host $expected_host_version, got $host_version (exit $host_version_status)"
 fi
 
+# The task, its project and repository and its branch at the forge, from `porelo task status --json`
+# (doc/commands-details.md, JSON task status); a field it lacks is named on the lines that need it.
 status=$(porelo task status "$task" --json 2>/dev/null)
-project=$(printf '%s' "$status" | field project)
-repository=$(printf '%s' "$status" | field repository)
-found=1
-[ "$(printf '%s' "$status" | field running)" != true ] || found=0
-line "$found" "the task runs: $task"
+stated="porelo task status $task --json"
+unread=
+take() { # <variable> <field>: the field of the task's status into the variable, or empty and named in $unread
+    if taken_value=$(printf '%s' "$status" | field "$2" "$stated"); then
+        eval "$1=\$taken_value"
+    else
+        eval "$1="
+        unread="${unread:+$unread; }$taken_value"
+    fi
+}
+take running running
+take project project
+take repository repository
+take branch forgeBranch
+if [ "$running" = true ]; then
+    line 0 "the task runs: $task"
+else
+    line 1 "the task runs: $task${unread:+: $unread}"
+fi
 
-text=$(porelo task status "$task" 2>/dev/null)
-branch=$(printf '%s\n' "$text" | awk '$1 == "forge" { print $2; exit }')
 conf=${PORELO_HOST_FORGE_CONF:-/etc/porelo-host/forge.conf}
 port=$(sed -n 's/^git_port=//p' "$conf" 2>/dev/null | head -n 1)
 forge=$(sed -n 's/^name=//p' "$conf" 2>/dev/null | head -n 1)
@@ -160,7 +181,7 @@ latest() { # the gate's latest forward of the push in the heads on standard inpu
 }
 
 if [ "$named" != 1 ]; then
-    why="porelo task status names no forge branch and repository"
+    why=${unread:-"porelo task status names no valid forge branch and repository"}
 elif ! one_line "$port" '[1-9][0-9]{0,4}' || ! one_line "$forge" '[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?'; then
     why="$conf names no valid git_port and name"
 else
@@ -227,10 +248,10 @@ verdict="reader failed (exit $asked)"
 if [ "$asked" -eq 78 ]; then
     verdict="not configured: the reader sees no builds: for $project"
 elif [ "$asked" -eq 0 ]; then
-    verdict=$(printf '%s' "$build" | field verdict)
+    verdict=$(printf '%s' "$build" | field verdict "porelo build status --json")
     case $verdict in success | failure | running | queued | cancelled) found=0 ;; esac
     # A Build of an earlier commit, or of a branch the push never reached, is not one of that push.
-    read_commit=$(printf '%s' "$build" | field commit)
+    read_commit=$(printf '%s' "$build" | field commit "porelo build status --json") || read_commit=
     if [ "$found" = 0 ] && { [ -z "$pushed" ] || [ "$read_commit" != "$pushed" ]; }; then
         verdict="of ${read_commit:-no commit}, not of the push ${pushed:-that was not found}"
         found=1
@@ -276,8 +297,29 @@ else
     line 1 "the pull request was opened by the gate: $why"
 fi
 
-porelo talk log "$task" 2>/dev/null | awk '$2 == "sent" && $NF == "matrix" { joined = 1 } END { exit !joined }'
-line $? "the task joined the project's conversation: the matrix transport took a message it sent"
+# One JSON object a line; a sent line's detail is the transport that took it (doc/commands-details.md, talk log).
+joined=1
+if ! log=$(porelo talk log "$task" --json 2>"$said"); then
+    why="porelo talk log $task --json failed: $(tail -n 1 "$said")"
+elif why=$(printf '%s\n' "$log" | python3 -Ic 'import json,sys
+joined = False
+for number, text in enumerate(sys.stdin, 1):
+    if not text.strip():
+        continue
+    try:
+        entry = json.loads(text)
+    except ValueError:
+        entry = None
+    # Every line carries its event and its detail; a detail is "" or null where the line has none.
+    if not isinstance(entry, dict) or not isinstance(entry.get("event"), str) or "detail" not in entry \
+            or not isinstance(entry["detail"], (str, type(None))):
+        print("porelo talk log --json answered line " + str(number) + " without its event and detail"); sys.exit(1)
+    joined = joined or (entry["event"] == "sent" and entry["detail"] == "matrix")
+if not joined:
+    print("no sent line whose detail is matrix"); sys.exit(1)'); then
+    joined=0
+fi
+line "$joined" "the task joined the project's conversation: the matrix transport took a message it sent${why:+: $why}"
 
 found=1
 [ "$answered" != --wake-answered ] || found=0

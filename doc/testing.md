@@ -287,16 +287,26 @@ It is given, in the environment alone and nothing secret:
 Besides its three pi tasks, `tasks` starts a fourth, `rehearsal-all`, with porelo's `--all-repositories`, prompt-less
 and detached on the host. Once its container is up, it checks that:
 
-- the task sees every repository `porelo project show` names, and its own, as a non-empty `/workspace/<repository>/`
-  without `.git`;
+- the task sees every repository `porelo project show --json` names, and its own (`repositories.own`), as a non-empty
+  `/workspace/<repository>/` without `.git`;
 - a write to `/workspace` and to each repository there is refused by the file system, while one to the task's `/tmp`
   goes through;
 - no git configuration of the task names a remote, and no variable of its environment is named for a gate or a push;
 - after its stop and removal no task, container, volume or workspace directory of it is left.
 
 Each check fails when it cannot reach the task, never reading that as a pass. One that fails keeps the task for a look
-on the held host; a resumed run removes it before it starts it anew. A porelo that does not know the option makes
-that part a `SKIP` line with porelo's own words, and the step stays `OK`, since the step's three other tasks passed.
+on the held host; a resumed run removes it before it starts it anew. A start that porelo refuses fails the step.
+
+### What the steps read of porelo
+
+`judge`, `tasks`, `story-st31` and `build/move-check.sh` read porelo's answers through `--json` or the exit code alone,
+never its printed text: `task status --json` (`running`, `container`, `securityClass`, `forgeBranch`, `project`,
+`repository`), `task list --json` (each row of `tasks` by its `task`), `project show --json` (`repositories.own`),
+a refused `task start --detach --json` (`refused`, `exit`, `provider`) and `talk log --json` (a line whose `event` is
+`sent` and whose `detail`, the transport, is `matrix`); `vault put` by its exit code. `story-st31` still looks for
+the warning an open porelo issue tracks in `vault put`'s words, since that warning is what it waits on. A field that is
+absent, null or empty fails the step, naming the field and the command; `judge` exits 77 only for a task whose class is present and
+not online, which has no forge builds.
 
 ### `start`: a rehearsal VM
 

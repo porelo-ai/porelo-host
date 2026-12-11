@@ -17,17 +17,23 @@ CHECK = ROOT / "build/move-check.sh"
 
 GOOD = {
     "host_version": "porelo-host 0.5.1~snapshot.fixture\n",
-    "status": json.dumps({"name": "t1", "running": True, "project": "porelo", "repository": "sluice"}),
-    "status_text": (
-        "task       t1\nbranch     refs/porelo/incoming/t1\nforge      porelo/t1\n"
-        "builds     forgejo\npull req   http://forge/pulls/7\nbuild      " + "a" * 12 + "  success since 1m\n"
+    "status": json.dumps(
+        {
+            "name": "t1",
+            "running": True,
+            "project": "porelo",
+            "repository": "sluice",
+            "securityClass": "online",
+            "branch": "refs/porelo/incoming/t1",
+            "forgeBranch": "porelo/t1",
+        }
     ),
     "build": json.dumps({"branch": "porelo/t1", "commit": "a" * 40, "verdict": "success"}),
     "build_code": "0",
-    "log": (
-        "AT                       EVENT        PEER                 MESSAGE                              DETAIL\n"
-        "2026-11-06T10:00:00Z     taken        -                    m1.json                              -\n"
-        "2026-11-06T10:00:01Z     sent         -                    m1.json                              matrix\n"
+    # As `porelo talk log --json` writes it: one object a line, the transport a sent line went out by in its detail.
+    "log": "".join(
+        json.dumps({"at": at, "event": event, "peer": "", "message": "m1.json", "detail": detail, "id": ""}) + "\n"
+        for at, event, detail in (("2026-11-06T10:00:00Z", "taken", ""), ("2026-11-06T10:00:01Z", "sent", "matrix"))
     ),
     "heads": "ref: refs/heads/main\tHEAD\n" + "a" * 40 + "\trefs/heads/porelo/t1\n",
     # The forge holds a repository under its central name, which is not the key the task names it by.
@@ -71,11 +77,10 @@ def porelo(tmp_path):
             f"""echo "$*" >> {log}
 case "$1 $2 $*" in
     "task status "*--json*) cat {tmp_path}/status ;;
-    "task status "*) cat {tmp_path}/status_text ;;
     "build status "*) code=$(cat {tmp_path}/build_code)
         cat {tmp_path}/build
         exit "$code" ;;
-    "talk log "*) cat {tmp_path}/log ;;
+    "talk log "*--json*) cat {tmp_path}/log ;;
     "vault credential "*) cat >/dev/null
         printf 'username=alice\\npassword=%s\\n\\n' "$MOVE_CHECK_TOKEN"
         exit "$(cat {tmp_path}/credential_code)" ;;
@@ -183,7 +188,6 @@ def test_the_move_refuses_a_different_host_program_build(tmp_path, porelo):
 def test_the_push_is_found_on_the_branch_the_gate_forwarded_it_to(tmp_path, porelo):
     """Prevent a push the gate forwarded to porelo/<task>-2 after an amend being missed on porelo/<task>."""
     calls = porelo(
-        status_text=GOOD["status_text"].replace("a" * 12, "b" * 12),
         heads="ref: refs/heads/main\tHEAD\n"
         + "a" * 40
         + "\trefs/heads/porelo/t1\n"
@@ -226,7 +230,6 @@ def test_a_repository_with_a_second_line_is_asked_of_nobody(tmp_path, porelo):
 def test_a_reader_without_builds_fails_the_build_line_on_a_host_with_a_forge(tmp_path, porelo):
     """Prevent a move passing whose Builds nobody reads, as the host names builds: for every project on its forge."""
     calls = porelo(
-        status_text="task       t1\nforge      porelo/t1\n",
         build=NO_BUILDS,
         build_code="78",
     )
@@ -353,13 +356,21 @@ def test_the_forge_is_read_with_the_persons_vault_answering_git_and_no_token_in_
     assert "forge-token" not in asked and "sudo" not in asked
 
 
+def test_a_log_line_without_a_detail_still_lets_a_sent_line_count(tmp_path, porelo):
+    """Prevent a taken line whose detail porelo writes as null failing the conversation line a sent line proves."""
+    porelo(log=GOOD["log"].replace('"detail": ""', '"detail": null'))
+    done = check(tmp_path, "t1", "Agent Sluice", "--wake-answered")
+    assert any(line.startswith("ok:") and "conversation" in line for line in done.stdout.splitlines()), done.stdout
+
+
 @pytest.mark.parametrize(
     "answers, named",
     [
         (dict(status=json.dumps({"name": "t1", "state": "absent", "running": False})), "the task runs"),
         (dict(heads="ref: refs/heads/main\tHEAD\n"), "last push"),
         (dict(heads="a" * 40 + "\trefs/heads/porelo/t10\n"), "last push"),
-        (dict(status_text="task       t1\npull req   http://forge/pulls/7\n"), "last push"),
+        (dict(status=GOOD["status"].replace('"porelo/t1"', '""')), "answered no forgeBranch"),
+        (dict(status=GOOD["status"].replace('"forgeBranch": "porelo/t1"', '"other": 1')), "answered no forgeBranch"),
         (dict(build=json.dumps({"branch": "porelo/t1", "commit": "a" * 40, "verdict": "unknown"})), "Build"),
         # A Build the reader holds of an earlier commit on the branch is not one of this push.
         (dict(build=json.dumps({"branch": "porelo/t1", "commit": "c" * 40, "verdict": "success"})), "Build"),
@@ -373,6 +384,7 @@ def test_the_forge_is_read_with_the_persons_vault_answering_git_and_no_token_in_
         ),
         (dict(pulls="[]"), "pull request"),
         (dict(log=GOOD["log"].replace("matrix", "local")), "conversation"),
+        (dict(log=GOOD["log"].replace('"detail": "matrix", ', "")), "without its event and detail"),
     ],
 )
 def test_each_line_fails_by_name(tmp_path, porelo, answers, named):
@@ -403,7 +415,6 @@ def test_the_pull_request_targets_the_repositorys_actual_default_branch(tmp_path
     porelo(
         heads=GOOD["heads"].replace("refs/heads/main", "refs/heads/trunk"),
         pulls=json.dumps([{"head": {"ref": "porelo/t1"}, "base": {"ref": "trunk"}}]),
-        status_text="task       t1\nforge      porelo/t1\n",
     )
     done = check(tmp_path, "t1", "Agent Sluice", "--wake-answered")
     assert done.returncode == 0, done.stdout + done.stderr
@@ -414,7 +425,6 @@ def test_the_pull_request_can_be_on_a_later_page(tmp_path, porelo):
     calls = porelo(
         pulls=json.dumps([{"head": {"ref": "another-task"}, "base": {"ref": "main"}}]),
         pulls_next=GOOD["pulls"],
-        status_text="task       t1\nforge      porelo/t1\n",
     )
     done = check(tmp_path, "t1", "Agent Sluice", "--wake-answered")
     assert done.returncode == 0, done.stdout + done.stderr
