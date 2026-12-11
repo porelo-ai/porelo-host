@@ -15,6 +15,16 @@
     fail_msg: "no default route, so no public interface to close: {{ __base_routes.results | map(attribute='stdout') }}"
     quiet: true
 
+- name: firewall | Stop on a further public UDP port that is no whole number from 1 to 65535
+  ansible.builtin.assert:
+    that:
+      - item is integer
+      - item is not boolean
+      - 1 <= item <= 65535
+    fail_msg: "base_public_udp_ports takes whole numbers from 1 to 65535; got {{ item | to_json }}"
+    quiet: true
+  loop: "{{ base_public_udp_ports }}"
+
 - name: firewall | Make the directory the rules are kept in
   ansible.builtin.file:
     path: /etc/porelo-host

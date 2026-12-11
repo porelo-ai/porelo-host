@@ -1,0 +1,121 @@
+---
+# Security updates install by themselves each day and never reboot the host; Porelo's own repository is no allowed
+# origin, so the pinned Porelo packages stay where porelo_host_version puts them.
+- name: hardening | Allow only the security pockets for unattended upgrades, without a reboot
+  ansible.builtin.copy:
+    content: |
+      // Written by porelo-host: security updates only, kernels no longer used removed, never a reboot.
+      #clear Unattended-Upgrade::Allowed-Origins;
+      #clear Unattended-Upgrade::Origins-Pattern;
+      Unattended-Upgrade::Allowed-Origins {
+          "${distro_id}:${distro_codename}-security";
+          "${distro_id}ESMApps:${distro_codename}-apps-security";
+          "${distro_id}ESM:${distro_codename}-infra-security";
+      };
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Automatic-Reboot "false";
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    dest: /etc/apt/apt.conf.d/52porelo-host
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: hardening | Run the daily apt timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [apt-daily.timer, apt-daily-upgrade.timer]
+
+- name: hardening | Write the kernel's network and information settings
+  ansible.builtin.copy:
+    content: |
+      # Written by porelo-host.
+      net.ipv4.conf.all.rp_filter = 1
+      net.ipv4.conf.default.rp_filter = 1
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv6.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+      net.ipv4.tcp_syncookies = 1
+      kernel.kptr_restrict = 2
+      kernel.dmesg_restrict = 1
+      kernel.unprivileged_bpf_disabled = 1
+    dest: /etc/sysctl.d/60-porelo-host.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply the kernel settings
+
+- name: hardening | Ask whether AppArmor is enabled # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: aa-enabled
+  register: __base_apparmor
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: hardening | Refuse a host without AppArmor enforcing
+  ansible.builtin.assert:
+    that: __base_apparmor.rc == 0
+    fail_msg: "AppArmor is not enabled on this host: aa-enabled said {{ __base_apparmor.stdout | default('') }}"
+    quiet: true
+
+- name: hardening | Keep AppArmor loaded at every boot
+  ansible.builtin.systemd_service:
+    name: apparmor.service
+    enabled: true
+
+- name: hardening | Ask which time service runs # noqa: command-instead-of-module
+  ansible.builtin.command:
+    cmd: systemctl is-active chrony.service ntpsec.service ntp.service openntpd.service
+  register: __base_time_services
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: hardening | Run systemd-timesyncd where no other time service runs
+  when: "'active' not in __base_time_services.stdout_lines"
+  block:
+    - name: hardening | Install systemd-timesyncd
+      ansible.builtin.apt:
+        name: systemd-timesyncd
+        state: present
+      timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+      register: __porelo_host_apt_tried
+      retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+      delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+      until: __porelo_host_apt_settled
+
+    - name: hardening | Start systemd-timesyncd now and at every boot
+      ansible.builtin.systemd_service:
+        name: systemd-timesyncd.service
+        state: started
+        enabled: true
+
+- name: hardening | Make the journal's drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: hardening | Keep the journal on disk, within its bound
+  ansible.builtin.copy:
+    content: |
+      # Written by porelo-host.
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ base_journal_max_use }}
+    dest: /etc/systemd/journald.conf.d/60-porelo-host.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the journal
+
+- name: hardening | Apply the kernel settings and the journal's before the play goes on
+  ansible.builtin.meta: flush_handlers

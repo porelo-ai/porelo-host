@@ -1,0 +1,156 @@
+---
+- name: hardening | Read the SSH daemon's effective settings
+  ansible.builtin.command:
+    argv: [sshd, -T]
+  register: verify_sshd_t
+  changed_when: false
+
+- name: hardening | Assert SSH limits logins, idle sessions and key types
+  ansible.builtin.assert:
+    that: item in verify_sshd_t.stdout_lines
+    fail_msg: "asked sshd -T for '{{ item }}'"
+  loop:
+    - maxauthtries 3
+    - logingracetime 20
+    - maxstartups 10:30:60
+    - permitemptypasswords no
+    - passwordauthentication no
+    - clientaliveinterval 300
+    - clientalivecountmax 2
+    - "pubkeyacceptedalgorithms ssh-ed25519,ssh-ed25519-cert-v01@openssh.com,sk-ssh-ed25519@openssh.com,\
+      sk-ssh-ed25519-cert-v01@openssh.com"
+
+- name: hardening | Read the kernel settings
+  ansible.builtin.command:
+    argv: [sysctl, -n, "{{ item.key }}"]
+  loop: "{{ verify_sysctls | dict2items }}"
+  register: verify_sysctl_values
+  changed_when: false
+  vars:
+    verify_sysctls:
+      net.ipv4.conf.all.rp_filter: "1"
+      net.ipv4.conf.all.accept_redirects: "0"
+      net.ipv6.conf.all.accept_redirects: "0"
+      net.ipv4.conf.all.send_redirects: "0"
+      net.ipv4.tcp_syncookies: "1"
+      kernel.kptr_restrict: "2"
+      kernel.dmesg_restrict: "1"
+      kernel.unprivileged_bpf_disabled: "1"
+
+- name: hardening | Assert each kernel setting
+  ansible.builtin.assert:
+    that: item.stdout == item.item.value
+    fail_msg: "asked {{ item.item.key }} = {{ item.item.value }}; got {{ item.stdout }}"
+  loop: "{{ verify_sysctl_values.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: hardening | Read apt's unattended-upgrades settings
+  ansible.builtin.command:
+    argv: [apt-config, dump, Unattended-Upgrade]
+  register: verify_unattended
+  changed_when: false
+
+- name: hardening | Assert security updates only, unused kernels removed and no reboot
+  ansible.builtin.assert:
+    that:
+      - verify_origins | length > 0
+      - verify_origins | map('replace', verify_origin_prefix, '') | list | sort == verify_security
+      - verify_unattended.stdout_lines is contains(verify_kernels_removed)
+      - verify_unattended.stdout_lines is contains(verify_no_reboot)
+      - verify_unattended.stdout_lines | select('search', verify_patterns) | list == []
+    fail_msg: "asked security origins only, kernel removal on and reboot off; got {{ verify_unattended.stdout_lines }}"
+  vars:
+    verify_origin_prefix: "Unattended-Upgrade::Allowed-Origins:: "
+    verify_patterns: "^Unattended-Upgrade::Origins-Pattern:: "
+    verify_kernels_removed: 'Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";'
+    verify_no_reboot: 'Unattended-Upgrade::Automatic-Reboot "false";'
+    verify_security:
+      - '"${distro_id}:${distro_codename}-security";'
+      - '"${distro_id}ESM:${distro_codename}-infra-security";'
+      - '"${distro_id}ESMApps:${distro_codename}-apps-security";'
+    verify_origins: "{{ verify_unattended.stdout_lines | select('search', '^' ~ verify_origin_prefix) | list }}"
+
+- name: hardening | Ask systemd for the apt timers, AppArmor and the journal's place
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, apt-daily.timer, apt-daily-upgrade.timer, apparmor.service]
+  register: verify_hardening_units
+  changed_when: false
+
+- name: hardening | Read whether the journal is kept on disk
+  ansible.builtin.stat:
+    path: /var/log/journal
+  register: verify_journal_stat
+
+- name: hardening | Assert the apt timers and AppArmor are enabled and the journal is kept on disk
+  ansible.builtin.assert:
+    that:
+      - verify_hardening_units.stdout_lines == ['enabled', 'enabled', 'enabled']
+      - verify_journal_stat.stat.isdir | default(false)
+    fail_msg: >-
+      asked enabled apt timers and AppArmor and a /var/log/journal directory;
+      got {{ verify_hardening_units.stdout_lines }} and {{ verify_journal_stat.stat }}
+
+# Fifteen new connections within seconds from where Molecule connects: the source must end up blocked. The host itself
+# records the blocked set and takes the block and the rate off again 40 seconds later, so the rest of the run reaches
+# it whether or not Ansible's own connection outlives the burst.
+- name: hardening | Have the host record the blocked set and lift the block 40 seconds from now
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --unit=porelo-verify-burst
+      - --on-active=40
+      - /bin/sh
+      - -c
+      - >-
+        nft --json list set inet porelo_host ssh_blocked4 > /run/porelo-verify-burst.json;
+        nft flush set inet porelo_host ssh_blocked4; nft flush set inet porelo_host ssh_rate4
+  changed_when: true
+
+- name: hardening | Open fifteen new SSH connections from where Molecule connects, then one more
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - |
+        import socket, sys
+        host = sys.argv[1]
+        for _ in range(15):
+            try:
+                socket.create_connection((host, 22), timeout=1).close()
+            except OSError:
+                pass
+        try:
+            socket.create_connection((host, 22), timeout=2).close()
+            print("open")
+        except OSError:
+            print("blocked")
+      - "{{ ansible_host }}"
+  register: verify_burst
+  changed_when: false
+  delegate_to: localhost
+  become: false
+
+- name: hardening | Wait until the host has lifted the block, then reach SSH again with a new connection
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: 22
+    delay: 45
+    timeout: 60
+  delegate_to: localhost
+  become: false
+
+- name: hardening | Read the blocked set the host recorded
+  ansible.builtin.slurp:
+    path: /run/porelo-verify-burst.json
+  register: verify_blocked
+
+- name: hardening | Assert the burst ended blocked, with its source in the blocked set
+  ansible.builtin.assert:
+    that:
+      - verify_burst.stdout == 'blocked'
+      - (verify_blocked.content | b64decode) is search('"elem"')
+    fail_msg: >-
+      asked a burst of 15 to end blocked with its source in ssh_blocked4;
+      got {{ verify_burst.stdout }} and {{ verify_blocked.content | b64decode }}

@@ -40,6 +40,13 @@ def test_every_account_uses_root_owned_keys_and_revocations():
         "AllowAgentForwarding": "no",
         "X11Forwarding": "no",
         "PermitTunnel": "no",
+        "PermitEmptyPasswords": "no",
+        "MaxAuthTries": "3",
+        "LoginGraceTime": "20",
+        "MaxStartups": "10:30:60",
+        "ClientAliveInterval": "300",
+        "ClientAliveCountMax": "2",
+        "PubkeyAcceptedAlgorithms": "{{ __base_ssh_key_types | join(',') }}",
     }
     # OpenSSH opens no Unix socket forward while AllowTcpForwarding is no, and PermitOpen none refuses socket paths
     # too; PermitListen none still refuses every remote TCP listener.

@@ -21,6 +21,16 @@
     path: /etc/porelo-host/host.json
     state: absent
 
+# The kernel keeps the values set until the next boot; the files go so that boot takes the system's own again.
+- name: down | Remove the security update, kernel and journal settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/apt.conf.d/52porelo-host
+    - /etc/sysctl.d/60-porelo-host.conf
+    - /etc/systemd/journald.conf.d/60-porelo-host.conf
+
 - name: down | Read whether the firewall is here
   ansible.builtin.stat:
     path: /etc/systemd/system/porelo-host-firewall.service

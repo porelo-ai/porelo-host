@@ -1,16 +1,44 @@
 #!/usr/sbin/nft -f
 {{ ansible_managed | comment }}
-# Only SSH is reachable on the public interfaces.
+# Only SSH is reachable on the public interfaces, and a source that opens new SSH connections faster than the rate is
+# blocked for a while; a connection already established keeps working.
 table inet porelo_host
 delete table inet porelo_host
 table inet porelo_host {
+    set ssh_blocked4 {
+        type ipv4_addr
+        flags dynamic, timeout
+        timeout {{ base_ssh_block_minutes | int }}m
+    }
+    set ssh_blocked6 {
+        type ipv6_addr
+        flags dynamic, timeout
+        timeout {{ base_ssh_block_minutes | int }}m
+    }
+    set ssh_rate4 {
+        type ipv4_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
+    set ssh_rate6 {
+        type ipv6_addr
+        flags dynamic, timeout
+        timeout 1m
+    }
     chain input {
         type filter hook input priority filter; policy accept;
         iifname != { {{ __base_public | map('to_json') | join(', ') }} } accept
         ct state established,related accept
         ct state invalid drop
         meta l4proto { icmp, ipv6-icmp } accept
+        tcp dport 22 ip saddr @ssh_blocked4 drop
+        tcp dport 22 ip6 saddr @ssh_blocked6 drop
+        tcp dport 22 update @ssh_rate4 { ip saddr limit rate over {{ base_ssh_rate_per_minute | int }}/minute burst {{ base_ssh_burst | int }} packets } add @ssh_blocked4 { ip saddr } drop
+        tcp dport 22 update @ssh_rate6 { ip6 saddr limit rate over {{ base_ssh_rate_per_minute | int }}/minute burst {{ base_ssh_burst | int }} packets } add @ssh_blocked6 { ip6 saddr } drop
         tcp dport 22 accept
+{% if base_public_udp_ports %}
+        udp dport { {{ base_public_udp_ports | join(', ') }} } accept
+{% endif %}
         drop
     }
 }

@@ -13,6 +13,20 @@ base_packages:
   - git
   - nftables
   - openssh-server
+  - unattended-upgrades
+
+# A source that opens more new SSH connections than this rate, after the burst, is blocked for the minutes given; an
+# established connection keeps working.
+base_ssh_rate_per_minute: 10
+base_ssh_burst: 10
+base_ssh_block_minutes: 15
+
+base_public_udp_ports: []
+
+base_ssh_forward_groups: []
+
+# How much of the disk the persistent journal may take.
+base_journal_max_use: 1G
 
 # Where tasks_from: host reads the host's summary fields and writes the JSON file at the end of up.
 base_ssh_host_key_path: /etc/ssh/ssh_host_ed25519_key.pub
