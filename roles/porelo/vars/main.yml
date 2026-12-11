@@ -11,6 +11,8 @@ __porelo_identity_file: "{{ __porelo_setup_dir }}/identity.json"
 __porelo_transport_kinds: [transport, conversation]
 # Where down reads the people's records before stopping anything; the unit tests name another directory in its place.
 __porelo_people_dir: /etc/porelo-host/people
+# The host program, which holds and releases people's starts; the unit tests name a stand-in in its place.
+__porelo_host_program: /usr/sbin/porelo-host
 # The host's test mode, which the host program reads; the unit tests name another file in its place.
 __porelo_test_mode_path: /etc/porelo-host/test-mode.json
 __porelo_test_mode_owner: root

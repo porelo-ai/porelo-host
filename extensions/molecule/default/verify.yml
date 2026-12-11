@@ -771,10 +771,21 @@
         - name: Install the organization transport fixture again
           ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin.yml"
 
+        - name: Verify what holds a person's unattended starts across a lock, a purge and an update
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/starts_hold.yml"
+          vars:
+            verify_starts_hold_phase: cycle
+
         - name: Follow an organization without the planner's people
           ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/planner.yml"
           vars:
             verify_planner_phase: release
+
+        # Within the fixture, since up's own follow fetches through it.
+        - name: Verify the next up releases a down's hold and nothing else
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/starts_hold.yml"
+          vars:
+            verify_starts_hold_phase: up
       always:
         - name: Restore the installed CLI in place of the stand-in again
           ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin_restore.yml"

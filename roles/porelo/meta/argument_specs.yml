@@ -93,6 +93,12 @@ argument_specs:
         description: >-
           Whether a person's membership refuses too; false for an uninstall of the forge alone on a host that keeps
           its people.
+      porelo_host_give_back_hold:
+        type: bool
+        default: false
+        description: >-
+          Whether every admitted person's unattended starts are held before the last answer, and released again on
+          a refusal; true for down, whose next up releases them.
   people:
     short_description: >-
       Refuse at the start of down while any person record still holds a membership on the host.

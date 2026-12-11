@@ -1,0 +1,10 @@
+---
+- name: Check whether the host may be given back, as a forge uninstall on a host that keeps running asks it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run the role's real tasks
+        ansible.builtin.include_role:
+            name: porelo.host.porelo
+            tasks_from: give_back_check

@@ -6,7 +6,10 @@ import subprocess
 
 
 def run_down(tmp_path, people_dir, **given):
-    """Runs porelo.host.down with the lines callback against a test people directory."""
+    """Runs porelo.host.down with the lines callback against a test people directory and a host program that holds."""
+    program = tmp_path / "porelo-host"
+    program.write_text("#!/bin/sh\nexit 0\n")
+    program.chmod(0o755)
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
         "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
@@ -21,7 +24,7 @@ def run_down(tmp_path, people_dir, **given):
             str(inventory),
             "porelo.host.down",
             "-e",
-            json.dumps({"__porelo_people_dir": str(people_dir), **given}),
+            json.dumps({"__porelo_people_dir": str(people_dir), "__porelo_host_program": str(program), **given}),
         ],
         env=dict(os.environ, ANSIBLE_STDOUT_CALLBACK="porelo.host.lines", ANSIBLE_NOCOLOR="1"),
         capture_output=True,
@@ -154,7 +157,8 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     first, check = [task for task in tasks if "block" in task]
     facts = next(task for task in tasks if task.get("register") == "__porelo_follow_units")
     assert tasks.index(first) < tasks.index(facts) < tasks.index(pause) < tasks.index(check)
-    assert first["block"] == check["block"]
+    held = check["block"][-1]
+    assert first["block"] == held["block"], "the second check asks what the first asked"
     assert len(first["rescue"]) == 1 and "ansible.builtin.fail" in first["rescue"][0]
     assert facts["ansible.builtin.stat"]["path"] == "/etc/systemd/system/{{ item }}"
     assert facts["loop"] == ["porelo-host-follow.timer", "porelo-host-follow.service"]
@@ -162,7 +166,7 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     assert pause["loop"] == "{{ __porelo_follow_units.results }}"
     assert pause["ansible.builtin.systemd_service"] == {"name": "{{ item.item }}", "state": "stopped"}
     assert pause["when"] == "item.stat.exists", "absent units must be harmless"
-    work, people = check["block"]
+    work, people = held["block"]
     assert work["ansible.builtin.command"]["argv"] == [
         "env",
         "-i",
@@ -175,10 +179,10 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     assert project_state["ansible.builtin.stat"]["path"] == "/etc/porelo-host/projects"
     assert people["ansible.builtin.include_tasks"] == "people.yml"
     assert people["when"] == "porelo_host_give_back_people | bool"
-    restart, refuse = check["rescue"]
+    unused_release, restart, refuse = check["rescue"]
     assert restart["ansible.builtin.systemd_service"] == {"name": "porelo-host-follow.timer", "state": "started"}
     assert restart["when"] == "__porelo_follow_units.results[0].stat.exists"
-    assert refuse["ansible.builtin.fail"]["msg"] == (
+    assert refuse["ansible.builtin.fail"]["msg"].startswith(
         "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}"
     ), "the give-back check's refusal is on its stderr; the people check's is its msg"
     down = yaml.safe_load((root / "playbooks/down.yml").read_text())[0]["tasks"]

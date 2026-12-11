@@ -20,6 +20,14 @@
     argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, org, follow]
   changed_when: false
 
+# Only the down's hold: a lock's, an emergency stop's and a restart's stay, which is the person's own Go on to lift.
+- name: person | Release the unattended starts a down held
+  ansible.builtin.command:
+    argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, starts, release]
+  register: __porelo_starts_released
+  # It names on standard output each person it released, so an up with no down before it changes nothing.
+  changed_when: __porelo_starts_released.stdout | length > 0
+
 - name: person | Install the daily task token sweep
   ansible.builtin.template:
     src: "{{ role_path }}/templates/{{ item }}.j2"

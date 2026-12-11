@@ -49,6 +49,7 @@
         name: porelo.host.porelo
         tasks_from: give_back_check
       vars:
+        porelo_host_give_back_hold: true
         porelo_host_step:
           text: Checking that each project's work is at its central forge and that no people are admitted
           seconds: 25

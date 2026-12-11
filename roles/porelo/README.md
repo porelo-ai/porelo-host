@@ -43,7 +43,9 @@ the host admin's act, and an organization never lacks one.
 `tasks_from: give_back_check` is down's refusal before anything is stopped: it asks
 `porelo-host project give-back-check` and, unless `porelo_host_give_back_people` is false, the people check; then it
 pauses the follow, waiting for an active one, and asks both again. On a refusal it resumes the follow and fails with
-the refusal's text.
+the refusal's text. With `porelo_host_give_back_hold` true, as `down` sets it, it holds every admitted person's
+unattended starts (`porelo-host starts hold`) before the second answer, and a refusal or a failed hold releases them
+again (`porelo-host starts release`). `tasks_from: person` releases the down's hold on the next `up`.
 
 Root's `porelo-host-follow.timer` runs `org follow` a minute after boot and then five minutes after each run ended,
 times `porelo_host_limits_polling`. It fetches the organization using
@@ -143,6 +145,7 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_account` | required (account entry points only) | The account Porelo's tasks run as when an account entry point is called directly. |
 | `porelo_machine_file` | `/etc/porelo-host/setup/machine.yml` | The machine file read by `project` and `down` when called directly. |
 | `porelo_host_give_back_people` | `true` | Whether `give_back_check` also refuses while a person holds a membership. |
+| `porelo_host_give_back_hold` | `false` | Whether `give_back_check` holds every admitted person's unattended starts; `down` sets it. |
 
 ## Example
 

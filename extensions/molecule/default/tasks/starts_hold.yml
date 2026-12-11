@@ -1,0 +1,41 @@
+---
+# What holds a person's unattended starts, by the act's phase: "cycle" while the stand-in answers porelo org, after the
+# reboot and the planner's check, "up" before down, "down" after down on the people it kept.
+- name: Make the directory the stand-in planner's probe goes into, which only the forge role makes otherwise
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the stand-in planner's probe onto the host
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/files/starts-probe.sh"
+    dest: /usr/local/libexec/porelo-starts-probe
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Copy the starts hold's act onto the host
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/files/starts_hold_act.py"
+    dest: /root/starts_hold_act.py
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Run the starts hold's act
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, /root/starts_hold_act.py, "{{ verify_starts_hold_phase }}"]
+  register: verify_starts_hold
+  changed_when: true
+  failed_when: false
+
+- name: Assert the starts hold's act ran to its end
+  ansible.builtin.assert:
+    that: verify_starts_hold.rc == 0
+    fail_msg: >-
+      the starts hold's {{ verify_starts_hold_phase }} ended: {{ verify_starts_hold.stderr }};
+      last right: {{ verify_starts_hold.stdout_lines[-3:] }}
+    success_msg: "{{ verify_starts_hold.stdout_lines | length }} facts of the starts hold hold"

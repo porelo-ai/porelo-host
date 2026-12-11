@@ -158,6 +158,11 @@
       vars:
         side_effect_down_lines: "{{ side_effect_down.stdout_lines | select | map('from_json') | list }}"
 
+    - name: Verify down held the starts of the people it kept, and the release takes that hold alone
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/starts_hold.yml"
+      vars:
+        verify_starts_hold_phase: down
+
     - name: Ask getent passwd whether porelo-forge, porelo-runner or porelo-matrix still exists after down
       ansible.builtin.command:
         argv: [getent, passwd, "{{ item }}"]

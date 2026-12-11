@@ -59,7 +59,11 @@ What `up` refuses or notes:
 
 ## `porelo.host.down`, the other way round
 
-1. **Checks first**, then pauses the follow timer and service and checks again, resuming the timer on a refusal there.
+1. **Checks first**, then pauses the follow timer and service, holds every admitted person's unattended starts with
+   `porelo-host starts hold` and checks again. A refusal there, or a hold that fails for anyone, releases the hold
+   with `porelo-host starts release`, resumes the timer and names the refusal and each person the hold failed for.
+   The people `down` keeps, a host admin by default, start nothing unattended while the host goes down; their
+   attended starts go on. Recorded people with no host program to hold them refuse `down`.
 2. **Refuses while any project's `main` on the host's forge is not known to be at its central forge**, asked afresh
    with `porelo-host project give-back-check`: `ahead`, `moved-on` or `cannot-say`, naming each repository.
     - A row the project file gives no central address has no copy there to hold it.
@@ -72,7 +76,11 @@ What `up` refuses or notes:
 5. **The firewall stays on**, so that a machine kept after `down` does not expose the next service unasked; `down`
    ends by saying so, with the command that takes it off.
 
-Every step takes down only what is there, so `down` after a failed `up` works too.
+Every step takes down only what is there, so `down` after a failed `up` works too. A `down` that fails after its
+hold leaves the hold standing until the next `up`, whose person step releases it with `porelo-host starts release`
+after `porelo-host org follow`. The release takes only the down's reason: a lock's hold, an emergency stop's and the
+one after a host's restart stay, the last until the person's own `porelo lift restart`. An `up` on a host that was
+never taken down releases nothing.
 
 ## Running a role alone
 

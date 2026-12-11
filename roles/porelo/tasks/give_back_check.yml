@@ -2,6 +2,8 @@
 # Whether this host may go down: every project's work is at its central forge and, unless porelo_host_give_back_people
 # is false, no person still holds a membership. Asked once, then again with the follow paused, since a follow finishing
 # after the first answer can change both; on a refusal the follow resumes and the refusal's own text fails the play.
+# Down also holds every person's unattended starts before the second answer, so none starts while the host goes down;
+# a refusal or a failed hold takes that hold back, since the host then stays up.
 - name: give_back_check | Read whether the host has projects to check
   ansible.builtin.stat:
     path: /etc/porelo-host/projects
@@ -30,6 +32,20 @@
   loop: [porelo-host-follow.timer, porelo-host-follow.service]
   register: __porelo_follow_units
 
+- name: give_back_check | Read whether the host program is installed to hold people's starts
+  ansible.builtin.stat:
+    path: "{{ __porelo_host_program }}"
+  register: __porelo_host_program_state
+  when: porelo_host_give_back_hold | bool
+
+- name: give_back_check | Read the people the host has recorded
+  ansible.builtin.find:
+    paths: "{{ __porelo_people_dir }}"
+    patterns: "*.conf"
+    file_type: any
+  register: __porelo_recorded_people
+  when: porelo_host_give_back_hold | bool
+
 - name: give_back_check | Stop the follow timer and wait for an active follow to finish
   ansible.builtin.systemd_service:
     name: "{{ item.item }}"
@@ -37,9 +53,41 @@
   loop: "{{ __porelo_follow_units.results }}"
   when: item.stat.exists
 
-- name: give_back_check | Check work and memberships again with the follow paused
-  block: *host_teardown_checks
+- name: give_back_check | Hold people's starts, then check work and memberships again with the follow paused
+  block:
+    # A record with no host program to hold it would let that person's planner start tasks while the host goes down.
+    - name: give_back_check | Stop on recorded people when no host program can hold their starts
+      ansible.builtin.assert:
+        that: __porelo_host_program_state.stat.exists or __porelo_recorded_people.files | length == 0
+        fail_msg: >-
+          {{ __porelo_people_dir }} records people, but {{ __porelo_host_program }} is not there to hold their
+          unattended starts while the host goes down
+        quiet: true
+      when: porelo_host_give_back_hold | bool
+
+    - name: give_back_check | Hold every admitted person's unattended starts while the host goes down
+      ansible.builtin.command:
+        argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', "{{ __porelo_host_program }}", starts, hold]
+      register: __porelo_starts_held
+      changed_when: __porelo_starts_held.stdout | length > 0
+      when:
+        - porelo_host_give_back_hold | bool
+        - __porelo_host_program_state.stat.exists
+
+    - name: give_back_check | Check work and memberships with the follow paused and starts held
+      block: *host_teardown_checks
   rescue:
+    # The host stays up, so this run's hold goes; the release leaves a lock's, an emergency stop's and a restart's.
+    - name: give_back_check | Release the starts this run held on a host that stays up
+      ansible.builtin.command:
+        argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', "{{ __porelo_host_program }}", starts, release]
+      changed_when: (__porelo_give_back_release.stdout | default('')) | length > 0
+      failed_when: false
+      register: __porelo_give_back_release
+      when:
+        - porelo_host_give_back_hold | bool
+        - __porelo_host_program_state.stat.exists
+
     - name: give_back_check | Resume following on a host that cannot be taken down
       ansible.builtin.systemd_service:
         name: porelo-host-follow.timer
@@ -48,4 +96,8 @@
 
     - name: give_back_check | Keep the refusal after resuming the follow
       ansible.builtin.fail:
-        msg: "{{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}"
+        msg: >-
+          {{ ansible_failed_result.stderr | default('', true) or ansible_failed_result.msg }}{{
+          '' if (__porelo_give_back_release.rc | default(0)) == 0 else
+          '; releasing the starts held for the down failed too: '
+          ~ (__porelo_give_back_release.stderr | default('', true) or __porelo_give_back_release.msg | default('')) }}

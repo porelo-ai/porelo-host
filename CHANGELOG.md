@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `down` holds every admitted person's unattended starts through `porelo-host starts hold` before its last check,
+  so a person it keeps, a host admin by default, starts nothing unattended while the host goes down; a refusal or a
+  failed hold releases them again and names each person it failed for, and recorded people with no host program
+  refuse `down`. The next `up` releases the down's hold with `porelo-host starts release`, leaving a lock's, an
+  emergency stop's and a restart's hold. The `porelo` role's `give_back_check` takes `porelo_host_give_back_hold`.
+
 ### Changed
 
 - `build/sanity.sh` takes the tools image from its archive through the new `build/tools.sh --fetch-only` and builds the

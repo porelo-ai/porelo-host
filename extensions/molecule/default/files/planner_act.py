@@ -135,6 +135,9 @@ def prepare():
         active = as_person(login, f"systemctl --user is-active {UNIT}")
         check(active.stdout.strip() == "active", f"{login}'s planner to run once switched on", active)
     check("planner" in processes(OFF), f"{OFF}'s planner seen running before the lock, as the later absence needs")
+    # The first read of an account's holds records the boot it runs in; only a later boot is a restart that holds.
+    probe = as_person(ON, "porelo task list --json")
+    check(probe.returncode == 0, f"{ON}'s holds read before the reboot", (probe.returncode, probe.stderr))
     descriptor = os.open(PASSPHRASE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as kept:
         kept.write(os.urandom(24).hex() + "\n")
