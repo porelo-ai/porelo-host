@@ -55,14 +55,7 @@ the SSH policy, removing no other key; after that the follow owns the file. See 
   stops; `systemd-timesyncd` runs where no other time service does; the journal is kept on disk up to
   `base_journal_max_use`.
 
-- **Daily check**: `porelo-host-check --installed`, installed as `/usr/local/libexec/porelo/porelo-host-check` and run
-  daily by `porelo-host-guard.timer` (`Persistent=true`), checks that the firewall table with its SSH block sets is
-  loaded, the SSH drop-in stands and `sshd -T` keeps its settings, the apt timers run with unattended-upgrades and its
-  settings, and nothing but SSH listens on TCP on a public address or on every address. Each missing guard is one line in the
-  journal and fails `porelo-host-guard.service`.
-
-`down` removes the update, kernel and journal files and the daily check with its unit and timer; the kernel keeps the
-values set until the next boot, and the SSH drop-in stays, so the host stays reachable as before.
+`down` removes the update, kernel and journal files; the kernel keeps the values set until the next boot.
 
 ## Example
 

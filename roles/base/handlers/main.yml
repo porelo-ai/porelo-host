@@ -9,10 +9,6 @@
     argv: [sysctl, -q, -e, -p, /etc/sysctl.d/60-porelo-host.conf]
   changed_when: true
 
-- name: Forget removed units
-  ansible.builtin.systemd_service:
-    daemon_reload: true
-
 - name: Restart the journal
   ansible.builtin.systemd_service:
     name: systemd-journald.service

@@ -21,26 +21,6 @@
     path: /etc/porelo-host/host.json
     state: absent
 
-- name: down | Stop the daily check's timer # noqa: command-instead-of-module
-  ansible.builtin.command:
-    cmd: systemctl disable --now porelo-host-guard.timer
-  register: __base_guard_off
-  changed_when: __base_guard_off.rc == 0
-  failed_when: false
-
-- name: down | Remove the daily check, its unit and its timer
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  notify: Forget removed units
-  loop:
-    - /etc/systemd/system/porelo-host-guard.timer
-    - /etc/systemd/system/porelo-host-guard.service
-    - /usr/local/libexec/porelo/porelo-host-check
-
-- name: down | Let systemd forget the daily check's units
-  ansible.builtin.meta: flush_handlers
-
 # The kernel keeps the values set until the next boot; the files go so that boot takes the system's own again.
 - name: down | Remove the security update, kernel and journal settings
   ansible.builtin.file:
