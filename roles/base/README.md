@@ -23,8 +23,8 @@ one without `vmx` or `svm`, before it installs anything. A later run with it fal
 | `base_kvm` | the inventory's `porelo_host_kvm`, else `false` | Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM. |
 | `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server, unattended-upgrades]` | Packages beside podman's and any KVM's. |
 | `base_ssh_rate_per_minute` | `10` | New SSH connections a source may open per minute, after the burst, before it is blocked. |
-| `base_ssh_burst` | `30` | New SSH connections a source may open at once: an admin's setup, the host's page and a refresh within a minute, from one address. |
-| `base_ssh_block_minutes` | `5` | How long a source over the rate stays blocked; a source that never stops gets about one burst per block, harmless with keys only. |
+| `base_ssh_burst` | `10` | New SSH connections a source may open at once. |
+| `base_ssh_block_minutes` | `15` | How long a source over the rate stays blocked. |
 | `base_public_udp_ports` | `[]` | Further UDP ports open on the public interfaces, such as a tunnel's. |
 | `base_ssh_forward_groups` | `[]` | Groups whose members may forward local TCP over SSH, such as accounts that jump to a VM; nothing else opens for them. |
 | `base_journal_max_use` | `1G` | How much of the disk the persistent journal may take. |

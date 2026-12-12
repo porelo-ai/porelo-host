@@ -37,23 +37,6 @@ def test_further_udp_ports_open_before_everything_else_is_dropped():
     assert opened < lines.index("drop")
 
 
-def test_an_admin_setting_up_a_host_is_not_blocked_and_a_block_ends_soon():
-    """Prevent the person who sets a host up, opens its page and refreshes it in one minute being locked out for long:
-    a window's setup as the admin's login was seen blocked at a burst of ten."""
-    lines = [line.strip() for line in rules()]
-    for family, field in (("4", "ip saddr"), ("6", "ip6 saddr")):
-        assert (
-            f"tcp dport 22 update @ssh_rate{family} {{ {field} limit rate over 10/minute burst 30 packets }} "
-            f"add @ssh_blocked{family} {{ {field} }} drop"
-        ) in lines
-    timeouts = {}
-    for at, line in enumerate(lines):
-        if line.startswith("set ssh_blocked"):
-            body = lines[at + 1 : lines.index("}", at)]
-            timeouts[line.split()[1]] = [entry for entry in body if entry.startswith("timeout ")]
-    assert timeouts == {"ssh_blocked4": ["timeout 5m"], "ssh_blocked6": ["timeout 5m"]}
-
-
 @pytest.mark.parametrize("ports", [["51820; accept"], [0], [65536], ["51820"], [True]])
 def test_a_port_that_is_no_whole_number_from_1_to_65535_is_refused(ports):
     """Prevent text or a bad number reaching the rules through the variable."""

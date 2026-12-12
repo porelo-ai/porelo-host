@@ -17,9 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unattended-upgrades and the apt timers, and anything but SSH listening on TCP on a public address.
 - Every host's SSH allows three tries, a 20-second login and only Ed25519 keys and certificates, and closes idle
   sessions, forwarding nothing but for the people and the groups `base_ssh_forward_groups` names; the firewall blocks a
-  source that opens new SSH connections faster than 10 a minute after a burst of 30 for 5 minutes, leaving established
-  connections, so an admin who sets a host up from one address is not locked out, and opens further UDP ports only as
-  `base_public_udp_ports` names them; unattended-upgrades installs security updates daily without a reboot; the kernel's redirect, reverse path, pointer, `dmesg` and BPF settings are
+  source that opens new SSH connections faster than 10 a minute after a burst of 10 for 15 minutes, leaving established
+  connections, and opens further UDP ports only as `base_public_udp_ports` names them; unattended-upgrades installs
+  security updates daily without a reboot; the kernel's redirect, reverse path, pointer, `dmesg` and BPF settings are
   hardened, AppArmor is required, a time service runs and the journal is kept on disk. `down` removes the update, kernel
   and journal settings.
 - `down` holds every admitted person's unattended starts through `porelo-host starts hold` before its last check,
