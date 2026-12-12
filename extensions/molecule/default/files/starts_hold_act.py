@@ -441,9 +441,16 @@ def update_case():
         f"{ON}'s planner running the file the update installed",
         (after, file_inode),
     )
-    sessions = run("loginctl", "list-sessions", "--json=short")
-    listed = json.loads(sessions.stdout) if sessions.returncode == 0 else []
-    theirs = [item for item in listed if item.get("user") == ON and item.get("class") != "manager"]
+    # Each `systemctl --machine=<login>@.host` call above opens a session of class background that logind closes a
+    # moment after the call returns; a login the planner needed stays.
+    deadline = time.monotonic() + 15
+    while True:
+        sessions = run("loginctl", "list-sessions", "--json=short")
+        listed = json.loads(sessions.stdout) if sessions.returncode == 0 else []
+        theirs = [item for item in listed if item.get("user") == ON and item.get("class") != "manager"]
+        if not theirs or time.monotonic() >= deadline:
+            break
+        time.sleep(1)
     check(not theirs, f"no login of {ON}'s needed for the new planner", listed)
 
 
