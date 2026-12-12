@@ -27,6 +27,3 @@
 
 - name: Leave only SSH on the public interfaces
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/firewall.yml"
-
-- name: Install security updates daily and harden the kernel, AppArmor, the clock and the journal
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/hardening.yml"

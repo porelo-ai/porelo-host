@@ -4,10 +4,3 @@ __base_cpuinfo: /proc/cpuinfo
 
 __base_public: "{{ __base_routes.results | map(attribute='stdout') | map('from_json') | flatten
   | map(attribute='dev') | unique | list }}"
-
-# The only key types SSH accepts: Ed25519 keys and the certificates a task start presents, plain or on a security key.
-__base_ssh_key_types:
-  - ssh-ed25519
-  - ssh-ed25519-cert-v01@openssh.com
-  - sk-ssh-ed25519@openssh.com
-  - sk-ssh-ed25519-cert-v01@openssh.com

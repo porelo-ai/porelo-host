@@ -1,7 +1,6 @@
 # base
 
-The host's base: the packages every host gets and podman, with KVM and libvirt running where `base_kvm` asks for them, installed machine-wide, the SSH policy and the public-interface firewall, daily security updates and hardened kernel
-settings (see [Hardening](#hardening)); the
+The host's base: the packages every host gets and podman, with KVM and libvirt running where `base_kvm` asks for them, installed machine-wide, the SSH forwarding policy and the public-interface firewall; the
 `controllers` check for an account's delegated cgroup controllers; and `tasks_from: host` at the end of `up`, writing
 `/etc/porelo-host/host.json` (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs
 of the host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
@@ -21,13 +20,7 @@ one without `vmx` or `svm`, before it installs anything. A later run with it fal
 | Variable | Default | What it is |
 |---|---|---|
 | `base_kvm` | the inventory's `porelo_host_kvm`, else `false` | Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM. |
-| `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server, unattended-upgrades]` | Packages beside podman's and any KVM's. |
-| `base_ssh_rate_per_minute` | `10` | New SSH connections a source may open per minute, after the burst, before it is blocked. |
-| `base_ssh_burst` | `10` | New SSH connections a source may open at once. |
-| `base_ssh_block_minutes` | `15` | How long a source over the rate stays blocked. |
-| `base_public_udp_ports` | `[]` | Further UDP ports open on the public interfaces, such as a tunnel's. |
-| `base_ssh_forward_groups` | `[]` | Groups whose members may forward local TCP over SSH, such as accounts that jump to a VM; nothing else opens for them. |
-| `base_journal_max_use` | `1G` | How much of the disk the persistent journal may take. |
+| `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server]` | Packages beside podman's and any KVM's. |
 | `base_account` | required when called | An existing account; for `controllers` or `down`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |
 | `base_transport_command` | `matrix_transport_command`, else the Matrix adapter's path | The transport adapter whose `describe` names the transport entry's socket. |
@@ -36,26 +29,6 @@ one without `vmx` or `svm`, before it installs anything. A later run with it fal
 `base_host_admin_key_file` defaults to root's `authorized_keys` in the SSH folder, which setup must populate with the pinned
 host admin key. Until a follow has taken a state, every `up` adds it to `/etc/ssh/authorized_keys/root` before enabling
 the SSH policy, removing no other key; after that the follow owns the file. See [SSH access](../../doc/ssh.md).
-
-## Hardening
-
-- **SSH** (`/etc/ssh/sshd_config.d/10-porelo-host.conf`, checked with `sshd -t`): keys only, `MaxAuthTries 3`,
-  `LoginGraceTime 20`, `MaxStartups 10:30:60`, no empty passwords, an idle session closed after ten minutes, and only
-  Ed25519 keys and certificates, plain or on a security key. No account forwards anything but Porelo's people and the
-  groups `base_ssh_forward_groups` names, which may forward local TCP alone (`ssh -J` to a VM).
-- **Firewall** (table `inet porelo_host`): only SSH, and the UDP ports `base_public_udp_ports` names, on the public
-  interfaces; a source that opens new SSH connections
-  faster than `base_ssh_rate_per_minute` after `base_ssh_burst` goes into `ssh_blocked4` or `ssh_blocked6` for
-  `base_ssh_block_minutes`, and its new connections are dropped; an established connection keeps working.
-- **Updates** (`/etc/apt/apt.conf.d/52porelo-host`): unattended-upgrades installs from the security pockets alone each
-  day, removes kernels no longer used and never reboots; Porelo's repository is no allowed origin, so its pinned
-  packages stay as `porelo_host_version` sets them. Livepatch is left as the host has it.
-- **Kernel and system** (`/etc/sysctl.d/60-porelo-host.conf`): strict reverse path filter, no ICMP redirects accepted or
-  sent, SYN cookies, kernel pointers and `dmesg` hidden, unprivileged BPF off; AppArmor must be enabled, or `up`
-  stops; `systemd-timesyncd` runs where no other time service does; the journal is kept on disk up to
-  `base_journal_max_use`.
-
-`down` removes the update, kernel and journal files; the kernel keeps the values set until the next boot.
 
 ## Example
 
