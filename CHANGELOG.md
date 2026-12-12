@@ -9,9 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A host's admins log in as their own accounts: members of `porelo-host-admins`, which the follow keeps, become root with
-  `sudo`, and root's own SSH login closes once one of them has a key, as `up`'s last step; until then root's key login
-  stays for a host's first setup. `down` gives root's key login back before it removes the group and its rule.
 - A daily check on every host, `porelo-host-check --installed` run by `porelo-host-guard.timer`, names each guard
   that is gone, one line each in the journal, and fails its unit: the firewall table, the SSH drop-in and its settings,
   unattended-upgrades and the apt timers, and anything but SSH listening on TCP on a public address.

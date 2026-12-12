@@ -39,11 +39,6 @@ the SSH policy, removing no other key; after that the follow owns the file. See 
 
 ## Hardening
 
-- **Admins** (group `porelo-host-admins`, rule `/etc/sudoers.d/porelo-host-admins`): a host admin logs in as their
-  own account and becomes root with `sudo` without a password. The collection names no login in either; the follow
-  keeps the group's members and their keys in `/etc/ssh/authorized_keys/<login>`. Root's own login closes
-  (`PermitRootLogin no`) once a member with a login shell has a plain, root-owned key file holding an Ed25519 key,
-  checked again as `up`'s last step after the follow; until then root's key login stays, so a host's first setup as root works and no run locks its admins out.
 - **SSH** (`/etc/ssh/sshd_config.d/10-porelo-host.conf`, checked with `sshd -t`): keys only, `MaxAuthTries 3`,
   `LoginGraceTime 20`, `MaxStartups 10:30:60`, no empty passwords, an idle session closed after ten minutes, and only
   Ed25519 keys and certificates, plain or on a security key. No account forwards anything but Porelo's people and the
@@ -66,8 +61,7 @@ the SSH policy, removing no other key; after that the follow owns the file. See 
   settings, and nothing but SSH listens on TCP on a public address or on every address. Each missing guard is one line in the
   journal and fails `porelo-host-guard.service`.
 
-`down` gives root's key login back with the pinned host admin key and opens root's login again before it removes the
-admins' rule and group, then removes the update, kernel and journal files and the daily check with its unit and timer; the kernel keeps the
+`down` removes the update, kernel and journal files and the daily check with its unit and timer; the kernel keeps the
 values set until the next boot, and the SSH drop-in stays, so the host stays reachable as before.
 
 ## Example

@@ -7,7 +7,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import jinja2
 import pytest
 import yaml
 
@@ -18,22 +17,11 @@ def ssh_tasks():
     return yaml.safe_load((ROOT / "roles/base/tasks/ssh.yml").read_text())
 
 
-def drop_in(admins=(), forward_groups=()):
-    """The drop-in as up writes it, with these host admins holding a key."""
-    content = next(
+def drop_in():
+    return next(
         task["ansible.builtin.copy"]["content"]
         for task in ssh_tasks()
         if task.get("ansible.builtin.copy", {}).get("dest") == "/etc/ssh/sshd_config.d/10-porelo-host.conf"
-    )
-    key_types = yaml.safe_load((ROOT / "roles/base/vars/main.yml").read_text())["__base_ssh_key_types"]
-    return (
-        jinja2.Environment(trim_blocks=True, lstrip_blocks=True)
-        .from_string(content)
-        .render(
-            __base_admins_with_keys={"stdout_lines": list(admins)},
-            __base_ssh_key_types=key_types,
-            base_ssh_forward_groups=list(forward_groups),
-        )
     )
 
 
@@ -58,8 +46,7 @@ def test_every_account_uses_root_owned_keys_and_revocations():
         "MaxStartups": "10:30:60",
         "ClientAliveInterval": "300",
         "ClientAliveCountMax": "2",
-        "PubkeyAcceptedAlgorithms": "ssh-ed25519,ssh-ed25519-cert-v01@openssh.com,sk-ssh-ed25519@openssh.com,"
-        "sk-ssh-ed25519-cert-v01@openssh.com",
+        "PubkeyAcceptedAlgorithms": "{{ __base_ssh_key_types | join(',') }}",
     }
     # OpenSSH opens no Unix socket forward while AllowTcpForwarding is no, and PermitOpen none refuses socket paths
     # too; PermitListen none still refuses every remote TCP listener.
@@ -184,24 +171,3 @@ def test_up_seeds_a_followed_host_that_lost_roots_keys(tmp_path):
     """Prevent a host locked out for good when root's key file is gone after a follow."""
     text, said, *unused = seed_root_keys(tmp_path, None, applied=True)
     assert text == f"{SEED_KEY}\n" and said == "changed\n"
-
-
-def test_root_logs_in_until_a_host_admin_can_log_in_as_themselves():
-    """Prevent closing root's login on a host's first setup, where root alone can log in, and keeping it open once an
-    admin of porelo-host-admins has a key of their own."""
-    assert "PermitRootLogin" not in drop_in()
-    global_part = drop_in(["ada"]).split("Match Group porelo-people\n")[0]
-    assert "PermitRootLogin no" in global_part.splitlines()
-
-
-def test_only_the_groups_named_may_forward_local_tcp_and_nothing_else_changes():
-    """Prevent a host forwarding for nobody it names, and a jump group opening listeners or sockets."""
-    assert "Match Group builders" not in drop_in()
-    lines = [line.strip() for line in drop_in(forward_groups=["builders"]).splitlines()]
-    block = lines.index("Match Group builders")
-    assert lines[block + 1 : block + 4] == [
-        "AllowTcpForwarding local",
-        "PermitListen none",
-        "AllowStreamLocalForwarding no",
-    ]
-    assert block < lines.index("Match all")

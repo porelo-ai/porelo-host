@@ -111,16 +111,6 @@
           text: Configuring the people's commands
           seconds: 5
 
-    # After the follow, which keeps the host admins' group and their keys: root's own login closes once one can log in.
-    - name: Close root's own login once a host admin can log in as themselves
-      ansible.builtin.include_role:
-        name: porelo.host.base
-        tasks_from: ssh
-      vars:
-        porelo_host_step:
-          text: Closing root's login once an admin has their own
-          seconds: 5
-
     - name: Write and print what the host's card needs of the host
       ansible.builtin.include_role:
         name: porelo.host.base
