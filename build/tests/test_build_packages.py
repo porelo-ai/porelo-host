@@ -230,3 +230,19 @@ def test_fetch_fails_naming_the_floor_when_nothing_reaches_it(tmp_path, host):
     done = choose(tmp_path, FLOOR, host)
     assert done.returncode != 0 and done.stdout == ""
     assert FLOOR in done.stderr, done
+
+
+# The Build stages what fetch-host-deb.sh downloads and nothing else: a scenario that installs a staged package the fetch
+# never takes passes only with a hand-over beside it, and is red on GitHub's runner.
+def test_every_staged_package_a_scenario_installs_is_one_the_fetch_downloads():
+    import re
+
+    script = (ROOT / "build/fetch-host-deb.sh").read_text()
+    fetched = set(re.findall(r"^for package in ([^;]+);", script, re.M)[0].split())
+    fetched |= set(re.findall(r"download (porelo-[a-z-]+)\b", script))
+    installed = {
+        name
+        for path in (ROOT / "extensions/molecule").glob("*/*.yml")
+        for name in re.findall(r"converge_remote_packages \}\}/([a-z-]+)\.deb", path.read_text())
+    }
+    assert installed and installed <= fetched, f"staged but never fetched: {sorted(installed - fetched)}"

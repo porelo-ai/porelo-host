@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the newest porelo-host package the index holds that is not below the role's floor, and porelo of the same
 # version, from Porelo's repository, for a Molecule run with no local hand-over (GitHub's runner): both come from one
-# porelo build, as a local hand-over does. It prints the version taken on standard error. apt takes
+# porelo build, as a local hand-over does, and the newest porelo-providers porelo depends on. It prints the version taken on standard error. apt takes
 # them only signed by the key with the pinned fingerprint, as a host's up does; nothing of the machine's own apt
 # sources or state is read or changed, and no root is needed. The key is fetched by its pinned digest and each apt call
 # is tried again, by the one rule of the shared scripts, which are bash.
@@ -82,5 +82,10 @@ for package in porelo-host porelo; do
     deb=$(ls "$dest/${package}_"*.deb)
     [ "$(dpkg-deb --field "$deb" Version)" = "$version" ] || fail "$deb is not $package $version"
 done
+# porelo depends on porelo-providers, a package of its own versions: the newest the index holds, which a local
+# installation's minimal Porelo installs beside porelo from the same directory.
+(cd "$dest" && retried "apt-get download porelo-providers" apt-get "$@" download porelo-providers >&2) \
+    || fail "$url $distribution holds no porelo-providers"
+ls "$dest"/porelo-providers_*.deb > /dev/null || fail "apt downloaded no porelo-providers"
 deb=$(ls "$dest"/porelo-host_*.deb)
 printf '%s\n' "$deb"

@@ -21,7 +21,7 @@ identities and records exact versions and checksums. Molecule and the move rehea
 up; remote package directories are keyed by its manifest to prevent old artifacts from being reused.
 
 `fetch-host-deb.sh <directory>` fetches the newest published `porelo-host` not below the role's floor, with `porelo`
-of the same version, from Porelo's repository, signed by the key with the role's pinned digest and fingerprint, for a
+of the same version and the newest `porelo-providers`, from Porelo's repository, signed by the key with the role's pinned digest and fingerprint, for a
 Molecule run with no local hand-over, as GitHub's runner has none; it prints the `porelo-host` package for
 `PORELO_HOST_DEB`.
 
