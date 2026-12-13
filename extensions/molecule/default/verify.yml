@@ -10,6 +10,10 @@
     verify_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     verify_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     verify_kvm_asked: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_KVM', default='on') }}"
+    # The features up installed here, in their install order, as the scenario's switches asked for them.
+    verify_features: >-
+      {{ ['matrix'] + (['forge'] if verify_forge == 'on' else []) + (['kvm'] if verify_kvm_asked == 'on' else [])
+         + (['vm-pool'] if verify_vm_pool == 'on' and verify_forge == 'on' else []) }}
     verify_container_bounds:
       - {account: porelo-forge, container: forgejo, pids: 1024, memory: 2G, bytes: 2147483648, cpus: 2}
       - {account: porelo-runner, container: forgejo-runner, pids: 256, memory: 512M, bytes: 536870912, cpus: 1}
@@ -87,7 +91,9 @@
               find "$root" -iname '*porelo*' | while IFS= read -r path; do
                   case "$path" in
                       /home/porelo-matrix/.config/systemd/user/*/porelo-matrix-homeserver*|\
-                      /home/porelo-matrix/.config/systemd/user/porelo-matrix-homeserver*)
+                      /home/porelo-matrix/.config/systemd/user/porelo-matrix-homeserver*|\
+                      /home/porelo-matrix/.config/systemd/user/*/porelo-matrix-hold*|\
+                      /home/porelo-matrix/.config/systemd/user/porelo-matrix-hold*)
                           continue ;;
                   esac
                   printf 'file: %s\n' "$path"
@@ -105,7 +111,8 @@
                   [ -n "$line" ] || continue
                   unit=${line%% *}
                   if [ "$account" = porelo-matrix ]; then
-                      case "$unit" in porelo-matrix-homeserver*) continue ;; esac
+                      # The homeserver, and the unit it wants that holds the matrix feature while rooms stand.
+                      case "$unit" in porelo-matrix-homeserver* | porelo-matrix-hold*) continue ;; esac
                   fi
                   printf 'active(%s): %s\n' "$account" "$line"
               done <<< "$units"
@@ -114,11 +121,11 @@
       register: verify_porelo_user_units
       changed_when: false
 
-    - name: Assert no porelo user units are enabled or loaded outside porelo-matrix's homeserver
+    - name: Assert no porelo user units are enabled or loaded outside porelo-matrix's homeserver and its hold
       ansible.builtin.assert:
         that: verify_porelo_user_units.stdout_lines | length == 0
         fail_msg: >-
-          asked for no porelo user units outside porelo-matrix's homeserver;
+          asked for no porelo user units outside porelo-matrix's homeserver and its hold;
           found {{ verify_porelo_user_units.stdout_lines }}
 
     - name: Verify a host without the forge holds none of it
@@ -349,6 +356,54 @@
           ({{ verify_homeserver_unit.results[0].stderr }}),
           is-active '{{ verify_homeserver_unit.results[1].stdout }}'
           ({{ verify_homeserver_unit.results[1].stderr }})
+
+    - name: Read the installation's kind
+      ansible.builtin.slurp:
+        path: /etc/porelo-host/host.yml
+      register: verify_host_settings
+
+    - name: Assert the installation is a host
+      ansible.builtin.assert:
+        that: (verify_host_settings.content | b64decode | from_yaml).installation == 'host'
+        fail_msg: "asked host.yml's installation host; got {{ verify_host_settings.content | b64decode }}"
+        quiet: true
+
+    - name: Read each feature's record, lock file and holders' directory
+      ansible.builtin.stat:
+        path: "{{ item.1 | format(item.0) }}"
+      loop: >-
+        {{ ['matrix', 'forge', 'kvm', 'vm-pool']
+           | product(['/etc/porelo-host/features/%s.json', '/run/porelo-features/%s.lock', '/run/porelo-features/%s.d'])
+           | list }}
+      register: verify_feature_paths
+
+    - name: Read the installed features' records
+      ansible.builtin.slurp:
+        path: "/etc/porelo-host/features/{{ item }}.json"
+      loop: "{{ verify_features }}"
+      register: verify_feature_records
+
+    - name: Assert each installed feature reads installed with its lock file, and no other feature has any
+      ansible.builtin.assert:
+        that:
+          - verify_paths | map(attribute='exists') | list == [item in verify_features] * 3
+          - item not in verify_features or (verify_paths | map(attribute='pw_name') | unique | list == ['root']
+            and verify_paths | map(attribute='mode') | list == ['0644', '0644', '1777'])
+          - item not in verify_features
+            or (verify_feature_records.results | selectattr('item', 'equalto', item) | first).content | b64decode
+            == '{"feature":"' ~ item ~ '","state":"installed"}\n'
+        fail_msg: >-
+          asked {{ item }} {{ 'installed: a record reading installed, a lock file and a holders directory, root 0644,
+          0644 and 1777' if item in verify_features else 'absent: no record, lock file or holders directory' }}; got
+          {{ verify_paths | map(attribute='exists') | list }}
+          {{ verify_paths | map(attribute='mode', default='') | list }}
+          {{ verify_feature_records.results | selectattr('item', 'equalto', item) | map(attribute='content')
+             | map('b64decode') | list }}
+        quiet: true
+      loop: [matrix, forge, kvm, vm-pool]
+      vars:
+        verify_paths: "{{ verify_feature_paths.results | selectattr('item.0', 'equalto', item) | map(attribute='stat')
+          | list }}"
 
     - name: Refuse a Matrix gate connection from a login outside porelo-people
       ansible.builtin.command:

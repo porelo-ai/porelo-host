@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Build the all-architecture Debian package from the checked collection tarball, without installing it."""
+
+import argparse
+import io
+import json
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+from pathlib import Path, PurePosixPath
+
+PACKAGE = Path(__file__).resolve().parents[1] / "packages/porelo-host-collection"
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-snapshot(?:\.[0-9]+)?)?")
+ROOT_FILES = {"MANIFEST.json", "FILES.json", "README.md", "LICENSE", "CHANGELOG.md"}
+ROOT_DIRS = {"meta", "roles", "playbooks", "plugins"}
+
+
+def unpack(source, destination):
+    with tarfile.open(source, "r:gz") as archive:
+        names = set()
+        for member in archive.getmembers():
+            path = PurePosixPath(member.name)
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or not path.parts
+                or any(part.startswith(".") for part in path.parts)
+                or (path.parts[0] not in ROOT_DIRS and str(path) not in ROOT_FILES)
+                or not (member.isdir() or member.isfile())
+                or str(path) in names
+            ):
+                raise ValueError(f"Unsafe or unexpected archive member: {member.name}")
+            names.add(str(path))
+            target = destination.joinpath(*path.parts)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.extractfile(member) as data, target.open("xb") as output:
+                    shutil.copyfileobj(data, output)
+                target.chmod(0o644)
+        for needed in ("MANIFEST.json", "FILES.json", "README.md", "LICENSE", "meta/runtime.yml"):
+            if needed not in names:
+                raise ValueError(f"Collection archive lacks {needed}")
+    manifest = json.loads((destination / "MANIFEST.json").read_text(encoding="utf-8"))
+    identity = manifest["collection_info"]
+    version = identity["version"]
+    if identity["namespace"] != "porelo" or identity["name"] != "host" or not VERSION.fullmatch(version):
+        raise ValueError("The archive must name porelo.host and a release or snapshot version")
+    return version.replace("-snapshot", "~snapshot")
+
+
+def copy(source, destination, mode):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    destination.chmod(mode)
+
+
+def owned_by_root(member):
+    # Every file of the package is root's, with no time of the machine that built it.
+    member.uid = member.gid = 0
+    member.uname = member.gname = "root"
+    member.mtime = 0
+    return member
+
+
+def payload(stage, names):
+    """A gzip tar of the given files and folders under stage, as dpkg reads one: ./-relative, root's."""
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz", format=tarfile.GNU_FORMAT) as archive:
+        archive.add(stage, arcname=".", recursive=False, filter=owned_by_root)
+        for path in names:
+            archive.add(path, arcname="./" + path.relative_to(stage).as_posix(), recursive=False, filter=owned_by_root)
+    return data.getvalue()
+
+
+def ar_member(name, content):
+    header = f"{name:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(content):<10}`\n".encode("ascii")
+    return header + content + (b"\n" if len(content) % 2 else b"")
+
+
+def write_deb(stage, artifact):
+    """The Debian package format: an ar archive of debian-binary, control.tar.gz and data.tar.gz, in that order."""
+    control = payload(stage / "DEBIAN", [stage / "DEBIAN/control"])
+    files = sorted(path for path in stage.rglob("*") if "DEBIAN" not in path.relative_to(stage).parts)
+    data = payload(stage, files)
+    with artifact.open("xb") as target:
+        target.write(b"!<arch>\n")
+        for name, content in (("debian-binary", b"2.0\n"), ("control.tar.gz", control), ("data.tar.gz", data)):
+            target.write(ar_member(name, content))
+
+
+def build(source, output):
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="collection-deb-", dir=output) as temporary:
+        stage = Path(temporary)
+        collection = stage / "usr/share/porelo-host/collection/ansible_collections/porelo/host"
+        collection.mkdir(parents=True)
+        version = unpack(source, collection)
+        copy(PACKAGE / "installation", stage / "usr/libexec/porelo-host/installation", 0o755)
+        copy(
+            PACKAGE / "org.porelo.host.installation.policy",
+            stage / "usr/share/polkit-1/actions/org.porelo.host.installation.policy",
+            0o644,
+        )
+        copy(collection / "LICENSE", stage / "usr/share/doc/porelo-host-collection/copyright", 0o644)
+        control = stage / "DEBIAN/control"
+        control.parent.mkdir()
+        control.write_text(
+            (PACKAGE / "control").read_text(encoding="utf-8").replace("@VERSION@", version), encoding="utf-8"
+        )
+        control.chmod(0o644)
+        for directory in (stage, *(path for path in stage.rglob("*") if path.is_dir())):
+            directory.chmod(0o755)
+        artifact = output / f"porelo-host-collection_{version}_all.deb"
+        if artifact.exists():
+            raise ValueError(f"The package already exists: {artifact}")
+        metadata = control.read_text(encoding="utf-8")
+        if f"Package: porelo-host-collection\nVersion: {version}\n" not in metadata:
+            raise ValueError(f"Unexpected package metadata: {metadata}")
+        write_deb(stage, artifact)
+        print(f"OK    {artifact}: porelo-host-collection {version}, root-owned payload")
+        return artifact
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tarball", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        build(args.tarball, args.output)
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError) as error:
+        print(f"REFUSED: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

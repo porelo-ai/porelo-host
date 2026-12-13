@@ -57,6 +57,14 @@
   vars:
     base_account: "{{ matrix_account }}"
 
+- name: Record what the Matrix packages add to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: "{{ __matrix_packages }}"
+  when: porelo_host_installation == 'local'
+
 - name: Install the Matrix homeserver and transport packages from Porelo's repository
   ansible.builtin.apt:
     name: "{{ __matrix_packages }}"

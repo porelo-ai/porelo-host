@@ -1,0 +1,8 @@
+---
+- name: Take one feature out under a test root
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Take the feature out
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/remove_feature.yml

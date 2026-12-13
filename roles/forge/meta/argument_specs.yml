@@ -3,7 +3,7 @@ argument_specs:
   main:
     short_description: Forgejo and its registry behind Unix socket gates in rootless podman.
     description:
-      - Run in up's second play where the host setting porelo_host_forge is true.
+      - Run in up's second play where the inventory's porelo_host_features lists forge.
     options:
       forge_account:
         type: str
@@ -12,7 +12,7 @@ argument_specs:
       forge_runner_kvm:
         type: bool
         default: false
-        description: Whether the runner's account joins kvm; the inventory's porelo_host_kvm.
+        description: Whether the runner's account joins kvm; whether the inventory's porelo_host_features lists kvm.
       forge_runner_account:
         type: str
         default: porelo-runner

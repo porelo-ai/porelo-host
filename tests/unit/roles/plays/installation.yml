@@ -1,0 +1,12 @@
+---
+- name: Read the inventory's installation as up and down read it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run the playbooks' real installation checks
+        ansible.builtin.import_tasks: ../../../../playbooks/tasks/installation.yml
+
+      - name: Say the host name the run goes on with
+        ansible.builtin.debug:
+            msg: "name={{ porelo_host_name }} uid={{ __porelo_host_person_uid | default('none') }}"

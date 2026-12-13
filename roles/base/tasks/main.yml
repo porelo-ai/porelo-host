@@ -1,20 +1,17 @@
 ---
-- name: Read which system this is, where the play gathered no facts
-  ansible.builtin.setup:
-    gather_subset: [min]
-  when: ansible_facts['distribution'] is not defined
-
 - name: Load the variables of this system
-  ansible.builtin.include_vars: "{{ lookup('ansible.builtin.first_found', __base_vars_files) }}"
-  vars:
-    __base_vars_files:
-      files:
-        - "{{ ansible_facts['distribution'] }}-{{ ansible_facts['distribution_major_version'] }}.yml"
-      paths:
-        - "{{ role_path }}/vars"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/vars.yml"
 
 - name: Check the CPU before anything is installed
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/cpu.yml"
+
+# Before its packages, so a run that stops among them leaves a record a later removal finds.
+- name: Record that the kvm feature is being installed
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/feature.yml"
+  vars:
+    __base_feature: kvm
+    __base_feature_state: installing
+  when: base_kvm | bool
 
 - name: Install the packages
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/install.yml"
@@ -24,6 +21,8 @@
 
 - name: Restrict SSH and seed the host admin's access before reloading
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/ssh.yml"
+  when: porelo_host_installation == 'host'
 
 - name: Leave only SSH on the public interfaces
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/firewall.yml"
+  when: porelo_host_installation == 'host'

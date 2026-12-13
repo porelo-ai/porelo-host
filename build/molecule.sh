@@ -50,8 +50,8 @@ if [ -n "$images" ]; then
 fi
 
 # --- the acceptance tooling, handed over from a checked build -------------------------------------------------------
-# The measuring scenario makes no pool, so it needs none handed over.
-if [ "$scenario" = measure ]; then pool_default=off; else pool_default=on; fi
+# The measuring scenario and a local installation make no pool, so they need none handed over.
+case "$scenario" in measure | local) pool_default=off ;; *) pool_default=on ;; esac
 pool_check=${PORELO_HOST_MOLECULE_POOL:-$pool_default}
 case "$pool_check" in on|off) ;; *) fail 'PORELO_HOST_MOLECULE_POOL must be on or off' ;; esac
 kvm_check=${PORELO_HOST_MOLECULE_KVM:-on}

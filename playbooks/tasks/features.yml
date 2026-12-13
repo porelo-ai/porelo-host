@@ -1,0 +1,32 @@
+---
+# The features up installs, from inventory version 3's porelo_host_features (doc/installation.md); version 2's switches
+# stop the run by name, so an older inventory is never read as one that asks for nothing.
+- name: Stop on version 2's feature switches
+  ansible.builtin.assert:
+    that: __porelo_host_switches_given | length == 0
+    fail_msg: >-
+      {{ __porelo_host_switches_given | join(', ') }} belong to inventory version 2; list the features in
+      porelo_host_features instead
+    quiet: true
+  vars:
+    __porelo_host_switches_given: >-
+      {{ query('ansible.builtin.varnames', '^porelo_host_(forge|kvm|room)$') }}
+
+- name: Stop on a feature list that names an unknown feature, one twice, or the pool without what it needs
+  ansible.builtin.assert:
+    that:
+      - porelo_host_features is defined
+      - porelo_host_features is sequence
+      - porelo_host_features is not string and porelo_host_features is not mapping
+      - porelo_host_features | reject('in', __porelo_host_feature_names) | list | length == 0
+      - porelo_host_features | unique | list | length == porelo_host_features | length
+      - "'vm-pool' not in porelo_host_features or ('forge' in porelo_host_features and 'kvm' in porelo_host_features)"
+      - ('vm-pool' in porelo_host_features) == (porelo_host_vm_pool is defined)
+    fail_msg: >-
+      porelo_host_features must list each of {{ __porelo_host_feature_names | join(', ') }} at most once, vm-pool only
+      with forge and kvm, and porelo_host_vm_pool exactly when it lists vm-pool; got
+      {{ porelo_host_features | to_json if porelo_host_features is defined else 'undefined' }} and porelo_host_vm_pool
+      {{ 'set' if porelo_host_vm_pool is defined else 'unset' }}
+    quiet: true
+  vars:
+    __porelo_host_feature_names: [matrix, forge, kvm, vm-pool, filter]

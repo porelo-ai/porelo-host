@@ -12,7 +12,7 @@ def run_down(tmp_path, people_dir, **given):
     program.chmod(0o755)
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
-        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
+        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 3\n    porelo_host_installation: host\n"
         "    porelo_host_name: alpha\n"
     )
     done = subprocess.run(
@@ -57,7 +57,12 @@ def test_down_refuses_teardown_while_people_hold_memberships(tmp_path):
     assert code == 2, output
     plan = next(line for line in lines if line["state"] == "plan")
     texts = [step["text"].lower() for step in plan["steps"]]
-    assert "central" in texts[0] and "people" in texts[0], f"down must check work and people first: {plan}"
+    # Only the features' locks, which change nothing of the host, come before the check of work and people.
+    first = next(i for i, text in enumerate(texts) if "central" in text and "people" in text)
+    assert texts[:first] in (
+        [],
+        ["taking the features' locks for the run"],
+    ), f"down must check work and people first: {plan}"
     started = [line["task"] for line in lines if line["state"] == "started"]
     work = next(i for i, task in enumerate(started) if "not at its central forge" in task)
     people = next(i for i, task in enumerate(started) if "still holds a membership" in task)

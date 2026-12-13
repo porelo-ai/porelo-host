@@ -1,0 +1,38 @@
+---
+# The forge taken out, keeping nothing, refused first while any project's work on it is not at its central forge;
+# that check alone, without the pause of the organization's follow a whole host's down takes.
+- name: Read whether the machine has projects to check
+  ansible.builtin.stat:
+    path: /etc/porelo-host/projects
+  register: __porelo_host_forge_projects
+
+- name: Stop while any project's work on the forge is not at its central forge
+  ansible.builtin.command:
+    argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, project, give-back-check]
+  changed_when: false
+  when: __porelo_host_forge_projects.stat.exists
+
+- name: Record that the forge feature is being taken out
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: feature
+  vars:
+    __base_feature: forge
+    __base_feature_state: removing
+
+- name: Stop the forge, keeping nothing
+  ansible.builtin.include_role:
+    name: porelo.host.forge
+    tasks_from: down
+  vars:
+    porelo_host_step:
+      text: Stopping the forge
+      seconds: 10
+
+- name: Take the forge feature's lock file and record away
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: feature
+  vars:
+    __base_feature: forge
+    __base_feature_state: absent

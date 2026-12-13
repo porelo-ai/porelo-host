@@ -1,0 +1,10 @@
+---
+- name: Refuse a removal with a message the callback cannot read
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Refuse with plain words
+        ansible.builtin.fail:
+            msg: held by somebody
+        tags: [porelo_host_held]

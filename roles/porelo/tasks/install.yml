@@ -71,7 +71,8 @@
     group: root
     mode: "0644"
 
-# What porelo-setup.sh always installs: Porelo, its message filter and rootless networking. The people's accounts
+# What porelo-setup.sh installs: Porelo, rootless networking and, where the inventory lists the filter feature, the
+# message filter. The people's accounts
 # are made by the host program, each with its own subordinate ID range, which the script would give them alike.
 # Always refreshed, since the repository's newest index is what the pinned versions are asked of.
 - name: install | Refresh the package index, now that Porelo's repository is named
@@ -81,11 +82,26 @@
   vars:
     base_apt_valid_seconds: 0
 
-- name: install | Install Porelo from it, with its filter and rootless networking
+# The message filter stays with Porelo on the way back, so it is never recorded, though porelo recommends it.
+- name: install | Record what Porelo's packages add to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: >-
+      {{ __porelo_pinned_programs + __porelo_newest_programs
+         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+    base_added_kept: [porelo-message-sluice-filter]
+  when:
+    - porelo_host_installation == 'local'
+    - porelo_local_packages | length == 0
+
+- name: install | Install Porelo from it, with rootless networking and any filter
   ansible.builtin.apt:
     name: >-
       {{ __porelo_pinned_programs
-         + ['porelo-message-sluice-filter', 'uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else [])
+         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
     state: present
   timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
   register: __porelo_host_apt_tried
@@ -130,6 +146,21 @@
     quiet: true
   when: porelo_local_packages | length > 0
 
+# As above: the filter is never recorded.
+- name: install | Record what the handed-over packages add to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: >-
+      {{ (__porelo_local_packages.files | map(attribute='path') | sort | list)
+         + __porelo_pinned_programs + __porelo_newest_programs
+         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+    base_added_kept: [porelo-message-sluice-filter]
+  when:
+    - porelo_host_installation == 'local'
+    - porelo_local_packages | length > 0
+
 # The apt module accepts one local archive, but their dependencies must be resolved in one transaction.
 - name: install | Install local Porelo packages together with their dependencies
   ansible.builtin.command:  # noqa: command-instead-of-module
@@ -137,7 +168,8 @@
       {{ ['apt-get', 'install', '-y', '-qq', '--allow-downgrades', '--no-remove']
          + (__porelo_local_packages.files | map(attribute='path') | sort | list)
          + __porelo_pinned_programs + __porelo_newest_programs
-         + ['porelo-message-sluice-filter', 'uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else [])
+         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
   environment:
     DEBIAN_FRONTEND: noninteractive
   register: __porelo_host_apt_tried
@@ -214,18 +246,21 @@
   ansible.builtin.command: apt-cache showpkg porelo-agent
   register: __porelo_agent_catalogue
   changed_when: false
+  when: porelo_host_installation == 'host'
 
 - name: install | Name the published agents
   ansible.builtin.set_fact:
     __porelo_agents: >-
       {{ (__porelo_agent_catalogue.stdout.split('Reverse Provides:') + [''])[1].splitlines()
          | map('trim') | reject('equalto', '') | map('split') | map('first') | unique | sort }}
+  when: porelo_host_installation == 'host'
 
 - name: install | Refuse a repository that publishes no agent
   ansible.builtin.assert:
     that: __porelo_agents | length > 0
     fail_msg: "the repository {{ porelo_repository_url }} {{ porelo_distribution }} publishes no porelo-agent"
     quiet: true
+  when: porelo_host_installation == 'host'
 
 - name: install | Install every published agent
   ansible.builtin.apt:
@@ -236,6 +271,7 @@
   retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   until: __porelo_host_apt_settled
+  when: porelo_host_installation == 'host'
 
 - name: install | Install the build reader for the host's forge
   ansible.builtin.apt:
@@ -246,7 +282,9 @@
   retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   until: __porelo_host_apt_settled
-  when: porelo_host_forge | default(false) | bool
+  when:
+    - porelo_host_installation == 'host'
+    - "'forge' in porelo_host_features | default([])"
 
 # The host's settings and stop files live here; the directory itself holds no secret.
 - name: install | Make the directory of the host's settings
@@ -258,11 +296,12 @@
     mode: "0755"
 
 # The packaged host program reads its factors and day bounds here alone and hands the line on to each Porelo program
-# it starts.
-- name: install | Write the host's time factors and day bounds for the host program
+# it starts; every program reads the installation's kind here (doc/installation.md).
+- name: install | Write the installation's kind, the host's time factors and day bounds for the host program
   ansible.builtin.copy:
     content: >-
-      {{ {'limits': __porelo_host_limits_line,
+      {{ {'installation': porelo_host_installation,
+          'limits': __porelo_host_limits_line,
           'certificate_days': __porelo_host_days.certificate_days | int,
           'lent_token_days': __porelo_host_days.lent_token_days | int} | to_nice_yaml(indent=2) }}
     dest: /etc/porelo-host/host.yml

@@ -14,3 +14,7 @@
 
 - name: Prepare the Matrix gate, install its socket and check it
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/gate.yml"
+
+- name: Hold the local person's Matrix port on both loopbacks
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/local_port.yml"
+  when: porelo_host_installation == 'local'

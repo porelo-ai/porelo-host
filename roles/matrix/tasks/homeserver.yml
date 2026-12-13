@@ -76,3 +76,41 @@
 
 - name: Restart the Matrix homeserver now if its settings changed
   ansible.builtin.meta: flush_handlers
+
+- name: Check that the Matrix homeserver stays active
+  when: not ansible_check_mode
+  tags: matrix_homeserver_health
+  block:
+    - name: Wait for porelo-matrix-homeserver.service to become active
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-active, porelo-matrix-homeserver.service]
+      become: true
+      become_user: "{{ matrix_account }}"
+      environment: "{{ __matrix_environment }}"
+      register: __matrix_homeserver_state
+      changed_when: false
+      until: __matrix_homeserver_state.rc == 0 and __matrix_homeserver_state.stdout | trim == 'active'
+      retries: "{{ (5 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+      delay: "{{ (1 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+
+    # A successful start can precede an immediate exit, so an active answer needs a later check.
+    - name: Let the Matrix homeserver settle before checking it again
+      ansible.builtin.wait_for:
+        timeout: "{{ (3 * __porelo_host_limits.polling | float) | round(6) | round(0, 'ceil') | int }}"
+
+    - name: Check porelo-matrix-homeserver.service again after settling
+      ansible.builtin.command:
+        argv: [systemctl, --user, is-active, porelo-matrix-homeserver.service]
+      become: true
+      become_user: "{{ matrix_account }}"
+      environment: "{{ __matrix_environment }}"
+      register: __matrix_homeserver_state
+      changed_when: false
+      failed_when: __matrix_homeserver_state.rc != 0 or __matrix_homeserver_state.stdout | trim != 'active'
+  rescue:
+    - name: Stop when the Matrix homeserver does not stay active
+      ansible.builtin.fail:
+        msg: >-
+          porelo-matrix-homeserver.service did not stay active;
+          last state: {{ __matrix_homeserver_state.stdout | default('', true) | trim | default('unknown', true) }};
+          {{ __matrix_homeserver_state.stderr | default('') | trim }}

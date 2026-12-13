@@ -80,9 +80,22 @@ def test_roles_ship_only_the_stated_program_exceptions():
     assert offenders == [], "Unpackaged host files:\n" + "\n".join(offenders)
 
 
-def sudoers_lines():
+def sudoers_lines(installation="host"):
+    """The rendered rule file, without its managed-by comment."""
     path = ROOT / "roles/porelo/templates/porelo-host-person.sudoers.j2"
-    return [line.strip() for line in path.read_text().splitlines() if line.strip() and not line.startswith(("#", "{{"))]
+    text = "\n".join(line for line in path.read_text().splitlines() if not line.startswith("{{"))
+    rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(text)
+    lines = rendered.render(porelo_host_installation=installation).splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+
+
+def test_people_on_a_local_installation_have_only_the_forge_and_follow_rules():
+    """Prevent a local installation's person gaining a host's task commands through its forge's sudo rule."""
+    rules = [line for line in sudoers_lines("local") if not line.startswith("Defaults")]
+    assert sorted(rules) == sorted(
+        f"%porelo-people ALL=(root) NOPASSWD: /usr/sbin/porelo-host {verb}"
+        for verb in ("forge issue-token", "forge lend-token", 'org follow-now ""')
+    )
 
 
 def test_people_have_exactly_the_seven_packaged_sudo_rules():

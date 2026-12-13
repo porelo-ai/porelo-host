@@ -4,7 +4,7 @@
 forge_account: porelo-forge
 forge_runner_account: porelo-runner
 # A job may drive a VM only on a host that asked for KVM.
-forge_runner_kvm: "{{ porelo_host_kvm | default(false) }}"
+forge_runner_kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
 
 # A directory on the host holding pinned images as OCI archives, each named <digest>.tar by its sha256 digest; an image
 # whose archive is there is loaded instead of pulled. Empty pulls every image from its registry.

@@ -99,7 +99,7 @@ takes it away, and the developers' stub tasks start with `--yes`, uncertified. A
 until the machine has been inspected and its leftovers removed. The result's directory is checked before any cycle starts, and the file appears only at the end.
 The generated inventory
 is private, contains only fixed local settings and the selected forge and room booleans, and is removed on exit.
-`porelo_host_room` defaults to true in normal `up`; the measuring inventory turns it off for shapes without a room. That shape is the run's: a host
+The measuring inventory lists `matrix` in `porelo_host_features` only for shapes with a room. That shape is the run's: a host
 with people needs its room. Only an idle host is read: nothing here takes a run past the capacity check, so a shape the check refuses says so.
 
 Each reading pauses for five seconds, then requires three consecutive observations of the top slices' and the host's memory, in use and with cache, within one percent or

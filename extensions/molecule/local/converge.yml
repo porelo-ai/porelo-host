@@ -1,0 +1,184 @@
+---
+# Does on the VM what the root entry's `full --person` does on a person's own machine: Ubuntu's own ansible-core, the
+# collection from its tarball, and `up` for a local installation with the Matrix feature and the filter. The person is
+# an ordinary login of uid 1000 or more with its own user manager running, as a laptop's is.
+- name: Converge a local installation
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    converge_tarball: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_TARBALL') }}"
+    converge_packages: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_PACKAGES') }}"
+    converge_host_version: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_PACKAGE_VERSION') }}"
+    converge_remote_packages: >-
+      /root/porelo-packages-{{ lookup('ansible.builtin.file', converge_packages ~ '/SHA256SUMS') | hash('sha256') }}
+    converge_fetch: "{{ playbook_dir }}/../../../.github/actions/porelo-fetch/"
+    converge_person: molperson
+  tasks:
+    - name: Copy the shared download scripts onto the VM
+      ansible.builtin.copy:
+        src: "{{ converge_fetch }}"
+        dest: /usr/local/lib/porelo-fetch/
+        owner: root
+        group: root
+        mode: "u=rwX,go=rX"
+        directory_mode: "0755"
+
+    - name: Point apt at the shared Ubuntu mirror lists
+      ansible.builtin.command:
+        cmd: bash /usr/local/lib/porelo-fetch/porelo-packages.sh mirrors ubuntu-26.04
+      changed_when: false
+
+    - name: Install Ubuntu's own ansible-core
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          exec </dev/null
+          export DEBIAN_FRONTEND=noninteractive
+          . /usr/local/lib/porelo-fetch/pinned.sh
+          pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
+          pinned_retry "ansible-core" apt-get install -y -qq ansible-core
+        executable: /bin/bash
+        creates: /usr/bin/ansible-playbook
+      timeout: 1800
+
+    - name: Copy the collection's tarball onto the machine
+      ansible.builtin.copy:
+        src: "{{ converge_tarball }}"
+        dest: /root/porelo-host.tar.gz
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Install the collection from that tarball
+      ansible.builtin.command:
+        cmd: ansible-galaxy collection install --force /root/porelo-host.tar.gz
+      changed_when: true
+
+    - name: Copy the local packages before up installs anything
+      ansible.builtin.copy:
+        src: "{{ converge_packages }}/"
+        dest: "{{ converge_remote_packages }}/"
+        owner: root
+        group: root
+        mode: "0600"
+        directory_mode: "0700"
+
+    - name: Read the local Porelo version when supplied
+      ansible.builtin.set_fact:
+        converge_porelo_version: >-
+          {{ lookup('ansible.builtin.file', converge_packages ~ '/porelo.version', errors='ignore')
+             | default('', true) | trim }}
+
+    # The person's own login, with its user manager running as at a desktop login, so the check reads its delegation.
+    - name: Make the person's login
+      ansible.builtin.user:
+        name: "{{ converge_person }}"
+        uid: 1500
+        shell: /bin/bash
+        create_home: true
+
+    - name: Keep the person's user manager running
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ converge_person }}"]
+        creates: /var/lib/systemd/linger/{{ converge_person }}
+
+    - name: Wait for the person's user manager
+      ansible.builtin.command:
+        argv: [systemctl, is-active, user@1500.service]
+      register: converge_manager
+      until: converge_manager.stdout == 'active'
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Read the machine's own name before up
+      ansible.builtin.command:
+        cmd: hostname
+      register: converge_name_before
+      changed_when: false
+
+    - name: Keep the machine's own name for verify
+      ansible.builtin.copy:
+        dest: /root/local-name-before
+        content: "{{ converge_name_before.stdout }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Write the v3 inventory of the person's local installation
+      ansible.builtin.copy:
+        dest: /root/porelo-host-inventory.yml
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          all:
+            hosts:
+              localhost:
+            vars:
+              porelo_host_inventory_version: 3
+              porelo_host_installation: local
+              porelo_host_person: {{ converge_person }}
+              porelo_host_distribution: snapshots
+              porelo_local_packages: {{ converge_remote_packages | to_json }}
+              porelo_host_version: {{ converge_host_version | to_json }}
+          {% if converge_porelo_version | length > 0 %}
+              porelo_version: {{ converge_porelo_version | to_json }}
+          {% endif %}
+              porelo_host_features: [matrix, filter]
+
+    # The package the window's root entry comes in, built from the very tarball under test.
+    - name: Build the collection's package from the tarball
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/../../../build/build-collection-deb.py"
+          - "{{ converge_tarball }}"
+          - "{{ converge_tarball | dirname }}/collection-deb"
+        creates: "{{ converge_tarball | dirname }}/collection-deb"
+      delegate_to: localhost
+      become: false
+
+    - name: Find the collection's package
+      ansible.builtin.find:
+        paths: "{{ converge_tarball | dirname }}/collection-deb"
+        patterns: porelo-host-collection_*_all.deb
+      register: converge_collection_deb
+      delegate_to: localhost
+      become: false
+
+    - name: Copy the collection's package onto the machine
+      ansible.builtin.copy:
+        src: "{{ converge_collection_deb.files[0].path }}"
+        dest: /root/porelo-host-collection.deb
+        owner: root
+        group: root
+        mode: "0600"
+
+    # The minimal installation a person's machine has before the window installs anything: Porelo from its package,
+    # and the collection's package with the root entry beside it.
+    - name: Install Porelo and the root entry's package as the minimal installation
+      ansible.builtin.command:
+        argv:
+          - apt-get
+          - install
+          - -y
+          - -qq
+          - "{{ converge_remote_packages }}/porelo-providers.deb"
+          - "{{ converge_remote_packages }}/porelo.deb"
+          - /root/porelo-host-collection.deb
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      changed_when: true
+
+    - name: Run up for the local installation, its steps as JSON lines
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail && ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up
+          | tee /root/local-up.lines
+        executable: /bin/bash
+      environment:
+        ANSIBLE_STDOUT_CALLBACK: porelo.host.lines
+        LC_ALL: C.UTF-8
+      changed_when: true

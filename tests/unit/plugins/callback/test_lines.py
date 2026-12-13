@@ -10,15 +10,20 @@ import pytest
 PLAYS = Path(__file__).parent / "plays"
 
 
-def run(play, *, traceback=False, extra_vars=None, inventory="localhost,", lines_file=None, raw=False):
+def run(play, *, traceback=False, extra_vars=None, inventory="localhost,", lines_file=None, raw=False, plan_only=False):
     """Runs a play with the callback and returns its exit code and its stdout as parsed lines."""
     environment = dict(os.environ, ANSIBLE_STDOUT_CALLBACK="porelo.host.lines", ANSIBLE_NOCOLOR="1")
     environment.pop("PORELO_HOST_LINES_FILE", None)
+    environment.pop("PORELO_HOST_PLAN_ONLY", None)
+    if plan_only:
+        environment["PORELO_HOST_PLAN_ONLY"] = "1"
     if lines_file is not None:
         environment["PORELO_HOST_LINES_FILE"] = str(lines_file)
     if traceback:
         environment["ANSIBLE_DISPLAY_TRACEBACK"] = "always"
     command = ["ansible-playbook", "-i", str(inventory), str(PLAYS / play)]
+    if plan_only:
+        command.extend(["--check", "--skip-tags", "all,always"])
     if extra_vars is not None:
         command.extend(["-e", json.dumps(extra_vars)])
     done = subprocess.run(
@@ -381,7 +386,7 @@ def test_a_named_lines_file_holds_every_line_of_the_run_for_root_alone(tmp_path)
     code, lines, output = run("steps.yml", lines_file=named)
     assert code != 0 and lines, output
     assert [json.loads(line) for line in named.read_text().splitlines()] == lines, output
-    assert named.stat().st_mode & 0o777 == 0o600, oct(named.stat().st_mode)
+    assert named.stat().st_mode & 0o777 == 0o640, oct(named.stat().st_mode)
     assert named.parent.stat().st_mode & 0o777 == 0o700, oct(named.parent.stat().st_mode)
     assert "planted-secret-value" not in named.read_text(), "the no_log task's message must not reach the file"
 
@@ -413,3 +418,130 @@ def test_a_lines_file_in_a_directory_others_may_enter_stops_the_run(tmp_path):
     assert code != 0, output
     assert str(shared / "one.lines") in output, output
     assert not (shared / "one.lines").exists()
+
+
+# The root entry's runs directory is root:sudo 2750, so the machine's administrators follow a run without root.
+def test_a_lines_file_in_a_directory_its_group_may_enter_is_read_by_that_group(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    runs.chmod(0o2750)
+    named = runs / "one.lines"
+    code, lines, output = run("steps.yml", lines_file=named)
+    assert code != 0 and lines, output
+    assert named.stat().st_mode & 0o777 == 0o640, oct(named.stat().st_mode)
+    assert named.stat().st_gid == runs.stat().st_gid
+
+
+# A directory its group may write would let that group plant a name before the run.
+def test_a_lines_file_in_a_directory_its_group_may_write_stops_the_run(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o2770)
+    code, _, output = run("steps.yml", lines_file=shared / "one.lines", raw=True)
+    assert code != 0, output
+    assert str(shared / "one.lines") in output, output
+    assert not (shared / "one.lines").exists()
+
+
+def lines_module():
+    """The callback's module, loaded from its file, for the parts a run as root alone reaches."""
+    import importlib.util
+
+    path = Path(__file__).parents[4] / "plugins" / "callback" / "lines.py"
+    spec = importlib.util.spec_from_file_location("porelo_host_lines", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# One change of the installation at a time: a second run waits, saying so, until the first ends.
+def test_a_second_run_waits_for_the_installation_lock_and_says_so(tmp_path):
+    import fcntl
+    import threading
+
+    module = lines_module()
+    lock = tmp_path / "porelo-host" / "installation.lock"
+    first = module.installation_lock(str(lock), lambda: None)
+    said = []
+    taken = []
+    second = threading.Thread(target=lambda: taken.append(module.installation_lock(str(lock), lambda: said.append(1))))
+    second.start()
+    second.join(timeout=2)
+    assert second.is_alive() and said == [1] and taken == []
+    os.close(first)
+    second.join(timeout=10)
+    assert not second.is_alive() and len(taken) == 1
+    with open(lock) as probe:
+        with pytest.raises(BlockingIOError):
+            fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    os.close(taken[0])
+    assert lock.parent.stat().st_mode & 0o777 == 0o755 and lock.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_free_installation_lock_is_taken_without_a_word(tmp_path):
+    module = lines_module()
+    said = []
+    held = module.installation_lock(str(tmp_path / "installation.lock"), lambda: said.append(1))
+    os.close(held)
+    assert said == []
+
+
+# A refused removal names its holders in one line, so the window shows them with nothing to go on.
+def test_a_held_removal_is_one_held_line_naming_every_holder():
+    code, lines, output = run("held.yml")
+    assert code != 0, output
+    assert lines[-1] == {
+        "v": 1,
+        "state": "held",
+        "feature": "forge",
+        "holders": [
+            {
+                "holder": "porelod",
+                "user": "alice",
+                "pid": 4242,
+                "start": 1,
+                "since": "2026-12-13T08:00:00Z",
+                "why": "lends a forge token to one task",
+            }
+        ],
+    }, output
+    assert not [line for line in lines if line.get("state") == "failed"], output
+
+
+def test_a_removal_that_cannot_check_is_one_unchecked_line_saying_why():
+    code, lines, output = run("unchecked.yml")
+    assert code != 0, output
+    assert lines[-1] == {"v": 1, "state": "unchecked", "feature": "matrix", "msg": "the lock file is missing"}, output
+
+
+# A refusal the callback cannot read is never shown as held: it stays a failed step with its words.
+def test_a_held_refusal_it_cannot_read_stays_a_failed_step():
+    code, lines, output = run("held-unreadable.yml")
+    assert code != 0, output
+    assert lines[-1]["state"] == "failed" and "held by somebody" in lines[-1]["msg"], output
+
+
+# Check mode alone allows check_mode: false tasks, including ones tagged always, to change the host.
+def test_plan_only_stops_before_even_an_always_task_that_overrides_check_mode(tmp_path):
+    marker = tmp_path / "marker"
+    code, lines, output = run("plan-only.yml", extra_vars={"plan_marker": str(marker)}, plan_only=True)
+    assert code == 0, output
+    assert [item["state"] for item in lines] == ["plan"], output
+    assert lines[0]["steps"] == [{"task": "Write a harmless marker", "text": "Checking the plan"}]
+    assert not marker.exists(), "plan must not run even check_mode: false tasks tagged always"
+
+
+# A plan changes nothing, so it waits for no change of the installation and holds up none.
+@pytest.mark.parametrize("plan_only", [False, True])
+def test_only_a_run_that_changes_the_installation_takes_its_lock_as_root(tmp_path, monkeypatch, plan_only):
+    module = lines_module()
+    lock = tmp_path / "installation.lock"
+    monkeypatch.setattr(module, "INSTALLATION_LOCK", str(lock))
+    monkeypatch.setattr(module.os, "geteuid", lambda: 0)
+    monkeypatch.delenv("PORELO_HOST_LINES_FILE", raising=False)
+    monkeypatch.setenv("PORELO_HOST_PLAN_ONLY", "1" if plan_only else "0")
+    callback = module.CallbackModule()
+    assert (callback._installation is None) == plan_only
+    assert lock.exists() != plan_only
+    if callback._installation is not None:
+        os.close(callback._installation)

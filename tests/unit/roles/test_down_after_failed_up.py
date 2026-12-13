@@ -8,7 +8,7 @@ def test_down_goes_through_when_up_made_nothing(tmp_path):
     # As after an up that base's CPU check stopped: no account of the forge or the homeserver.
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
-        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
+        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 3\n    porelo_host_installation: host\n"
         "    porelo_host_name: alpha\n"
     )
     done = subprocess.run(

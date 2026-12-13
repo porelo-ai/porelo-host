@@ -24,3 +24,9 @@ up; remote package directories are keyed by its manifest to prevent old artifact
 of the same version, from Porelo's repository, signed by the key with the role's pinned digest and fingerprint, for a
 Molecule run with no local hand-over, as GitHub's runner has none; it prints the `porelo-host` package for
 `PORELO_HOST_DEB`.
+
+`build-collection-deb.py <collection.tar.gz> <output-directory>` builds `porelo-host-collection` with the runner's
+`dpkg-deb`, without installing it. It reads the version from the tarball's manifest, maps `-snapshot` to Debian's
+`~snapshot`, rejects links and paths outside the collection, and gives every payload member root ownership. The
+package adds the fixed installation entry and its polkit action from `../packages/porelo-host-collection/`.
+A release attaches the Debian package beside the tarball, with its digest in `SHA256SUMS`.

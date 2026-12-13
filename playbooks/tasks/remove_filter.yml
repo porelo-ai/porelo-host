@@ -1,0 +1,56 @@
+---
+# The message filter taken out by its package, only when the run says it knows that is unsafe. The package's own
+# removal hook takes the filter's lock and refuses while it is held (75) or when it cannot check it (69), so a refusal
+# names the holders as Porelo reads them.
+- name: Refuse to take the message filter out without the confirmation that it is unsafe
+  ansible.builtin.fail:
+    msg: >-
+      taking the message filter out lets messages reach the agents unscreened; it is taken out only with
+      porelo_host_filter_unsafe_confirmed true
+  when: not porelo_host_filter_unsafe_confirmed | default(false) | bool
+
+- name: Remove the message filter's package, refused while held
+  vars:
+    __porelo_host_filter_held: >-
+      {{ ((__porelo_host_filter_holders.stdout | from_json).features | default([{}]) | first).holders | default([])
+         if __porelo_host_filter_holders.rc | default(1) == 0
+            and __porelo_host_filter_holders.stdout | default('') is match('[ ]*[{]') else [] }}
+    __porelo_host_filter_words: >-
+      {{ (__porelo_host_filter_failure.msg | default('')) ~ ' ' ~ (__porelo_host_filter_failure.stderr | default('')) }}
+  block:
+    - name: Remove the message filter's package
+      ansible.builtin.apt:
+        name: porelo-message-sluice-filter
+        state: absent
+      vars:
+        porelo_host_step:
+          text: Removing the message filter
+          seconds: 10
+  rescue:
+    - name: Keep what apt said
+      ansible.builtin.set_fact:
+        __porelo_host_filter_failure: "{{ ansible_failed_result }}"
+
+    - name: Read who holds the message filter, now its package refused to go
+      ansible.builtin.command:
+        argv: [porelo, feature, holders, filter, --json]
+      register: __porelo_host_filter_holders
+      changed_when: false
+      failed_when: false
+
+    - name: Refuse while the message filter is held, naming every holder
+      ansible.builtin.fail:
+        msg: "{{ {'feature': 'filter', 'holders': __porelo_host_filter_held} | to_json }}"
+      when: __porelo_host_filter_held | length > 0
+      tags: [porelo_host_held]
+
+    # The package's removal hook ends 69 when it cannot check the filter's lock; dpkg names that status.
+    - name: Refuse when the filter's lock cannot be checked
+      ansible.builtin.fail:
+        msg: "{{ {'feature': 'filter', 'msg': __porelo_host_filter_words | trim} | to_json }}"
+      when: __porelo_host_filter_words is search('exit status (69|75)')
+      tags: [porelo_host_unchecked]
+
+    - name: Stop when the message filter's package did not go
+      ansible.builtin.fail:
+        msg: "{{ __porelo_host_filter_words | trim }}"

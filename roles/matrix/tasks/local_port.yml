@@ -1,0 +1,152 @@
+---
+# A local installation's person reaches the gate through a port PID 1 holds on both loopback addresses from boot,
+# whether the person is logged in or not. The transport's package ships the template pair with no address; this
+# gives the person's instance its port and writes /etc/porelo-host/local.json last, so a present file means the
+# socket listens. A later up keeps the port the file holds.
+- name: local_port | Read whether the person's port is kept
+  ansible.builtin.stat:
+    path: /etc/porelo-host/local.json
+    follow: false
+  register: __matrix_local_file
+
+- name: local_port | Read the kept port
+  ansible.builtin.slurp:
+    src: /etc/porelo-host/local.json
+  register: __matrix_local_kept
+  when: __matrix_local_file.stat.exists
+
+- name: local_port | Stop on a kept file that is not the person's own
+  ansible.builtin.assert:
+    that:
+      - __matrix_local_file.stat.isreg and __matrix_local_file.stat.uid == 0 and __matrix_local_file.stat.gid == 0
+      - __matrix_local_record is mapping
+      - __matrix_local_record.keys() | sort == ['matrix_port', 'person']
+      - __matrix_local_record.person == porelo_host_person
+      - __matrix_local_record.matrix_port is integer
+      - 1024 <= __matrix_local_record.matrix_port <= 65535
+    fail_msg: >-
+      /etc/porelo-host/local.json must be root's own file holding person {{ porelo_host_person }} and a matrix_port
+      from 1024 to 65535, and nothing else
+    quiet: true
+  vars:
+    __matrix_local_record: "{{ __matrix_local_kept.content | b64decode | from_json }}"
+  when: __matrix_local_file.stat.exists
+
+- name: local_port | Read the TCP listeners
+  ansible.builtin.command:
+    argv: [ss, -Hltn]
+  register: __matrix_local_listeners
+  changed_when: false
+  check_mode: false
+
+- name: local_port | Keep the port, or take the lowest free one from 8448 to 8999
+  ansible.builtin.set_fact:
+    __matrix_local_port: >-
+      {{ (__matrix_local_kept.content | b64decode | from_json).matrix_port if __matrix_local_file.stat.exists
+         else __matrix_local_listeners.stdout | porelo.host.local_matrix_port }}
+
+- name: local_port | Read where the person's socket listens now
+  ansible.builtin.command:
+    argv: [systemctl, show, "porelo-matrix-client@{{ porelo_host_person }}.socket", --property=Listen, --value]
+  register: __matrix_local_socket
+  changed_when: false
+  check_mode: false
+
+# Right before writing: the port must be free on both loopback addresses, or held there by the person's socket alone.
+- name: local_port | Read the TCP listeners again
+  ansible.builtin.command:
+    argv: [ss, -Hltn]
+  register: __matrix_local_again
+  changed_when: false
+  check_mode: false
+
+- name: local_port | Stop on a port another listener took
+  ansible.builtin.assert:
+    that: >-
+      __matrix_local_port | int not in (__matrix_local_again.stdout | porelo.host.local_matrix_port(held=true))
+      or __matrix_local_addresses == __matrix_local_wanted
+    fail_msg: >-
+      port {{ __matrix_local_port }} is held by another listener on 127.0.0.1, ::1
+      or a wildcard{{ __matrix_local_hint }}
+    quiet: true
+  vars:
+    __matrix_local_hint: >-
+      {{ '' if __matrix_local_file.stat.exists else '; the port is taken from 8448 to 8999, so run up again' }}
+    __matrix_local_addresses: "{{ __matrix_local_socket.stdout | regex_findall('(\\S+) \\(Stream\\)') | sort }}"
+    __matrix_local_wanted: "{{ ['127.0.0.1:' ~ __matrix_local_port, '[::1]:' ~ __matrix_local_port] | sort }}"
+
+- name: local_port | Make the directory of the person's socket's setting
+  ansible.builtin.file:
+    path: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: local_port | Give the person's socket its port on both loopback addresses
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d/porelo-host.conf"
+    content: |
+      [Socket]
+      ListenStream=127.0.0.1:{{ __matrix_local_port }}
+      ListenStream=[::1]:{{ __matrix_local_port }}
+      BindIPv6Only=ipv6-only
+    owner: root
+    group: root
+    mode: "0644"
+  register: __matrix_local_setting
+
+# A changed port is no port of the file's while the socket moves, so the file goes first.
+- name: local_port | Take the kept port away while the socket changes
+  ansible.builtin.file:
+    path: /etc/porelo-host/local.json
+    state: absent
+  # Not a handler: the file must be gone before the socket below moves, not at the play's end.
+  when: __matrix_local_setting is changed  # noqa: no-handler
+
+- name: local_port | Reload systemd and start the person's socket, also at every boot
+  ansible.builtin.systemd_service:
+    name: "porelo-matrix-client@{{ porelo_host_person }}.socket"
+    daemon_reload: true
+    enabled: true
+    state: "{{ 'restarted' if __matrix_local_setting is changed else 'started' }}"
+
+- name: local_port | Read where the person's socket listens
+  ansible.builtin.command:
+    argv: [systemctl, show, "porelo-matrix-client@{{ porelo_host_person }}.socket", --property=Listen, --value]
+  register: __matrix_local_bound
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: local_port | Read the TCP listeners with the socket started
+  ansible.builtin.command:
+    argv: [ss, -Hltn]
+  register: __matrix_local_listening
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: local_port | Stop unless the socket listens on both loopback addresses
+  ansible.builtin.assert:
+    that:
+      - (__matrix_local_bound.stdout | regex_findall('(\\S+) \\(Stream\\)') | sort) == __matrix_local_wanted
+      - __matrix_local_listening.stdout is search(__matrix_local_listen ~ '127\\.0\\.0\\.1:' ~ __matrix_local_port
+                                                  ~ '\\s')
+      - __matrix_local_listening.stdout is search(__matrix_local_listen ~ '\\[::1\\]:' ~ __matrix_local_port ~ '\\s')
+    fail_msg: >-
+      porelo-matrix-client@{{ porelo_host_person }}.socket does not listen on 127.0.0.1:{{ __matrix_local_port }}
+      and [::1]:{{ __matrix_local_port }}
+    quiet: true
+  vars:
+    __matrix_local_wanted: "{{ ['127.0.0.1:' ~ __matrix_local_port, '[::1]:' ~ __matrix_local_port] | sort }}"
+    __matrix_local_listen: '(?m)^LISTEN\s+\S+\s+\S+\s+'
+  when: not ansible_check_mode
+
+- name: local_port | Write the person's port for Porelo, last
+  ansible.builtin.copy:
+    dest: /etc/porelo-host/local.json
+    content: "{{ __matrix_local_written | to_json(separators=[',', ':']) }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    __matrix_local_written: "{{ {'person': porelo_host_person, 'matrix_port': __matrix_local_port | int} }}"

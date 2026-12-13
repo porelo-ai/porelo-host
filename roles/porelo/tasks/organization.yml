@@ -78,7 +78,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: not (porelo_host_forge | default(false) | bool)
+  when: "'forge' not in porelo_host_features | default([])"
 
 # A re-rented host brings the identity it had: the organization's and the repositories' read keys and its SSH host
 # keys, which the host program writes in its own form. The file goes to the program on standard input alone and is

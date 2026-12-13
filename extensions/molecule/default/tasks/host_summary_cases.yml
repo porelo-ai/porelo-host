@@ -15,7 +15,7 @@
           ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up -e "$2" > "/root/summary-$1.lines"
           echo "$1 rc=$?"
       }
-      run room-off '{"porelo_host_room": false}'
+      run room-off '{{ {'porelo_host_features': verify_features | reject('equalto', 'matrix') | list} | to_json }}'
       {% if verify_forge == 'on' %}
       run shared-port '{"base_transport_port": 3001}'
       {% endif %}

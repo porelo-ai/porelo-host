@@ -116,11 +116,14 @@ jobs:
                       exit 1
                   }
 
-            - name: The digest next to the tarball
+            - name: The Debian collection package from the tarball
+              run: python3 build/build-collection-deb.py "target/porelo-host-$VERSION.tar.gz" target
+
+            - name: The digests next to the collection and Debian package
               run: |
                   set -eu
                   cd target
-                  sha256sum "porelo-host-$VERSION.tar.gz" > SHA256SUMS
+                  sha256sum "porelo-host-$VERSION.tar.gz" porelo-host-collection_*_all.deb > SHA256SUMS
                   sha256sum -c SHA256SUMS
 
             # The pointer the window's build reads, checked against the file and its digest before anything leaves.
@@ -129,7 +132,7 @@ jobs:
               run: |
                   set -eu
                   file=porelo-host-$VERSION.tar.gz
-                  digest=$(cut -d' ' -f1 target/SHA256SUMS)
+                  digest=$(awk -v file="$file" '$2 == file { print $1 }' target/SHA256SUMS)
                   python3 -c 'import json, sys; print(json.dumps(dict(zip(("version", "file", "sha256", "commit"), sys.argv[1:]))))' \
                       "$VERSION" "$file" "$digest" "$GITHUB_SHA" > target/latest.json
                   python3 build/check-snapshot.py target
@@ -140,6 +143,7 @@ jobs:
                   name: release
                   path: |
                       target/porelo-host-${{ env.VERSION }}.tar.gz
+                      target/porelo-host-collection_*_all.deb
                       target/SHA256SUMS
                       target/latest.json
                   if-no-files-found: error
@@ -184,13 +188,14 @@ jobs:
                   cd release
                   shopt -s nullglob dotglob
                   files=(*)
-                  [ "${#files[@]}" -eq 2 ] && [ -f "porelo-host-$VERSION.tar.gz" ] && [ -f SHA256SUMS ] \
-                      && [ ! -L "porelo-host-$VERSION.tar.gz" ] && [ ! -L SHA256SUMS ] || {
-                      echo "::error::expected only porelo-host-$VERSION.tar.gz and SHA256SUMS in release; found:"
+                  deb=porelo-host-collection_${VERSION}_all.deb
+                  [ "${#files[@]}" -eq 3 ] && [ -f "porelo-host-$VERSION.tar.gz" ] && [ -f SHA256SUMS ] \
+                      && [ -f "$deb" ] && [ ! -L "$deb" ] && [ ! -L "porelo-host-$VERSION.tar.gz" ] && [ ! -L SHA256SUMS ] || {
+                      echo "::error::expected porelo-host-$VERSION.tar.gz, $deb and SHA256SUMS in release; found:"
                       printf '    %s\n' "${files[@]}"
                       exit 1
                   }
-                  gh release create "$TAG" "porelo-host-$VERSION.tar.gz" SHA256SUMS \
+                  gh release create "$TAG" "porelo-host-$VERSION.tar.gz" "$deb" SHA256SUMS \
                       -R "$GITHUB_REPOSITORY" --verify-tag --title "porelo.host $VERSION" \
                       --notes "See [CHANGELOG.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)."
 
@@ -205,6 +210,10 @@ jobs:
                   tarballs=(porelo-host-*.tar.gz)
                   [ "${#tarballs[@]}" -eq 1 ] && [ -f latest.json ] && [ ! -L latest.json ] && [ ! -L "${tarballs[0]}" ] \
                       || { echo "::error::expected one tarball, SHA256SUMS and latest.json"; exit 1; }
+                  debs=(porelo-host-collection_*_all.deb)
+                  [ "${#debs[@]}" -eq 1 ] && [ -f "${debs[0]}" ] && [ ! -L "${debs[0]}" ] \
+                      || { echo "::error::expected one Debian collection package"; exit 1; }
+                  deb=${debs[0]}
                   file=${tarballs[0]}
                   grep -qF "\"file\": \"$file\"" latest.json || { echo "::error::latest.json does not name $file"; exit 1; }
                   if ! gh release view snapshot -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
@@ -218,13 +227,13 @@ jobs:
                   if printf '%s\n' "$assets" | grep -qx SHA256SUMS; then
                       gh release download snapshot -R "$GITHUB_REPOSITORY" -p SHA256SUMS -D ../old --clobber
                   fi
-                  { awk -v name="$file" '$2 != name' ../old/SHA256SUMS | tail -n 4; cat SHA256SUMS; } > ../SHA256SUMS
+                  { awk -v name="$file" -v deb="$deb" '$2 != name && $2 != deb' ../old/SHA256SUMS | tail -n 8; cat SHA256SUMS; } > ../SHA256SUMS
                   mv ../SHA256SUMS SHA256SUMS
                   grep -qF "  $file" SHA256SUMS || { echo "::error::SHA256SUMS lost $file"; exit 1; }
-                  gh release upload snapshot -R "$GITHUB_REPOSITORY" --clobber "$file"
+                  gh release upload snapshot -R "$GITHUB_REPOSITORY" --clobber "$file" "$deb"
                   gh release upload snapshot -R "$GITHUB_REPOSITORY" --clobber SHA256SUMS
                   gh release upload snapshot -R "$GITHUB_REPOSITORY" --clobber latest.json
-                  { printf '%s\n' "$assets" | grep -x 'porelo-host-.*\.tar\.gz' || true; } | while read -r asset; do
+                  { printf '%s\n' "$assets" | grep -E '^(porelo-host-.*\.tar\.gz|porelo-host-collection_.*_all\.deb)$' || true; } | while read -r asset; do
                       if ! awk -v name="$asset" '$2 == name { found = 1 } END { exit !found }' SHA256SUMS; then
                           gh release delete-asset snapshot "$asset" -R "$GITHUB_REPOSITORY" -y
                       fi

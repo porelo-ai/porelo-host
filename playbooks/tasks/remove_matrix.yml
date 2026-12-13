@@ -1,0 +1,26 @@
+---
+# The homeserver taken out, with its gate and account, while its lock is held for the run.
+- name: Record that the matrix feature is being taken out
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: feature
+  vars:
+    __base_feature: matrix
+    __base_feature_state: removing
+
+- name: Stop the Matrix homeserver and remove its account
+  ansible.builtin.include_role:
+    name: porelo.host.matrix
+    tasks_from: down
+  vars:
+    porelo_host_step:
+      text: Stopping the Matrix homeserver
+      seconds: 10
+
+- name: Take the matrix feature's lock file and record away
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: feature
+  vars:
+    __base_feature: matrix
+    __base_feature_state: absent

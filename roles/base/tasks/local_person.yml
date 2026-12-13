@@ -1,0 +1,24 @@
+---
+# A local installation's person joins the group its gates admit. The group and the membership are recorded before
+# each is made, so the way back takes out exactly these.
+- name: local_person | Record the group porelo-people before it is made
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
+  vars:
+    base_added_groups: [porelo-people]
+
+- name: local_person | Make the group porelo-people
+  ansible.builtin.group:
+    name: porelo-people
+    system: true
+
+- name: local_person | Record the person's membership before it is made
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
+  vars:
+    base_added_members: ["{{ porelo_host_person }}"]
+
+# It takes effect at the person's next login; a service PID 1 starts as the person carries it at once.
+- name: local_person | Put the person into porelo-people
+  ansible.builtin.user:
+    name: "{{ porelo_host_person }}"
+    groups: [porelo-people]
+    append: true

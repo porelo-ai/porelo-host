@@ -2,13 +2,14 @@
 
 `up`'s first task, and what the interface sends by ssh before it installs anything: `files/porelo-host-check`, Python's standard
 library alone, as Ansible itself is the first change. It reads and writes no file, and reports every finding at once.
-This pre-installation check is one of the four collection script exceptions; it does not need the host package.
+This pre-installation check is one of the permitted collection programs; it does not need the host package.
 
 ## Running it
 
     ssh <machine> python3 - --limits "$(cat limits.json)" --choices '{"kvm": false, "forge": true}' < porelo-host-check
 
-Choices: `kvm`, `forge`, `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `share_percent`
+Choices: `installation` (`local` or `host`, unset a host), `person_uid` (a local installation's person's uid), `kvm`,
+`forge`, `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `share_percent`
 (`porelo_host_work_share`, unset the limits' half). Each is optional.
 `--no-network` leaves the `reach_` findings `unknown`. `--time-limits <line>` takes Porelo's limits line, as `up` sends it: its probes and the reachability
 questions wait `services` times their 5 and 10 seconds, a failed connection is tried `retries` times 3 times, `retries` times 2 seconds
@@ -26,8 +27,9 @@ offer before renting too. The form of the answer is in [What a program reads](..
 | `cloud_init`, `packages_free` | the image has finished; no package run is under way; `up` waits up to 5 minutes for one to end, as Ubuntu starts its own daily, and the interface's one look does not |
 | `cpus`, `memory` | the machine says |
 | `virtualization` | `vmx` or `svm`, only with `kvm` |
-| `cgroup`, `delegated` | cgroup v2's `cpu`, `memory`, `pids`, delegated to a user by systemd's default |
-| `route`, `address`, `host_key` | an IPv4 default route, the address it sends from; an ed25519 host key |
+| `systemd` | systemd as PID 1, only on a local installation; in WSL, `systemd=true` under `[boot]` in `/etc/wsl.conf` |
+| `cgroup`, `delegated` | cgroup v2's `cpu`, `memory`, `pids`, delegated to a user by systemd's default; on a local installation to the person's own user manager, which fails rather than being read later when systemd cannot say |
+| `route`, `address`, `host_key` | an IPv4 default route, the address it sends from; on a host, an ed25519 host key |
 | `reach_<host>`, one for each | TCP to what the run fetches from, the machine's own package sources too; nothing is sent, and all share one clock; a refused or failed connection is tried again, 3 tries 2 s apart, each try named in the finding, so only a target that failed every try fails |
 | `reach_<host>` with a file `limits.json` names in `reach.held` | also passes while the host does not answer when that file is already on the machine, and its finding says so |
 | `reach_mirror+file:<list>`, one for each | the mirrors an apt mirror list in the sources names, on the same clock; it passes when one answers, as apt goes on to the next, and fails when the list is missing or names none |
@@ -39,7 +41,7 @@ offer before renting too. The form of the answer is in [What a program reads](..
 ## What it cannot know
 
 - That KVM works: a flag does not show a firmware that has it off, and `/dev/kvm` may need a module, loading which is a change. `base` asks KVM after installing.
-- The account's own controllers, as the account is made later: `base`'s `controllers` still asks then.
+- A host's accounts' own controllers, as the accounts are made later: `base`'s `controllers` still asks then.
 - That a port this host's own forge recorded is still the forge's, on a later `up`: its socket unit says then.
 - A store's bucket, as its keys come at the person's step.
 - That the packages install, or an image pulls.

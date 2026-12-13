@@ -1,0 +1,11 @@
+---
+- name: Check the Matrix homeserver after its start
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run the role's real homeserver check
+        ansible.builtin.include_role:
+            name: porelo.host.matrix
+            tasks_from: homeserver
+        tags: always

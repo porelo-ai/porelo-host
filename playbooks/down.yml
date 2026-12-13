@@ -1,36 +1,31 @@
 ---
 # What `host down` runs on the host itself, with `-c local`, before the host is given back. It refuses first while any
 # project's work on the host's forge is not at its central forge and while any person still holds a membership, then
-# runs the steps of the roles that bring something up, the other way round: the homeserver, the VM pool, the forge,
-# then the person's key and the host summary, leaving the firewall on. Each takes down only what is there, so it also
-# follows a failed `up`.
+# takes out every feature up set up, the other way round: the VM pool, KVM, the forge and the homeserver, each
+# refused while anybody holds it; then the person's key and the host summary, leaving the firewall on. A feature a
+# failed `up` left halfway reads installing and is taken out as well.
 - name: Take the host down
   hosts: localhost
   connection: local
   gather_facts: false
   vars_files: [vars/limits.yml]
+  module_defaults:
+    ansible.builtin.apt:
+      lock_timeout: "{{ (300 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
   tasks:
     - name: Stop on an inventory of a version this playbook does not know
       ansible.builtin.assert:
         that:
           - porelo_host_inventory_version is defined
           - porelo_host_inventory_version is not boolean
-          - porelo_host_inventory_version == 2
+          - porelo_host_inventory_version == 3
         fail_msg: >-
-          porelo_host_inventory_version must be 2;
+          porelo_host_inventory_version must be 3;
           got {{ porelo_host_inventory_version | to_json if porelo_host_inventory_version is defined else 'undefined' }}
         quiet: true
 
-    - name: Stop on a host name that is not one lower-case DNS label
-      ansible.builtin.assert:
-        that:
-          - porelo_host_name is defined
-          - porelo_host_name is string
-          - porelo_host_name is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z')
-        fail_msg: >-
-          porelo_host_name must match ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$;
-          got {{ porelo_host_name | to_json if porelo_host_name is defined else 'undefined' }}
-        quiet: true
+    - name: Stop on an installation, a person or a host name this playbook cannot take
+      ansible.builtin.import_tasks: tasks/installation.yml
 
     - name: Stop on a time factor Porelo would refuse
       ansible.builtin.include_tasks: tasks/limits.yml
@@ -43,6 +38,28 @@
       # The role's own list, which an inventory's or a caller's porelo_host_test_switches cannot keep set.
       vars:
         __porelo_test_switches: []
+
+    # Every feature's lock is this run's before anything else of the host changes, so a held feature stops down whole.
+    - name: Take the lock of the VM pool, KVM, the forge and the homeserver, each refused while held
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      loop: [vm-pool, kvm, forge, matrix]
+      loop_control:
+        loop_var: __porelo_host_removing
+      vars:
+        __porelo_host_phase: take
+        porelo_host_step:
+          text: Taking the features' locks for the run
+          seconds: 5
+
+    - name: Stop on a local installation that is another person's
+      ansible.builtin.include_tasks: tasks/local_owner.yml
+
+    # A refused way back leaves the installation standing, so apt's answer is asked before anything goes.
+    - name: Stop when the way back would take out what the local installation did not add
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: down_local_check
+      when: porelo_host_installation == 'local'
 
     - name: Stop while the host may not go down, with the follow paused for the last answer
       ansible.builtin.include_role:
@@ -63,33 +80,18 @@
           text: Removing the organization's follow and the vault
           seconds: 10
 
-    - name: Stop the host's Matrix homeserver and remove its account
-      ansible.builtin.include_role:
-        name: porelo.host.matrix
-        tasks_from: down
+    # Every feature this collection sets up, in the reverse of the install order, each refused while held; the filter
+    # stays with Porelo, which a host given back keeps.
+    - name: Take the VM pool, KVM, the forge and the homeserver out, their locks this run's
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      loop: [vm-pool, kvm, forge, matrix]
+      loop_control:
+        loop_var: __porelo_host_removing
       vars:
+        __porelo_host_phase: remove
         porelo_host_step:
-          text: Stopping the Matrix homeserver
-          seconds: 10
-
-    - name: Take the host's VM pool off it, before the forge whose runner rents from it
-      ansible.builtin.include_role:
-        name: porelo.host.vm_pool
-        tasks_from: down
-      vars:
-        porelo_host_step:
-          text: Removing the virtual machines
-          seconds: 10
-
-    - name: Stop the host's forge, keeping nothing
-      ansible.builtin.include_role:
-        name: porelo.host.forge
-        tasks_from: down
-      vars:
-        porelo_host_step:
-          text: Stopping the forge
-          seconds: 10
-
+          text: Taking out the virtual machines, KVM, the forge and the Matrix homeserver
+          seconds: 40
 
     - name: Take the person's key and the host summary off
       ansible.builtin.include_role:

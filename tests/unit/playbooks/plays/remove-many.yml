@@ -1,0 +1,21 @@
+---
+- name: Take several features out under a test root, every lock first
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Take the lock of each feature
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/remove_feature.yml
+        loop: "{{ __porelo_host_many }}"
+        loop_control:
+            loop_var: __porelo_host_removing
+        vars:
+            __porelo_host_phase: take
+
+      - name: Take each feature out
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/remove_feature.yml
+        loop: "{{ __porelo_host_many }}"
+        loop_control:
+            loop_var: __porelo_host_removing
+        vars:
+            __porelo_host_phase: remove

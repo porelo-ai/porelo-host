@@ -1,0 +1,10 @@
+---
+- name: Record one feature's state under a test root
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run base's feature record
+        ansible.builtin.include_role:
+            name: porelo.host.base
+            tasks_from: feature

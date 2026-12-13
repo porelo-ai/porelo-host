@@ -1383,7 +1383,7 @@ def test_rented_writes_the_pool_and_the_jobs_into_the_hosts_inventory(rented):
     inventory = (server.guest / "root/porelo-host-inventory.yml").read_text()
     assert "    porelo_host_vm_pool: {systems: [ubuntu], accounts: 1}\n" in inventory
     assert "    forge_runner_capacity: 3\n" in inventory
-    assert "porelo_host_kvm: true" in inventory
+    assert "    porelo_host_features: [matrix, filter, forge, kvm, vm-pool]\n" in inventory
 
 
 def test_rented_without_the_pool_writes_neither_pool_nor_jobs(rented):
@@ -1423,7 +1423,8 @@ def test_rented_kvm_is_enabled_only_when_both_cpu_and_device_were_observed(rente
     done = server.call("--login", "rehearsal")
     assert done.returncode == 0, done.stderr
     inventory = (server.guest / "root/porelo-host-inventory.yml").read_text()
-    assert f"porelo_host_kvm: {str(cpu and device).lower()}" in inventory
+    features = "matrix, filter, forge, kvm" if cpu and device else "matrix, filter, forge"
+    assert f"    porelo_host_features: [{features}]\n" in inventory
     assert "porelo_host_name: rented" in inventory
     assert all(call["remote"][:2] == ["sudo", "-n"] for call in server.events("ssh"))
 

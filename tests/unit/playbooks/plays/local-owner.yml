@@ -1,0 +1,8 @@
+---
+- name: Check a local installation's owner under a test root
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Check the owner
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/local_owner.yml

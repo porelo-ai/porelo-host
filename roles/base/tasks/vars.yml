@@ -1,0 +1,14 @@
+---
+- name: vars | Read which system this is, where the play gathered no facts
+  ansible.builtin.setup:
+    gather_subset: [min]
+  when: ansible_facts['distribution'] is not defined
+
+- name: vars | Load the variables of this system
+  ansible.builtin.include_vars: "{{ lookup('ansible.builtin.first_found', __base_vars_files) }}"
+  vars:
+    __base_vars_files:
+      files:
+        - "{{ ansible_facts['distribution'] }}-{{ ansible_facts['distribution_major_version'] }}.yml"
+      paths:
+        - "{{ role_path }}/vars"

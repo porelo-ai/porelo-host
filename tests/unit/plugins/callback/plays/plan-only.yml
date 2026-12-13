@@ -1,0 +1,16 @@
+---
+- name: Plan without executing tasks
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Write a harmless marker
+        ansible.builtin.command:
+            argv: [echo, marker]
+            creates: "{{ plan_marker }}"
+        changed_when: false
+        check_mode: false
+        tags: [always]
+        vars:
+            porelo_host_step:
+                text: Checking the plan

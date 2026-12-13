@@ -238,7 +238,8 @@ def test_the_check_program_waits_and_looks_by_its_factors():
 
 def test_the_host_program_reads_the_limits_line_from_its_own_configuration_and_down_takes_it_away():
     install = task(
-        "roles/porelo/tasks/install.yml", "install | Write the host's time factors and day bounds for the host program"
+        "roles/porelo/tasks/install.yml",
+        "install | Write the installation's kind, the host's time factors and day bounds for the host program",
     )
     copy = install["ansible.builtin.copy"]
     assert copy["dest"] == "/etc/porelo-host/host.yml" and copy["owner"] == "root" and copy["mode"] == "0644"
@@ -247,8 +248,10 @@ def test_the_host_program_reads_the_limits_line_from_its_own_configuration_and_d
     written = env.from_string(copy["content"]).render(
         __porelo_host_limits_line="services=2.0,machines=1.0,polling=1.0,retries=1.0",
         __porelo_host_days={"certificate_days": "30", "lent_token_days": "2"},
+        porelo_host_installation="host",
     )
     assert yaml.safe_load(written) == {
+        "installation": "host",
         "limits": "services=2.0,machines=1.0,polling=1.0,retries=1.0",
         "certificate_days": 30,
         "lent_token_days": 2,

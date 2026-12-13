@@ -10,6 +10,11 @@ with the room enabled `transport` (port `8448` by default), whose socket is the 
 reports. An entry out of shape (its name, port, `opens`, socket or `settings`), a `describe` that names not exactly one
 socket, or two entries sharing a name or a port stops `up`.
 
+On a local installation (`porelo_host_installation: local`) it installs no SSH server and sets neither the SSH policy
+nor the firewall; `tasks_from: added` records what a role is about to add, `tasks_from: local_person` puts the person
+into `porelo-people`, and `tasks_from: down` takes the person out again and removes what the record names, as
+[Up and down](../../doc/lifecycle.md#a-local-installation) says.
+
 ## Requirements
 
 Ubuntu 26.04, run as root on the host itself (`-c local`). With `base_kvm` true, a CPU with virtualization: the role stops on
@@ -19,7 +24,7 @@ one without `vmx` or `svm`, before it installs anything. A later run with it fal
 
 | Variable | Default | What it is |
 |---|---|---|
-| `base_kvm` | the inventory's `porelo_host_kvm`, else `false` | Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM. |
+| `base_kvm` | whether the inventory's `porelo_host_features` lists `kvm` | Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM. |
 | `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server]` | Packages beside podman's and any KVM's. |
 | `base_account` | required when called | An existing account; for `controllers` or `down`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |

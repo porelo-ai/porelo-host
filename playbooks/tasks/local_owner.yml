@@ -1,0 +1,28 @@
+---
+# A local installation is one person's: a run for another person stops here, before anything changes, while the
+# person's Matrix port is kept for the person /etc/porelo-host/local.json names.
+- name: Read whether a person's port is kept
+  ansible.builtin.stat:
+    path: "{{ __porelo_host_owner_root | default('') }}/etc/porelo-host/local.json"
+  register: __porelo_host_owner_file
+  when: porelo_host_installation | default('') == 'local'
+
+- name: Read whose port is kept
+  ansible.builtin.slurp:
+    src: "{{ __porelo_host_owner_root | default('') }}/etc/porelo-host/local.json"
+  register: __porelo_host_owner_read
+  when:
+    - porelo_host_installation | default('') == 'local'
+    - __porelo_host_owner_file.stat.exists | default(false)
+
+- name: Stop on a local installation that is another person's
+  ansible.builtin.assert:
+    that: (__porelo_host_owner_read.content | b64decode | from_json).person | default('') == porelo_host_person
+    fail_msg: >-
+      this local installation is {{ (__porelo_host_owner_read.content | b64decode | from_json).person | default('')
+      | to_json }}'s, not {{ porelo_host_person | to_json }}'s: take it back to the minimal installation as that person
+      first
+    quiet: true
+  when:
+    - porelo_host_installation | default('') == 'local'
+    - __porelo_host_owner_file.stat.exists | default(false)

@@ -82,7 +82,7 @@ jobs:
             - name: The plugins' Python and the tests
               run: |
                   set -eu
-                  build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure
+                  build/tools.sh black --check -l 120 plugins tests build/tests roles/measure/files/porelo_host_measure packages/porelo-host-collection/installation build/build-collection-deb.py
                   build/tools.sh python3 -c "import sys; [compile(open(f).read(), f, 'exec') for f in sys.argv[1:]]" plugins/callback/lines.py
                   build/tools.sh python3 -m pytest -q -n auto tests/unit
 
@@ -101,6 +101,9 @@ jobs:
                   set -eu
                   build/tools.sh ansible-galaxy collection build --output-path target
                   build/check-tarball.sh target/porelo-host-*.tar.gz
+
+            - name: The Debian collection package from the tarball
+              run: python3 build/build-collection-deb.py target/porelo-host-*.tar.gz target
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule of the shared tools this commit pins. A tag checks the commit it names. A new branch or a branch pushed
@@ -146,8 +149,12 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                # The second as a cloud server without virtualization, which asks for no KVM.
-                kvm: ["on", "off"]
+                # A host with KVM, one as a cloud server without virtualization, which asks for no KVM, and a person's own
+                # machine with the full local installation and its way back.
+                include:
+                    - {scenario: default, kvm: "on"}
+                    - {scenario: default, kvm: "off"}
+                    - {scenario: local, kvm: "off"}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -271,12 +278,13 @@ jobs:
                   PORELO_HOST_MOLECULE_KVM: ${{ matrix.kvm }}
                   # The forge's images from the cache above, loaded in the VM instead of pulled.
                   PORELO_HOST_IMAGES: ${{ runner.temp }}/images
+                  SCENARIO: ${{ matrix.scenario }}
               run: |
                   set -eu
                   PORELO_HOST_DEB=$(build/fetch-host-deb.sh "$RUNNER_TEMP/packages")
                   PORELO_HOST_PACKAGES=$RUNNER_TEMP/packages
                   export PORELO_HOST_DEB PORELO_HOST_PACKAGES
-                  build/molecule.sh
+                  build/molecule.sh "$SCENARIO"
 
             # Saved even after a red scenario, but only an image that has the pinned digest.
             - name: The downloaded test image holds its pinned digest

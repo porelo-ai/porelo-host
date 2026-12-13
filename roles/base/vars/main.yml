@@ -4,3 +4,17 @@ __base_cpuinfo: /proc/cpuinfo
 
 __base_public: "{{ __base_routes.results | map(attribute='stdout') | map('from_json') | flatten
   | map(attribute='dev') | unique | list }}"
+
+# The root the feature records and lock files lie under, their owner, and whether systemd-tmpfiles makes the lock file
+# at once; the unit tests name a folder of their own, no owner and no systemd-tmpfiles in their place.
+__base_feature_root: ""
+__base_feature_owner: root
+__base_feature_tmpfiles_create: true
+__base_feature_record: "{{ __base_feature_root }}/etc/porelo-host/features/{{ __base_feature }}.json"
+__base_feature_tmpfiles: "{{ __base_feature_root }}/etc/tmpfiles.d/porelo-feature-{{ __base_feature }}.conf"
+
+# What install.yml installs; a local installation runs no SSH server.
+__base_install_packages: >-
+  {{ (base_packages | reject('equalto', 'openssh-server') | list
+      if porelo_host_installation == 'local' else base_packages)
+     + __base_podman_packages + (__base_kvm_packages if base_kvm | bool else []) }}

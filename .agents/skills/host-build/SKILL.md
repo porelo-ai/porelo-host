@@ -1,6 +1,6 @@
 ---
 name: host-build
-description: porelo-host's programs and build: the files that are not Java, the four programs that may reach a host, units and sudo rules, the pre-receive hook, the workflow steps before Push ready. Use before changing any of these or saying Push ready.
+description: porelo-host's programs and build: the files that are not Java, the five programs that may reach a host, units and sudo rules, the pre-receive hook, the workflow steps before Push ready. Use before changing any of these or saying Push ready.
 ---
 
 # host-build
@@ -28,11 +28,18 @@ description: porelo-host's programs and build: the files that are not Java, the 
   the Molecule VM's loopback, 503 first, with no registry to install;
   `build/measure-tables.py`, Python, since it reads the result files without running the measured machine;
   `build/check-snapshot.py`, Python, since it reads the snapshot's `latest.json` where the Build runs, before Java;
+  `build/build-collection-deb.py`, Python's standard library, since it packs the collection's tarball with the
+  runner's `dpkg-deb`, installing nothing;
+  `packages/porelo-host-collection/installation`, Python's standard library, since it is the root entry the package
+  `porelo-host-collection` puts at `/usr/libexec/porelo-host/installation`, run by `pkexec`, `sudo` or `wsl.exe`
+  before any Java of Porelo's may be on the machine;
   `doc/images/local-forge-svg.py`, Python like the collection's plugins, since it draws the document's picture; and the
   collection itself is YAML.
-- **Only four collection programs may reach a host:** the forge's pre-receive hook, `porelo-host-check`,
-  `porelo-host-measure` and a pool VM's `porelo-pool-give-back`. Host administration belongs to the pinned
-  `porelo-host` package; systemd units and sudo rules remain collection configuration.
+- **Only five collection programs may reach a host:** the forge's pre-receive hook, `porelo-host-check`,
+  `porelo-host-measure`, a pool VM's `porelo-pool-give-back` and the package's root entry
+  `/usr/libexec/porelo-host/installation`, which only picks a packaged playbook and writes its inventory. Host
+  administration belongs to the pinned `porelo-host` package; systemd units and sudo rules remain collection
+  configuration.
 - **Host program units set no extra environment variables or environment files.** Its sudo rules name only task
   start, end and show, the two forge token verbs and `org follow-now`, with `env_reset`, `!setenv` and `!env_keep`
   command defaults.

@@ -1,5 +1,5 @@
 ---
-# Runs `down` on the host itself with the same v2 inventory, after verify has read what `up` left, and checks that
+# Runs `down` on the host itself with the same v3 inventory, after verify has read what `up` left, and checks that
 # `down` leaves no service account, linger file, process, host summary, /etc/hosts block, forge unit or
 # pool VM behind.
 - name: Side effect
@@ -100,7 +100,7 @@
       vars:
         side_effect_hosts_text: "{{ side_effect_hosts_before.content | b64decode }}"
 
-    - name: Run down on the host itself with the v2 inventory, its steps as JSON lines
+    - name: Run down on the host itself with the v3 inventory, its steps as JSON lines
       # Each line stamped with when it came, beside the output, so the steps' usual durations can be read.
       ansible.builtin.shell:
         cmd: >-

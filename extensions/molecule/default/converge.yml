@@ -17,6 +17,11 @@
     converge_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     converge_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     converge_kvm_asked: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_KVM', default='on') }}"
+    # The features the inventory lists: the filter beside the homeserver, as every host takes it.
+    converge_features: >-
+      {{ ['matrix', 'filter'] + (['forge'] if converge_forge == 'on' else [])
+         + (['kvm'] if converge_kvm_asked == 'on' else [])
+         + (['vm-pool'] if converge_vm_pool == 'on' else []) }}
     # The shared download scripts of this checkout, which no host gets.
     converge_fetch: "{{ playbook_dir }}/../../../.github/actions/porelo-fetch/"
     converge_pinned_fetch:
@@ -174,7 +179,7 @@
         chdir: "{{ converge_remote_packages }}"
       changed_when: false
 
-    - name: Write the v2 inventory host up writes for host alpha on network 7
+    - name: Write the v3 inventory host up writes for host alpha on network 7
       ansible.builtin.copy:
         dest: /root/porelo-host-inventory.yml
         owner: root
@@ -185,7 +190,8 @@
             hosts:
               localhost:
             vars:
-              porelo_host_inventory_version: 2
+              porelo_host_inventory_version: 3
+              porelo_host_installation: host
               porelo_host_name: alpha
               porelo_host_distribution: snapshots
               porelo_local_packages: {{ converge_remote_packages | to_json }}
@@ -193,8 +199,7 @@
           {% if converge_porelo_version | length > 0 %}
               porelo_version: {{ converge_porelo_version | to_json }}
           {% endif %}
-              porelo_host_forge: {{ (converge_forge == 'on') | lower }}
-              porelo_host_kvm: {{ (converge_kvm_asked == 'on') | lower }}
+              porelo_host_features: {{ converge_features | to_json }}
           {% if converge_forge == 'on' %}
               # Lets Forgejo migrate from the stand-in central organization on the host's own forge.
               forge_migrations_allow_local: true
@@ -308,7 +313,9 @@
           }
           look > /root/converge-before-refusal
           ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up \
-              -e '{"porelo_host_kvm": true, "forge_runner_capacity": 64}' > /root/converge-refused.lines
+              -e '{{ {'porelo_host_features': converge_features | union(['kvm']),
+                      'forge_runner_capacity': 64} | to_json }}' \
+              > /root/converge-refused.lines
           echo "rc=$?"
           look | diff /root/converge-before-refusal - && echo unchanged
         executable: /bin/bash

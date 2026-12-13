@@ -274,16 +274,19 @@ chmod 0600 /root/.ssh/authorized_keys
 rm -f "/etc/ssh/authorized_keys/$account"
 printf '%s\n' "$key" > "/etc/ssh/authorized_keys/$account"
 chmod 0644 "/etc/ssh/authorized_keys/$account"
+features="matrix, filter, forge"
+if [ "$kvm" = true ]; then features="$features, kvm"; fi
+if [ -n "$pool_systems" ]; then features="$features, vm-pool"; fi
 cat > /root/porelo-host-inventory.yml.tmp <<INVENTORY
 all:
   hosts:
     localhost:
   vars:
-    porelo_host_inventory_version: 2
+    porelo_host_inventory_version: 3
+    porelo_host_installation: host
     porelo_host_name: $host_name
     porelo_host_distribution: snapshots
-    porelo_host_forge: true
-    porelo_host_kvm: $kvm
+    porelo_host_features: [$features]
 INVENTORY
 # A rented host's pool and job capacity, as the rehearsal was asked for them; checked again by the roles.
 if [ -n "$pool_systems" ]; then

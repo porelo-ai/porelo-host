@@ -22,6 +22,11 @@ def test_up_installs_what_porelo_setup_always_installs():
     assert {"porelo=0.5.0", "porelo-message-sluice-filter", "uidmap", "slirp4netns", "passt"} <= names
 
 
+def test_up_installs_the_message_filter_only_where_the_features_name_it():
+    names = {name for names, state in program_installs(role_values("releases", features=())) for name in names}
+    assert "porelo-message-sluice-filter" not in names and {"uidmap", "slirp4netns", "passt"} <= names
+
+
 def test_up_installs_catatonit_for_the_tasks_init():
     """Prevent a task container started with --init from failing on a host without podman's recommends.
 
@@ -113,11 +118,11 @@ def rendered(text, values):
     return literal_eval(value) if value.startswith("[") else value
 
 
-def role_values(channel, **given):
-    """The porelo role's install values for an inventory naming a channel and, maybe, versions."""
+def role_values(channel, features=("filter",), **given):
+    """The porelo role's install values for an inventory naming a channel, its features and, maybe, versions."""
     defaults = yaml.safe_load((ROOT / "roles/porelo/defaults/main.yml").read_text())
     names = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())
-    values = {"porelo_host_distribution": channel, "porelo_local_packages": ""}
+    values = {"porelo_host_distribution": channel, "porelo_local_packages": "", "porelo_host_features": list(features)}
     values["porelo_distribution"] = rendered(defaults["porelo_distribution"], values)
     for key in ("porelo_version", "porelo_host_version", "porelo_planner_version"):
         values[key] = given.get(key, rendered(defaults[key], values))

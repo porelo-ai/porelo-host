@@ -12,8 +12,10 @@
     executable: python3
   vars:
     __check_choices:
-      kvm: "{{ porelo_host_kvm | default(false) }}"
-      forge: "{{ porelo_host_forge | default(false) }}"
+      installation: "{{ porelo_host_installation }}"
+      person_uid: "{{ __porelo_host_person_uid | default(none) }}"
+      kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
+      forge: "{{ 'forge' in porelo_host_features | default([]) }}"
       jobs: "{{ forge_runner_capacity | int if forge_runner_capacity is defined else none }}"
       job_cpus: "{{ forge_job_cpus | int if forge_job_cpus is defined else none }}"
       job_memory: "{{ forge_job_memory | string if forge_job_memory is defined else none }}"
@@ -26,7 +28,7 @@
             'memory': vm_pool_memory | default(1536) | int}
            if porelo_host_vm_pool is defined else none }}
       # Only what binds on the host; the forge's others live in its containers' own networks.
-      ports: "{{ [forge_git_port | default(3001) | int] if porelo_host_forge | default(false) else [] }}"
+      ports: "{{ [forge_git_port | default(3001) | int] if 'forge' in porelo_host_features | default([]) else [] }}"
   register: __check_answer
   changed_when: false
   failed_when: false

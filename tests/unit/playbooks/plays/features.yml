@@ -1,0 +1,12 @@
+---
+- name: Read the feature list as up reads it
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Check the feature list
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/features.yml
+
+      - name: Say the list was taken
+        ansible.builtin.debug:
+            msg: feature list taken

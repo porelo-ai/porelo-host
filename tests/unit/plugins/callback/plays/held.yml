@@ -1,0 +1,12 @@
+---
+- name: Refuse a removal while held
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Refuse the forge's removal, naming its holders
+        ansible.builtin.fail:
+            msg: >-
+                {{ {'feature': 'forge', 'holders': [{'holder': 'porelod', 'user': 'alice', 'pid': 4242,
+                'start': 1, 'since': '2026-12-13T08:00:00Z', 'why': 'lends a forge token to one task'}]} | to_json }}
+        tags: [porelo_host_held]

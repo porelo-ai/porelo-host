@@ -23,6 +23,14 @@ machine tokens. Project sync writes the gate's authorization files as described 
 `tasks_from: down` stops and removes the gate units and admins files, stops and disables the homeserver, removes
 its containers and database volume, disables linger, stops its user manager, and deletes its account and home.
 
+On a local installation (`porelo_host_installation: local`) the role reads the machine's name rather than setting
+it, and after the gate gives the person's login (`porelo_host_person`) its Matrix port, as
+[Up and down](../../doc/lifecycle.md#a-local-installation) says: the drop-in
+`porelo-matrix-client@<login>.socket.d/porelo-host.conf` on the transport's template socket, listening on
+`127.0.0.1` and `::1`, then `/etc/porelo-host/local.json`. `tasks_from: down` takes both away first, also when the
+Matrix feature is removed alone. The transport's package must ship the template pair `porelo-matrix-client@.socket`
+and `porelo-matrix-client@.service`.
+
 ## Requirements
 
 Ubuntu 26.04, run as root on the host itself (`-c local`), after Porelo's apt repository is configured. The installed

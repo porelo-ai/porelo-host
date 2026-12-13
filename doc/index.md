@@ -17,9 +17,10 @@ For example, on the server, with an inventory naming the host and its network:
       hosts:
         localhost:
       vars:
-        porelo_host_inventory_version: 2
+        porelo_host_inventory_version: 3
+        porelo_host_installation: host
         porelo_host_name: alpha
-        porelo_host_forge: true
+        porelo_host_features: [matrix, filter, forge]
 
     ANSIBLE_STDOUT_CALLBACK=porelo.host.lines ansible-playbook -c local -i inventory.yml porelo.host.up
 

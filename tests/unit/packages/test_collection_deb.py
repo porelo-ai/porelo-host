@@ -1,0 +1,111 @@
+"""Guard the installed privilege boundary and prevent collection archive path escapes."""
+
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+BUILD = Path(__file__).parents[3] / "build/build-collection-deb.py"
+
+
+def archive(tmp_path, extra=None):
+    source = tmp_path / "collection.tar.gz"
+    galaxy = (BUILD.parent.parent / "galaxy.yml").read_text().splitlines()
+    version = next(line.split(":", 1)[1].strip() for line in galaxy if line.startswith("version:"))
+    files = {
+        "MANIFEST.json": json.dumps({"collection_info": {"namespace": "porelo", "name": "host", "version": version}}),
+        "FILES.json": "{}",
+        "README.md": "Collection\n",
+        "LICENSE": "License\n",
+        "meta/runtime.yml": "requires_ansible: '>=2.19.0'\n",
+        "plugins/callback/lines.py": "# callback\n",
+    }
+    files.update(extra or {})
+    with tarfile.open(source, "w:gz") as tar:
+        for name, content in files.items():
+            record = tarfile.TarInfo(name)
+            if content is None:
+                record.type, record.linkname = tarfile.SYMTYPE, "/tmp/echo-marker"
+                tar.addfile(record)
+            else:
+                payload = content.encode()
+                record.size = len(payload)
+                tar.addfile(record, io.BytesIO(payload))
+    return source, version.replace("-snapshot", "~snapshot")
+
+
+def ar_members(deb):
+    """The members of a Debian package's ar archive, by name, in their order."""
+    raw = deb.read_bytes()
+    assert raw.startswith(b"!<arch>\n")
+    members, offset = {}, 8
+    while offset < len(raw):
+        header = raw[offset : offset + 60]
+        assert header.endswith(b"`\n"), header
+        name, size = header[:16].decode().strip(), int(header[48:58])
+        members[name] = raw[offset + 60 : offset + 60 + size]
+        offset += 60 + size + size % 2
+    return members
+
+
+def build(tmp_path, source):
+    return subprocess.run(
+        [sys.executable, str(BUILD), str(source), str(tmp_path / "out")], text=True, capture_output=True, check=False
+    )
+
+
+def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path):
+    source, version = archive(tmp_path)
+    done = build(tmp_path, source)
+    assert done.returncode == 0, done.stdout + done.stderr
+    deb = tmp_path / f"out/porelo-host-collection_{version}_all.deb"
+    members = ar_members(deb)
+    assert list(members) == ["debian-binary", "control.tar.gz", "data.tar.gz"]
+    assert members["debian-binary"] == b"2.0\n"
+    with tarfile.open(fileobj=io.BytesIO(members["control.tar.gz"])) as meta:
+        control = meta.extractfile("./control").read().decode()
+    if shutil.which("dpkg-deb"):
+        # Where dpkg is at hand, it must read the package as its own.
+        assert subprocess.check_output(["dpkg-deb", "-f", str(deb), "Package"], text=True) == (
+            "porelo-host-collection\n"
+        )
+    assert "Package: porelo-host-collection\n" in control
+    assert f"Version: {version}\n" in control
+    depends = next(line for line in control.splitlines() if line.startswith("Depends:"))
+    assert {"ansible-core", "porelo", "python3"} <= {value.strip() for value in depends.split(":", 1)[1].split(",")}
+    with tarfile.open(fileobj=io.BytesIO(members["data.tar.gz"])) as payload:
+        members = payload.getmembers()
+        assert all(member.uid == 0 and member.gid == 0 and not member.mode & 0o022 for member in members)
+        executable = payload.getmember("./usr/libexec/porelo-host/installation")
+        assert executable.mode == 0o755
+        assert payload.extractfile(executable).read().startswith(b"#!/usr/bin/python3 -I\n")
+        assert payload.getmember("./usr/share/porelo-host/collection/ansible_collections/porelo/host/MANIFEST.json")
+        actions_path = "./usr/share/polkit-1/actions/org.porelo.host.installation.policy"
+        policy = ET.fromstring(payload.extractfile(actions_path).read())
+        actions = policy.findall("action")
+        assert len(actions) == 1 and actions[0].get("id") == "org.porelo.host.installation"
+        annotations = {node.get("key"): node.text for node in actions[0].findall("annotate")}
+        assert annotations == {
+            "org.freedesktop.policykit.exec.path": "/usr/libexec/porelo-host/installation",
+            "org.freedesktop.policykit.exec.allow_gui": "true",
+        }
+        assert [node.text for node in actions[0].find("defaults")] == ["auth_admin"] * 3
+
+
+# A collection archive must never overwrite the builder's files or install a symlink to caller-owned code.
+@pytest.mark.parametrize(
+    "name, content",
+    [("../echo-marker", "marker"), ("/tmp/echo-marker", "marker"), ("plugins/callback/planted.py", None)],
+)
+def test_unsafe_archive_is_refused_without_a_package(tmp_path, name, content):
+    source = archive(tmp_path, {name: content})[0]
+    done = build(tmp_path, source)
+    assert done.returncode != 0
+    assert "REFUSED" in done.stderr and name in done.stderr
+    assert not list(tmp_path.rglob("*.deb"))

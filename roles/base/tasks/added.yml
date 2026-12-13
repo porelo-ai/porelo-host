@@ -1,0 +1,96 @@
+---
+# A local installation records what it is about to add before it adds it, read against what stands, so the way back
+# finds every addition also after a run that stopped halfway. One plain file of names per kind: packages, groups, and
+# members, the logins put into porelo-people. A caller gives one of base_added_packages, base_added_groups and
+# base_added_members.
+- name: added | Stop unless exactly one kind is given
+  ansible.builtin.assert:
+    that:
+      - ([base_added_packages is defined, base_added_groups is defined, base_added_members is defined]
+         | select | list | length) == 1
+    fail_msg: give exactly one of base_added_packages, base_added_groups and base_added_members
+    quiet: true
+
+- name: added | Name the kind this call records
+  ansible.builtin.set_fact:
+    __base_added_kind: >-
+      {{ 'packages' if base_added_packages is defined else 'groups' if base_added_groups is defined else 'members' }}
+
+# The parent first, readable by all as the root entry requires: a directory the file module makes on its way takes the
+# mode of the one asked for.
+- name: added | Make the record's directory, root's alone, in the collection's readable state directory
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /var/lib/porelo-host, mode: "0755"}
+    - {path: /var/lib/porelo-host/added, mode: "0700"}
+
+- name: added | Read whether the record of this kind exists
+  ansible.builtin.stat:
+    path: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
+  register: __base_added_file
+
+- name: added | Read the record of this kind
+  ansible.builtin.slurp:
+    src: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
+  register: __base_added_record
+  when: __base_added_file.stat.exists
+
+# Simulated, apt names every package it would install that stands nowhere yet, dependencies included, with no
+# bracketed version before it; an upgraded package carries its installed version in brackets and stood before.
+- name: added | Ask apt which packages would be new
+  ansible.builtin.command:
+    argv: >-
+      {{ ['apt-get', '--simulate', '--quiet']
+         + ([] if base_added_recommends | default(true) | bool else ['--no-install-recommends'])
+         + ['install', '--'] + base_added_packages }}
+  environment:
+    LC_ALL: C
+  timeout: "{{ (300 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+  changed_when: false
+  check_mode: false
+  when: __base_added_kind == 'packages'
+
+- name: added | Keep apt's answer
+  ansible.builtin.set_fact:
+    __base_added_simulated: "{{ __porelo_host_apt_tried }}"
+  when: __base_added_kind == 'packages'
+
+# getent prints each group that stands, one line each with its members last, and exits 2 when any is missing.
+- name: added | Ask which groups stand, and porelo-people's members
+  ansible.builtin.command:
+    argv: "{{ ['getent', 'group'] + (base_added_groups if __base_added_kind == 'groups' else ['porelo-people']) }}"
+  register: __base_added_standing
+  changed_when: false
+  failed_when: __base_added_standing.rc not in [0, 2]
+  check_mode: false
+  when: __base_added_kind != 'packages'
+
+- name: added | Write the record before the addition
+  ansible.builtin.copy:
+    dest: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
+    content: "{{ (__base_added_known + __base_added_new) | difference(base_added_kept | default([])) | unique | sort
+      | join('\n') ~ '\n' }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: __base_added_new | difference(__base_added_known) | difference(base_added_kept | default([])) | length > 0
+  vars:
+    __base_added_known: >-
+      {{ (__base_added_record.content | b64decode).splitlines() | select | list
+         if __base_added_file.stat.exists else [] }}
+    __base_added_new: >-
+      {{ __base_added_simulated.stdout | regex_findall('(?m)^Inst (\S+) \(')
+         if __base_added_kind == 'packages' else
+         base_added_groups | difference(__base_added_standing.stdout | regex_findall('(?m)^([^:]+):'))
+         if __base_added_kind == 'groups' else
+         base_added_members | difference(__base_added_standing.stdout | regex_findall('(?m)^[^:]*:[^:]*:[^:]*:(.*)$')
+                                         | join(',') | split(',')) }}

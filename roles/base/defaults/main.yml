@@ -1,6 +1,6 @@
 ---
 # Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM; only then is its CPU asked for them.
-base_kvm: "{{ porelo_host_kvm | default(false) }}"
+base_kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
 
 # The person's public ssh key for tasks_from: down; empty by default. A public key is no secret.
 base_authorized_key: ""

@@ -1,0 +1,10 @@
+---
+- name: Refuse a removal that cannot check
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Refuse the homeserver's removal, saying why
+        ansible.builtin.fail:
+            msg: "{{ {'feature': 'matrix', 'msg': 'the lock file is missing'} | to_json }}"
+        tags: [porelo_host_unchecked]

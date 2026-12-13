@@ -57,7 +57,7 @@
   register: __base_transport_describe
   changed_when: false
   check_mode: false
-  when: porelo_host_room | default(true) | bool
+  when: "'matrix' in porelo_host_features | default([])"
 
 # One entry per port a person's machine forwards: the list porelo's host card and porelo-frontend read. The filter
 # stops up on an entry out of shape.
@@ -71,10 +71,10 @@
   vars:
     __base_forge: >-
       {{ {'web_port': forge_http_port | default(3000) | int, 'git_port': forge_git_port | default(3001) | int}
-      if porelo_host_forge | default(false) | bool else None }}
+      if 'forge' in porelo_host_features | default([]) else None }}
     __base_room: >-
       {{ {'port': base_transport_port | int, 'describe': __base_transport_describe.stdout,
-      'settings': {'homeserver': base_matrix_name}} if porelo_host_room | default(true) | bool else None }}
+      'settings': {'homeserver': base_matrix_name}} if 'matrix' in porelo_host_features | default([]) else None }}
     __base_address: >-
       {{ ((__base_default_routes.stdout | from_json)[0].prefsrc
       | default(((__base_public_interface.stdout | from_json | first | default({})).addr_info | default([])

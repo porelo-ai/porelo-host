@@ -1,0 +1,83 @@
+---
+# One feature's record in /etc/porelo-host/features/ and its lock file's tmpfiles.d lines, as doc/installation.md
+# defines them, so every account reads what is installed without root. __base_feature names the feature,
+# __base_feature_state the point its install or removal stands at: installing, installed, removing, or absent at the
+# removal's end; the role's argument spec refuses any other. The filter has no record here: its package is its
+# record.
+- name: feature | Make the directory of the feature records
+  ansible.builtin.file:
+    path: "{{ __base_feature_root }}{{ item }}"
+    state: directory
+    owner: "{{ __base_feature_owner | default(omit, true) }}"
+    group: "{{ __base_feature_owner | default(omit, true) }}"
+    mode: "0755"
+  loop: [/etc/porelo-host, /etc/porelo-host/features]
+  when: __base_feature_state in ['installing', 'installed']
+
+# Removing begins only for a feature that has a record, so a down that runs every removal records none for a feature
+# that was never installed; and a run over an installed feature keeps it installed rather than installing, so up run
+# again on a host that stands changes nothing.
+- name: feature | Read whether the feature has a record
+  ansible.builtin.stat:
+    path: "{{ __base_feature_record }}"
+  register: __base_feature_recorded
+  when: __base_feature_state in ['removing', 'installing']
+
+- name: feature | Read the feature's record
+  ansible.builtin.slurp:
+    src: "{{ __base_feature_record }}"
+  register: __base_feature_record_read
+  when:
+    - __base_feature_state == 'installing'
+    - __base_feature_recorded.stat.exists
+
+# The lock file's lines stand, and the lock file is made, before the record says installed, so a holder never finds an
+# installed feature without its lock file.
+- name: feature | Write the lines that make the feature's lock file and its holders' directory at every boot
+  ansible.builtin.copy:
+    content: |
+      f /run/porelo-features/{{ __base_feature }}.lock 0644 root root -
+      d /run/porelo-features/{{ __base_feature }}.d 1777 root root -
+    dest: "{{ __base_feature_tmpfiles }}"
+    owner: "{{ __base_feature_owner | default(omit, true) }}"
+    group: "{{ __base_feature_owner | default(omit, true) }}"
+    mode: "0644"
+  when: __base_feature_state == 'installed'
+
+- name: feature | Make the feature's lock file and its holders' directory now
+  ansible.builtin.command:
+    argv: [systemd-tmpfiles, --create, "{{ __base_feature_tmpfiles }}"]
+  changed_when: false
+  when:
+    - __base_feature_state == 'installed'
+    - __base_feature_tmpfiles_create | bool
+
+- name: feature | Record the feature's state
+  ansible.builtin.copy:
+    content: "{{ {'feature': __base_feature, 'state': __base_feature_state} | to_json(separators=[',', ':']) }}\n"
+    dest: "{{ __base_feature_record }}"
+    owner: "{{ __base_feature_owner | default(omit, true) }}"
+    group: "{{ __base_feature_owner | default(omit, true) }}"
+    mode: "0644"
+  when: >-
+    __base_feature_state == 'installed'
+    or (__base_feature_state == 'installing' and not __base_feature_installed_already)
+    or (__base_feature_state == 'removing' and __base_feature_recorded.stat.exists)
+  vars:
+    __base_feature_installed_already: >-
+      {{ __base_feature_recorded.stat.exists | default(false)
+         and (__base_feature_record_read.content | default('e30=') | b64decode | from_json).state | default('')
+             == 'installed' }}
+
+# At the removal's end, in the order Porelo's feature locks define: the tmpfiles.d file, then the lock file and the
+# holders' records, while the removal still holds the lock; the record last, so a partial removal still reads removing.
+- name: feature | Take the feature's lock file lines, lock file, holders' records and record away
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ __base_feature_tmpfiles }}"
+    - "{{ __base_feature_root }}/run/porelo-features/{{ __base_feature }}.lock"
+    - "{{ __base_feature_root }}/run/porelo-features/{{ __base_feature }}.d"
+    - "{{ __base_feature_record }}"
+  when: __base_feature_state == 'absent'

@@ -1,0 +1,82 @@
+---
+# Inventory version 3 names the installation, never detected. A local one names the person it is made for and takes the
+# machine's own name, made one DNS label and never set on the machine; a host one names itself.
+- name: Stop on an installation that is neither local nor host
+  ansible.builtin.assert:
+    that:
+      - porelo_host_installation is defined
+      - porelo_host_installation is string
+      - porelo_host_installation in ['local', 'host']
+    fail_msg: >-
+      porelo_host_installation must be local or host;
+      got {{ porelo_host_installation | to_json if porelo_host_installation is defined else 'undefined' }}
+    quiet: true
+
+- name: Stop on a host name or a person given to the other installation
+  ansible.builtin.assert:
+    that: >-
+      (porelo_host_name is not defined and porelo_host_person is defined)
+      if porelo_host_installation == 'local' else porelo_host_person is not defined
+    fail_msg: >-
+      {{ 'porelo_host_person must name the person of a local installation, which reads porelo_host_name itself'
+         if porelo_host_installation == 'local' else 'porelo_host_person is for a local installation alone' }}
+    quiet: true
+
+- name: Stop on a person that is no login name
+  ansible.builtin.assert:
+    that:
+      - porelo_host_person is string
+      - porelo_host_person is match('^[a-z_][a-z0-9_-]{0,31}\Z')
+    fail_msg: "porelo_host_person must be a login name; got {{ porelo_host_person | to_json }}"
+    quiet: true
+  when: porelo_host_installation == 'local'
+
+- name: Read the person's login
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ porelo_host_person }}"
+    fail_key: false
+  when: porelo_host_installation == 'local'
+
+- name: Stop on a person without a login of uid 1000 or more
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['getent_passwd'][porelo_host_person] is not none
+      - ansible_facts['getent_passwd'][porelo_host_person][1] | int >= 1000
+    fail_msg: "porelo_host_person {{ porelo_host_person }} must be a login with uid 1000 or more"
+    quiet: true
+  when: porelo_host_installation == 'local'
+
+- name: Keep the person's uid for the check
+  ansible.builtin.set_fact:
+    __porelo_host_person_uid: "{{ ansible_facts['getent_passwd'][porelo_host_person][1] | int }}"
+  when: porelo_host_installation == 'local'
+
+- name: Read the machine's own name
+  ansible.builtin.command:
+    argv: [hostname]
+  register: __porelo_host_own_name
+  changed_when: false
+  check_mode: false
+  when: porelo_host_installation == 'local'
+
+# Lower case, every other character a hyphen, trimmed to 63, with no hyphen at either end.
+- name: Make the machine's own name one DNS label
+  ansible.builtin.set_fact:
+    porelo_host_name: >-  # noqa: var-naming[no-role-prefix]
+      {{ (__porelo_host_own_name.stdout | trim | lower | regex_replace('[^a-z0-9-]', '-')
+          | regex_replace('^-+', ''))[:63] | regex_replace('-+$', '') }}
+  when: porelo_host_installation == 'local'
+
+- name: Stop on a host name that is not one lower-case DNS label
+  ansible.builtin.assert:
+    that:
+      - porelo_host_name is defined
+      - porelo_host_name is string
+      - porelo_host_name is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z')
+    fail_msg: >-
+      {{ 'the machine name ' ~ (__porelo_host_own_name.stdout | trim | to_json) ~ ' makes no DNS label'
+         if porelo_host_installation == 'local' else
+         'porelo_host_name must match ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$; got '
+         ~ (porelo_host_name | to_json if porelo_host_name is defined else 'undefined') }}
+    quiet: true

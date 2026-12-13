@@ -1,0 +1,174 @@
+---
+# Takes one feature out, __porelo_host_removing, as doc/installation.md defines: refused while anybody holds it (a
+# held line, exit 75 at the entry) or when its lock cannot be checked (an unchecked line, exit 69), and before
+# anything changes. Its lock is taken through Porelo's `porelo feature take`, kept until this run's ansible-playbook
+# process, the one holding the installation lock, ends. A feature with neither record nor lock file is absent: nothing
+# to do. The unit tests name a root of their own in __base_feature_root.
+# __porelo_host_phase splits the two halves, so a run taking several features out takes every lock first ('take')
+# and changes nothing until all are its own ('remove'); unset, both run for the one feature.
+- name: Read whether a feature is installed and has its lock file, for {{ __porelo_host_removing }}
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ __base_feature_root | default('') }}/etc/porelo-host/features/{{ __porelo_host_removing }}.json"
+    - "{{ __base_feature_root | default('') }}/run/porelo-features/{{ __porelo_host_removing }}.lock"
+  register: __porelo_host_removing_paths
+  when: __porelo_host_removing != 'filter'
+
+- name: Read the record of {{ __porelo_host_removing }}
+  ansible.builtin.slurp:
+    path: "{{ __base_feature_root | default('') }}/etc/porelo-host/features/{{ __porelo_host_removing }}.json"
+  register: __porelo_host_removing_record
+  when:
+    - __porelo_host_removing != 'filter'
+    - __porelo_host_removing_paths.results[0].stat.exists
+
+- name: Take out {{ __porelo_host_removing }}
+  when: >-
+    __porelo_host_removing == 'filter'
+    or __porelo_host_removing_paths.results | map(attribute='stat.exists') | select | list | length > 0
+  vars:
+    __porelo_host_root: "{{ __base_feature_root | default('') }}"
+    __porelo_host_taking: "{{ __porelo_host_phase | default('both') in ['take', 'both'] }}"
+    __porelo_host_removing_content: >-
+      {{ __porelo_host_removing_record.content | b64decode | from_json
+         if __porelo_host_removing_record.content is defined else {} }}
+    __porelo_host_removing_state: >-
+      {{ __porelo_host_removing_content.state | default('absent')
+         if __porelo_host_removing_record.content is defined else 'absent' }}
+    __porelo_host_removing_locked: >-
+      {{ __porelo_host_removing != 'filter' and __porelo_host_removing_paths.results[1].stat.exists }}
+    # Linux's device number split as the kernel's MAJOR and MINOR split it, the way /proc/locks prints them.
+    __porelo_host_dev: "{{ __porelo_host_installation_lock.stat.dev | default(0) | int }}"
+    __porelo_host_dev_major: >-
+      {{ (__porelo_host_dev | int // 256) % 4096 + (__porelo_host_dev | int // 4294967296) // 4096 * 4096 }}
+    __porelo_host_dev_minor: >-
+      {{ __porelo_host_dev | int % 256 + ((__porelo_host_dev | int // 4096) % 4294967296) // 256 * 256 }}
+    __porelo_host_run_pid: >-
+      {{ (__porelo_host_proc_locks.content | b64decode).splitlines()
+         | select('search', '^[0-9]+: FLOCK +ADVISORY +WRITE +[0-9]+ +'
+                  ~ '%02x:%02x:%d' | format(__porelo_host_dev_major | int, __porelo_host_dev_minor | int,
+                                              __porelo_host_installation_lock.stat.inode) ~ ' ')
+         | map('split') | map(attribute=4) | first | default('')
+         if __porelo_host_proc_locks.content is defined
+            and __porelo_host_installation_lock.stat.exists | default(false) else '' }}
+    __porelo_host_holders_found: >-
+      {{ ((__porelo_host_holders.stdout | from_json).features | default([{}]) | first).holders | default([])
+         if __porelo_host_holders.rc | default(1) == 0
+            and __porelo_host_holders.stdout | default('') is match('[ ]*[{]') else [] }}
+  block:
+    # A record this collection did not write cannot say whether the feature is held.
+    - name: Refuse a record that names an unknown key or state, to take out {{ __porelo_host_removing }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ {'feature': __porelo_host_removing,
+              'msg': 'the record of ' ~ __porelo_host_removing ~ ' holds ' ~ __porelo_host_removing_content | to_json
+                     ~ ', not one of installing, installed or removing'} | to_json }}
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_record.content is defined
+        - >-
+          __porelo_host_removing_content is not mapping
+          or __porelo_host_removing_content | list | sort != ['feature', 'state']
+          or __porelo_host_removing_content.feature != __porelo_host_removing
+          or __porelo_host_removing_content.state not in ['installing', 'installed', 'removing']
+      tags: [porelo_host_unchecked]
+
+    # A feature recorded installed has its lock file; without it nobody can tell who holds it. A partial install never
+    # made one, and a partial removal already took it away, so both go on.
+    - name: Refuse when the lock file is missing, to take out {{ __porelo_host_removing }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ {'feature': __porelo_host_removing,
+              'msg': 'the installation says ' ~ __porelo_host_removing ~ ' is installed, but its lock file is missing'}
+             | to_json }}
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_state == 'installed' and not __porelo_host_removing_locked | bool
+      tags: [porelo_host_unchecked]
+
+    - name: Read which process of this run holds the installation lock
+      ansible.builtin.stat:
+        path: "{{ __porelo_host_root }}/run/porelo-host/installation.lock"
+      register: __porelo_host_installation_lock
+      when: __porelo_host_taking | bool and __porelo_host_removing_locked | bool
+
+    - name: Read the machine's locks
+      ansible.builtin.slurp:
+        path: "{{ __porelo_host_root }}/proc/locks"
+      register: __porelo_host_proc_locks
+      # Unreadable, it names no process: the step below refuses as unchecked.
+      failed_when: false
+      when: __porelo_host_taking | bool and __porelo_host_removing_locked | bool
+
+    # /proc/locks names a lock's file as major:minor:inode, the device's two numbers in hexadecimal.
+    - name: Refuse when this run holds no installation lock, to take out {{ __porelo_host_removing }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ {'feature': __porelo_host_removing,
+              'msg': 'no process of this run holds the installation lock, or the machine\'s locks cannot be read:'
+                     ~ ' run it as root through the lines callback'} | to_json }}
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_locked | bool
+        - __porelo_host_run_pid | length == 0
+      tags: [porelo_host_unchecked]
+
+    # At most an hour, so a run whose process outlives its work, as a hung one, does not keep the feature for ever.
+    - name: Take the lock for this run, refused while anybody holds it, of {{ __porelo_host_removing }}
+      ansible.builtin.command:
+        argv:
+          - porelo
+          - feature
+          - take
+          - "{{ __porelo_host_removing }}"
+          - --until-pid
+          - "{{ __porelo_host_run_pid }}"
+          - --at-most
+          - "3600"
+      register: __porelo_host_take
+      changed_when: __porelo_host_take.rc == 0
+      failed_when: false
+      when: __porelo_host_taking | bool and __porelo_host_removing_locked | bool
+
+    - name: Read who holds {{ __porelo_host_removing }}
+      ansible.builtin.command:
+        argv: [porelo, feature, holders, "{{ __porelo_host_removing }}", --json]
+      register: __porelo_host_holders
+      changed_when: false
+      failed_when: false
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_locked | bool
+        - __porelo_host_take.rc == 75
+
+    - name: Refuse while held, naming every holder, to take out {{ __porelo_host_removing }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ {'feature': __porelo_host_removing,
+              'holders': __porelo_host_holders_found} | to_json }}
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_locked | bool
+        - __porelo_host_take.rc == 75
+        - __porelo_host_holders_found | length > 0
+      tags: [porelo_host_held]
+
+    - name: Refuse when the lock cannot be checked, to take out {{ __porelo_host_removing }}
+      ansible.builtin.fail:
+        msg: >-
+          {{ {'feature': __porelo_host_removing,
+              'msg': (__porelo_host_take.stderr | default('', true) | trim
+                      or 'porelo feature take ended with ' ~ __porelo_host_take.rc)
+                     ~ ('; it is held, but its holders could not be read: '
+                        ~ (__porelo_host_holders.stderr | default(__porelo_host_holders.msg | default(''), true) | trim)
+                        if __porelo_host_take.rc == 75 else '')} | to_json }}
+      when:
+        - __porelo_host_taking | bool
+        - __porelo_host_removing_locked | bool
+        - __porelo_host_take.rc != 0
+      tags: [porelo_host_unchecked]
+
+    - name: Run the removal of {{ __porelo_host_removing }}
+      ansible.builtin.include_tasks: remove_{{ __porelo_host_removing | replace('-', '_') }}.yml
+      when: __porelo_host_phase | default('both') in ['remove', 'both']

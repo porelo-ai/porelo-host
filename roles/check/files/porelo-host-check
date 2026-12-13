@@ -159,13 +159,14 @@ class Machine:
         """Who runs this; a test says so in a file."""
         return int(self.read("/euid")) if self.root else os.geteuid()
 
-    def delegated(self):
-        """What systemd delegates to a person's manager: read of a user's unit, as the account is not made yet."""
+    def delegated(self, uid=0):
+        """What systemd delegates to a user's manager, read of its unit: root's stands for a host's people, whose
+        accounts are not made yet, and a local installation's person's own is read by its uid."""
         if self.root:
             return self.read("/delegated")
         try:
             done = subprocess.run(
-                ["systemctl", "show", "user@0.service", "-p", "DelegateControllers", "--value"],
+                ["systemctl", "show", f"user@{uid}.service", "-p", "DelegateControllers", "--value"],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -317,8 +318,24 @@ def check_virtualization(machine, findings, choices):
     )
 
 
-def check_cgroups(machine, findings, limits):
-    """Container bounds need these delegated to the account, which does not exist yet: systemd's default is read."""
+def check_local_systemd(machine, findings, choices):
+    """A local installation's sockets and the person's container manager need systemd as PID 1."""
+    if choices.get("installation") != "local":
+        return
+    found = (machine.read("/proc/1/comm") or "").strip() or None
+    findings.check(
+        "systemd",
+        found == "systemd",
+        found,
+        "systemd",
+        "Run systemd as PID 1; in WSL set systemd=true under [boot] in /etc/wsl.conf, then restart the distribution.",
+    )
+
+
+def check_cgroups(machine, findings, limits, choices):
+    """Container bounds need these delegated to the account; a host's is not made yet, so systemd's default is read,
+    and a local installation's person's own user manager is read."""
+    local = choices.get("installation") == "local"
     wanted = limits["controllers"]
     text = machine.read("/sys/fs/cgroup/cgroup.controllers")
     found = (text or "").split()
@@ -327,22 +344,36 @@ def check_cgroups(machine, findings, limits):
         text is not None and set(wanted) <= set(found),
         found,
         wanted,
-        "Boot this machine with cgroup v2 and these controllers.",
+        "Boot this machine with cgroup v2 and these controllers"
+        + ("; in WSL set kernelCommandLine = cgroup_no_v1=all under [wsl2] in .wslconfig." if local else "."),
     )
-    delegated = machine.delegated()
-    if delegated is None:
-        findings.add(
-            "delegated", "unknown", asked=wanted, todo="systemd could not say; the account's own is read later."
-        )
-    else:
-        names = delegated.split()
-        findings.check(
-            "delegated",
-            set(wanted) <= set(names),
-            names,
-            wanted,
-            "Let systemd delegate these to a person's manager.",
-        )
+    if not local:
+        delegated = machine.delegated()
+        if delegated is None:
+            findings.add(
+                "delegated", "unknown", asked=wanted, todo="systemd could not say; the account's own is read later."
+            )
+        else:
+            names = delegated.split()
+            findings.check(
+                "delegated",
+                set(wanted) <= set(names),
+                names,
+                wanted,
+                "Let systemd delegate these to a person's manager.",
+            )
+        return
+    uid = choices.get("person_uid")
+    delegated = machine.delegated(uid) if type(uid) is int and uid >= 1000 else None
+    names = delegated.split() if delegated is not None else None
+    findings.check(
+        "delegated",
+        names is not None and set(wanted) <= set(names),
+        names,
+        wanted,
+        "Let systemd delegate these to the person's user manager: Delegate=cpu memory pids in a drop-in for "
+        "user@.service, on cgroup v2.",
+    )
 
 
 def uris(machine):
@@ -476,8 +507,8 @@ def check_reach(machine, findings, limits, choices):
         )
 
 
-def check_network(machine, findings):
-    """An IPv4 default route, the address it sends from, and the host key."""
+def check_network(machine, findings, choices):
+    """An IPv4 default route, the address it sends from, and on a host the host key people reach it by."""
     routes = [
         fields
         for fields in (line.split() for line in (machine.read("/proc/net/route") or "").splitlines()[1:])
@@ -499,14 +530,15 @@ def check_network(machine, findings):
             "an IPv4 address on the default route",
             "Give the default route's interface an IPv4 address.",
         )
-    key = (machine.read("/etc/ssh/ssh_host_ed25519_key.pub") or "").split()
-    findings.check(
-        "host_key",
-        len(key) >= 2 and key[0] == "ssh-ed25519",
-        key[0] if key else None,
-        "ssh-ed25519",
-        "Have sshd make an ed25519 host key.",
-    )
+    if choices.get("installation") != "local":
+        key = (machine.read("/etc/ssh/ssh_host_ed25519_key.pub") or "").split()
+        findings.check(
+            "host_key",
+            len(key) >= 2 and key[0] == "ssh-ed25519",
+            key[0] if key else None,
+            "ssh-ed25519",
+            "Have sshd make an ed25519 host key.",
+        )
 
 
 def check_disk(machine, findings, limits):
@@ -613,8 +645,9 @@ def run(machine, limits, choices, wait_packages=0):
         lambda: check_system(machine, findings, limits),
         lambda: check_finished(machine, findings, wait_packages),
         lambda: check_virtualization(machine, findings, choices),
-        lambda: check_cgroups(machine, findings, limits),
-        lambda: check_network(machine, findings),
+        lambda: check_local_systemd(machine, findings, choices),
+        lambda: check_cgroups(machine, findings, limits, choices),
+        lambda: check_network(machine, findings, choices),
         lambda: check_reach(machine, findings, limits, choices),
         lambda: check_disk(machine, findings, limits),
         lambda: check_budgets(findings, limits, choices, cpus, kib),

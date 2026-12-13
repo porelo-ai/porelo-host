@@ -1,0 +1,74 @@
+---
+# The way back from the person's Matrix port, also when the Matrix feature is taken out alone: the file Porelo reads
+# goes first, so no reader finds a port whose socket is already gone.
+- name: down_local_port | Read whether a person's port is kept
+  ansible.builtin.stat:
+    path: /etc/porelo-host/local.json
+  register: __matrix_down_local_file
+
+- name: down_local_port | Read whose port is kept
+  ansible.builtin.slurp:
+    src: /etc/porelo-host/local.json
+  register: __matrix_down_local_kept
+  when: __matrix_down_local_file.stat.exists
+
+# Another person's port would stay held by a socket this run does not name.
+- name: down_local_port | Stop on a port kept for another person
+  ansible.builtin.assert:
+    that: (__matrix_down_local_kept.content | b64decode | from_json).person | default(none) == porelo_host_person
+    fail_msg: "/etc/porelo-host/local.json names another person than porelo_host_person {{ porelo_host_person }}"
+    quiet: true
+  when: __matrix_down_local_file.stat.exists
+
+- name: down_local_port | Take the person's port away from Porelo first
+  ansible.builtin.file:
+    path: /etc/porelo-host/local.json
+    state: absent
+
+- name: down_local_port | Read whether the person's socket has its setting
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d/porelo-host.conf"
+  register: __matrix_down_local_setting
+
+- name: down_local_port | Read whether systemd knows the person's socket
+  ansible.builtin.command:
+    argv: [systemctl, show, "porelo-matrix-client@{{ porelo_host_person }}.socket", --property=LoadState, --value]
+  register: __matrix_down_local_load
+  changed_when: false
+  check_mode: false
+
+- name: down_local_port | Stop and disable the person's socket
+  ansible.builtin.systemd_service:
+    name: "porelo-matrix-client@{{ porelo_host_person }}.socket"
+    state: stopped
+    enabled: false
+  when: __matrix_down_local_load.stdout | trim == 'loaded'
+
+- name: down_local_port | Stop the person's proxy service
+  ansible.builtin.systemd_service:
+    name: "porelo-matrix-client@{{ porelo_host_person }}.service"
+    state: stopped
+  when: __matrix_down_local_load.stdout | trim == 'loaded'
+
+- name: down_local_port | Remove the socket's setting
+  ansible.builtin.file:
+    path: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d/porelo-host.conf"
+    state: absent
+
+- name: down_local_port | Read what else the setting's directory holds
+  ansible.builtin.find:
+    paths: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d"
+    file_type: any
+    hidden: true
+  register: __matrix_down_local_rest
+
+- name: down_local_port | Remove the setting's directory when it holds nothing else
+  ansible.builtin.file:
+    path: "/etc/systemd/system/porelo-matrix-client@{{ porelo_host_person }}.socket.d"
+    state: absent
+  when: __matrix_down_local_rest.matched == 0
+
+- name: down_local_port | Reload systemd without the setting
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: __matrix_down_local_setting.stat.exists

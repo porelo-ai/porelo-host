@@ -1,0 +1,636 @@
+#!/usr/bin/python3 -I
+"""The package's fixed root entry; caller input selects actions, never executable code."""
+
+import fcntl
+import grp
+import json
+import os
+import pwd
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+FEATURES = ("matrix", "forge", "kvm", "vm-pool", "filter")
+# The suites of Porelo's apt repository, as the collection names its channels in porelo_host_distribution.
+CHANNELS = {"releases", "snapshots"}
+RECORDED = ("installing", "installed", "removing")
+# The settings up keeps in /etc/porelo-host/inventory.json, as doc/installation.md names them; any other key is refused.
+KEPT = re.compile(
+    r"porelo_host_(installation|name|person|distribution|version|vm_pool|work_share|certificate_days|lent_token_days"
+    r"|limits_[a-z_]+)|porelo_version|porelo_local_packages|forge_(runner_capacity|job_cpus|job_memory)"
+)
+UNSAFE = "--unsafe-confirmed"
+RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
+PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+ADMINISTRATORS = "sudo"
+POLL_SECONDS = 0.1
+# A run's last stop line decides its exit code; a run with none ends as ansible-playbook does.
+STOPS = {"held": 75, "unchecked": 69, "waiting": 1, "failed": 1}
+ENDS = (0, 1, 64, 69, 75)
+PLAYBOOKS = {"install": "up", "full": "up", "remove": "remove", "minimal": "down"}
+FILTER_UNSAFE = (
+    "Removing the message filter lets every task's messages leave unchecked; "
+    "name --unsafe-confirmed to remove it anyway"
+)
+
+
+class Refusal(Exception):
+    def __init__(self, message, code=1, state="failed"):
+        super().__init__(message)
+        self.code = code
+        self.state = state
+
+
+def usage(message):
+    return Refusal(message, 64, "refused")
+
+
+def line(**fields):
+    return json.dumps({"v": 1, **fields}, ensure_ascii=False) + "\n"
+
+
+def arguments(argv):
+    """Validates the whole grammar before any program runs or any file changes."""
+    args = list(argv)
+    detach = bool(args and args[0] == "--detach")
+    if detach:
+        args.pop(0)
+    plan = bool(args and args[0] == "plan")
+    if plan:
+        args.pop(0)
+    if not args:
+        raise usage("An action is required")
+    action, *rest = args
+    person = None
+    unsafe = False
+    if action in ("install", "remove"):
+        unsafe = action == "remove" and rest[-1:] == [UNSAFE] and "filter" in rest
+        if unsafe:
+            rest.pop()
+        if not rest or any(item not in FEATURES for item in rest) or len(rest) != len(set(rest)):
+            raise usage("Unknown, missing or repeated feature or flag")
+        if action == "remove" and "filter" in rest and not unsafe:
+            raise usage(FILTER_UNSAFE)
+        rest = [feature for feature in FEATURES if feature in rest]
+    elif action == "full":
+        if len(rest) != 2 or rest[0] != "--person" or not rest[1] or "\0" in rest[1]:
+            raise usage("full takes --person and a login")
+        person = rest[1]
+        try:
+            account = pwd.getpwnam(person)
+        except KeyError as error:
+            raise usage("Unknown login") from error
+        if account.pw_uid < 1000:
+            raise usage("The person's login must have uid 1000 or more")
+        rest = []
+    elif action == "minimal":
+        if rest:
+            raise usage("minimal takes no arguments")
+    elif action == "follow":
+        if detach or plan or len(rest) != 1 or not RUN.fullmatch(rest[0]):
+            raise usage("follow takes one run name and no flags")
+    else:
+        raise usage("Unknown action or flag")
+    if detach and plan:
+        raise usage("plan runs nothing to detach")
+    return action, rest, person, plan, detach, unsafe
+
+
+def identity():
+    """The calling account: its effective uid, and whether it is one of the machine's administrators."""
+    try:
+        administrators = grp.getgrnam(ADMINISTRATORS).gr_gid
+    except KeyError:
+        return os.geteuid(), False
+    return os.geteuid(), administrators == os.getegid() or administrators in os.getgroups()
+
+
+def process_start(pid):
+    """Field 22 of /proc/<pid>/stat, the process's start after boot; None for a process gone or a zombie."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        fields = text[text.rindex(")") + 2 :].split()
+        return None if fields[0] == "Z" else int(fields[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class Installation:
+    """Every path is the package's own; the prefix is a test seam reached only by importing."""
+
+    def __init__(self, root):
+        self.root = Path(root)
+        real = self.root == Path("/")
+        self.owner = 0 if real else os.geteuid()
+        self.group = grp.getgrnam(ADMINISTRATORS).gr_gid if real else os.getegid()
+        self.collection = self.path("usr/share/porelo-host/collection")
+        self.runs = self.path("var/lib/porelo-host/runs")
+        self.environment = {
+            "PATH": PATH,
+            "LANG": "C.UTF-8",
+            "HOME": str(self.path("root")),
+            "ANSIBLE_STDOUT_CALLBACK": "porelo.host.lines",
+            "ANSIBLE_COLLECTIONS_PATH": str(self.collection),
+            "ANSIBLE_COLLECTIONS_SCAN_SYS_PATH": "False",
+        }
+
+    def path(self, name):
+        return self.root / name
+
+    def safe(self, path, status):
+        if status.st_uid != self.owner or status.st_mode & 0o022 or stat.S_ISLNK(status.st_mode):
+            raise Refusal(f"Untrusted owner, permissions or link: {path}")
+
+    def trusted(self, path, directory=False):
+        """A writable ancestor is enough to substitute code or redirect a privileged write."""
+        current = path
+        while True:
+            status = current.lstat()
+            self.safe(current, status)
+            if current == path:
+                expected = stat.S_ISDIR if directory else stat.S_ISREG
+                if not expected(status.st_mode):
+                    raise Refusal(f"Unexpected file type: {path}")
+            elif not stat.S_ISDIR(status.st_mode):
+                raise Refusal(f"Not a directory: {current}")
+            if current == self.root:
+                break
+            current = current.parent
+        return path
+
+    def tree(self, top):
+        """Every file root imports or reads from the collection: one another account may write is its code."""
+        self.trusted(top, directory=True)
+
+        def unreadable(error):
+            raise Refusal(f"Cannot read the collection: {error.filename}")
+
+        for directory, subdirectories, files in os.walk(top, onerror=unreadable):
+            for name in subdirectories + files:
+                path = Path(directory, name)
+                status = path.lstat()
+                self.safe(path, status)
+                if not (stat.S_ISDIR(status.st_mode) or stat.S_ISREG(status.st_mode)):
+                    raise Refusal(f"Unexpected file type: {path}")
+
+    def changes(self, output):
+        """One change of the installation at a time, from reading it to the run's end: a second waits, saying so.
+
+        The caller closes the descriptor when its run ends; a detached runner it forked keeps its own copy, and the
+        lock with it, to the run's end."""
+        self.directory(self.path("run/porelo-host"))
+        descriptor = os.open(
+            self.path("run/porelo-host/entry.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600
+        )
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            output.write(line(state="note", msg="waiting for another change of this machine's installation to end"))
+            output.flush()
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        return descriptor
+
+    def directory(self, path, mode=0o755, group=None):
+        """Makes a directory of the entry's own, or checks that the one standing is exactly that."""
+        if not os.path.lexists(path):
+            if path.parent != self.root:
+                self.directory(path.parent)
+            self.trusted(path.parent, directory=True)
+            path.mkdir(mode=0o700)
+            if group is not None:
+                os.chown(path, -1, group, follow_symlinks=False)
+            path.chmod(mode)
+        self.trusted(path, directory=True)
+        status = path.lstat()
+        if stat.S_IMODE(status.st_mode) != mode or (group is not None and status.st_gid != group):
+            expected = f"group {group}, mode {mode:o}" if group is not None else f"mode {mode:o}"
+            raise Refusal(f"{path} stands with another group or mode than {expected}")
+        return path
+
+    def new_file(self, path, mode):
+        self.trusted(path.parent, directory=True)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
+        os.fchmod(descriptor, mode)
+        return os.fdopen(descriptor, "w", encoding="utf-8")
+
+    def kept(self, path, flags):
+        """Opens a run's file without following a link, and only as the entry's own regular file."""
+        descriptor = os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC)
+        status = os.fstat(descriptor)
+        if not stat.S_ISREG(status.st_mode) or status.st_uid != self.owner or status.st_mode & 0o022:
+            os.close(descriptor)
+            raise Refusal(f"Untrusted owner, permissions or type: {path}")
+        return descriptor
+
+    def package(self, name):
+        binary = self.trusted(self.path("usr/bin/dpkg"))
+        done = subprocess.run(
+            [str(binary), "-s", name],
+            env=self.environment,
+            cwd=self.root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return done.returncode == 0 and "Status: install ok installed" in done.stdout.splitlines()
+
+    def channel(self):
+        """The channel porelo came from: the one suite of Porelo's channels apt names for its installed version."""
+        binary = self.trusted(self.path("usr/bin/apt-cache"))
+        done = subprocess.run(
+            [str(binary), "policy", "porelo"],
+            env=dict(self.environment, LC_ALL="C"),
+            cwd=self.root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        suites = set()
+        installed = False
+        for text in done.stdout.splitlines() if done.returncode == 0 else []:
+            if text.startswith(" *** "):
+                installed = True
+            elif installed and re.match(r"^ {6,}[0-9]+ ", text):
+                words = text.split()
+                if len(words) >= 3 and words[1].startswith("https://"):
+                    suites.add(words[2].split("/", 1)[0])
+            elif installed:
+                break
+        if len(suites) != 1 or not suites <= CHANNELS:
+            found = ", ".join(sorted(suites)) or "none"
+            raise Refusal(f"Cannot read the channel porelo came from (found {found}): name porelo_host_distribution")
+        return suites.pop()
+
+    def prerequisites(self):
+        if not self.package("porelo"):
+            raise Refusal("Porelo is not installed from its package, the porelo package")
+
+    def kind(self):
+        path = self.path("etc/porelo-host/host.yml")
+        if not os.path.lexists(path):
+            return None
+        self.trusted(path)
+        text = path.read_text(encoding="utf-8")
+        # The entry reads this one scalar itself, never through YAML's tags or templates.
+        values = re.findall(r"^installation:[ \t]*(.*)$", text, re.MULTILINE)
+        if len(values) != 1:
+            raise Refusal(f"{path} must name installation once")
+        value = values[0].split(" #", 1)[0].strip()
+        if value[:1] in ("'", '"') and value[-1:] == value[:1]:
+            value = value[1:-1]
+        if value not in ("local", "host"):
+            raise Refusal(f"{path} names installation {value!r}, neither local nor host")
+        return value
+
+    def installed(self):
+        """The features installed now: each record's state, and the filter's package."""
+        installed = set()
+        directory = self.path("etc/porelo-host/features")
+        if os.path.lexists(directory):
+            self.trusted(directory, directory=True)
+            for path in sorted(directory.iterdir()):
+                self.trusted(path)
+                if path.suffix != ".json" or path.stem not in FEATURES[:-1]:
+                    raise Refusal(f"Unknown feature record: {path.name}")
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    raise Refusal(f"{path.name} holds no object")
+                unknown = sorted(set(data) - {"feature", "state"})
+                if unknown:
+                    raise Refusal(f"{path.name} has an unknown key: {unknown[0]}")
+                if data.get("feature") != path.stem:
+                    raise Refusal(f"{path.name} names another feature")
+                if data.get("state") not in RECORDED:
+                    raise Refusal(f"{path.name} has an unknown state: {data.get('state')}")
+                if data["state"] == "installed":
+                    installed.add(path.stem)
+        if self.package("porelo-message-sluice-filter"):
+            installed.add("filter")
+        return installed
+
+    def settings(self, kind):
+        """The settings the last up kept, read as JSON and checked key by key."""
+        path = self.path("etc/porelo-host/inventory.json")
+        if not os.path.lexists(path):
+            return {}
+        self.trusted(path)
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(settings, dict):
+            raise Refusal(f"{path} holds no object")
+        unknown = sorted(key for key in settings if not KEPT.fullmatch(key))
+        if unknown:
+            raise Refusal(f"{path} has an unknown key: {unknown[0]}")
+        named = settings.get("porelo_host_installation", kind)
+        if named != kind:
+            raise Refusal(f"{path} names installation {named}, {self.path('etc/porelo-host/host.yml')} {kind}")
+        return settings
+
+    def inventory(self, action, features, person, unsafe):
+        kind = self.kind()
+        if action in ("full", "minimal") and kind == "host":
+            raise Refusal(f"{action} is refused on an installation host")
+        if action in ("install", "remove") and kind is None:
+            raise Refusal("The minimal installation has no features: full --person comes first")
+        if action == "full":
+            selected = {"matrix"}
+        elif action == "install":
+            selected = self.installed() | set(features)
+        elif action == "remove":
+            selected = set(features)
+        else:
+            selected = self.installed()
+        if kind is not None:
+            kept = self.settings(kind)
+        elif action == "minimal":
+            # A full that stopped before porelo's install wrote host.yml kept its settings already, as local alone.
+            kept = self.settings("local")
+        else:
+            kept = {}
+        variables = {
+            "porelo_host_inventory_version": 3,
+            **kept,
+            "porelo_host_installation": kind or "local",
+        }
+        if "vm-pool" not in selected:
+            # up stops on a pool's settings without the pool among the features.
+            variables.pop("porelo_host_vm_pool", None)
+        if person is not None:
+            variables["porelo_host_person"] = person
+        if kind is None and person is not None:
+            # full on a fresh minimal installation, which kept nothing: up installs from the channel porelo came from.
+            variables["porelo_host_distribution"] = self.channel()
+        variables["porelo_host_features"] = [feature for feature in FEATURES if feature in selected]
+        if unsafe:
+            variables["porelo_host_filter_unsafe_confirmed"] = True
+        needed = ["porelo_host_name"] if kind == "host" else ["porelo_host_person"]
+        if "vm-pool" in selected:
+            needed.append("porelo_host_vm_pool")
+        for name in needed:
+            if name not in variables:
+                raise Refusal(f"The last up kept no {name}: run up with the full inventory once")
+        return {"all": {"hosts": {"localhost": {}}, "vars": variables}}
+
+    def programs(self):
+        self.tree(self.collection)
+        return self.trusted(self.path("usr/bin/ansible-playbook"))
+
+    @staticmethod
+    def private_file(path):
+        """A new file in a directory that mkdtemp made for this process alone."""
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        return os.fdopen(descriptor, "w", encoding="utf-8")
+
+    def command(self, binary, private, inventory, playbook):
+        path = private / "inventory.json"
+        with self.private_file(path) as target:
+            json.dump(inventory, target)
+        config = private / "ansible.cfg"
+        with self.private_file(config) as target:
+            target.write("[defaults]\nretry_files_enabled = False\n")
+        command = [str(binary), "-c", "local", "-i", str(path), f"porelo.host.{playbook}"]
+        return command, dict(self.environment, ANSIBLE_CONFIG=str(config))
+
+    @staticmethod
+    def record(raw):
+        try:
+            record = json.loads(raw)
+        except ValueError:
+            return None
+        if isinstance(record, dict) and record.get("v") == 1 and isinstance(record.get("state"), str):
+            return record
+        return None
+
+    def plan(self, binary, inventory, playbook, output):
+        """Runs as the caller's own account and keeps nothing: no run, no lines file."""
+        with tempfile.TemporaryDirectory(prefix="porelo-host-plan-", dir="/tmp") as temporary:
+            private = Path(temporary)
+            command, environment = self.command(binary, private, inventory, playbook)
+            command[-1:-1] = ["--check", "--skip-tags", "all,always"]
+            environment.update(HOME=str(private), PORELO_HOST_PLAN_ONLY="1")
+            planned = False
+            with subprocess.Popen(
+                command,
+                env=environment,
+                cwd=self.collection,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+            ) as child:
+                for raw in child.stdout:
+                    record = self.record(raw)
+                    if record is not None:
+                        planned = planned or record["state"] == "plan"
+                        output.write(raw)
+                        output.flush()
+                code = child.wait()
+        if code != 0 or not planned:
+            raise Refusal(f"ansible-playbook exited {code} and wrote {'a' if planned else 'no'} plan")
+        return 0
+
+    def begin(self, run):
+        """Records the run's own process, so that follow tells a run still going from one cut off."""
+        pid = os.getpid()
+        first = line(state="run", run=run, pid=pid, start=process_start(pid))
+        with self.new_file(self.runs / f"{run}.run", 0o640) as target:
+            target.write(first)
+        return first
+
+    def start(self, binary, inventory, playbook, detach, output, errors):
+        self.directory(self.path("run/porelo-host"))
+        self.directory(self.runs, 0o2750, self.group)
+        run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
+        if not detach:
+            output.write(self.begin(run))
+            output.flush()
+            return self.supervise(run, binary, inventory, playbook, output, None, errors)
+        reader, writer = os.pipe()
+        if os.fork():
+            os.close(writer)
+            with os.fdopen(reader, encoding="utf-8") as source:
+                first = source.read()
+            if not first:
+                raise Refusal(f"The detached run {run} did not start")
+            output.write(first)
+            output.flush()
+            return 0
+        code = 1
+        try:
+            os.close(reader)
+            os.setsid()
+            null = os.open(os.devnull, os.O_RDWR)
+            os.dup2(null, 0)
+            os.dup2(null, 1)
+            with self.new_file(self.runs / f"{run}.stderr", 0o600) as diagnostics:
+                os.dup2(diagnostics.fileno(), 2)
+            first = self.begin(run)
+            with os.fdopen(writer, "w", encoding="utf-8") as target:
+                target.write(first)
+            code = self.supervise(run, binary, inventory, playbook, None, 2, sys.stderr)
+        finally:
+            os._exit(code)
+
+    def supervise(self, run, binary, inventory, playbook, output, stderr, errors):
+        """Runs the playbook, whose callback keeps its lines, then ends the run's lines with its exit code."""
+        kept = self.runs / f"{run}.lines"
+        stop = None
+        closing = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="installation-", dir=self.path("run/porelo-host")) as temporary:
+                command, environment = self.command(binary, Path(temporary), inventory, playbook)
+                environment["PORELO_HOST_LINES_FILE"] = str(kept)
+                with subprocess.Popen(
+                    command,
+                    env=environment,
+                    cwd=self.collection,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=stderr,
+                    text=True,
+                    encoding="utf-8",
+                ) as child:
+                    for raw in child.stdout:
+                        record = self.record(raw)
+                        if record is None:
+                            continue
+                        stop = record["state"] if record["state"] in STOPS else stop
+                        if output is not None:
+                            try:
+                                output.write(raw)
+                                output.flush()
+                            except BrokenPipeError:
+                                output = None
+                    status = child.wait()
+            if stop is not None:
+                code = STOPS[stop]
+            elif status == 0:
+                code = 0
+            else:
+                code = 1
+                closing.append(
+                    line(
+                        state="failed",
+                        play="Installation",
+                        task=playbook,
+                        msg=f"ansible-playbook exited {status} without naming a step",
+                    )
+                )
+        except (Refusal, OSError, ValueError) as error:
+            code = error.code if isinstance(error, Refusal) else 1
+            closing.append(line(state="failed", play="Installation", task=playbook, msg=str(error)))
+        closing.append(line(state="end", run=run, exit=code))
+        # The playbook has ended, so the entry is the file's only writer from here on.
+        try:
+            try:
+                descriptor = self.kept(kept, os.O_WRONLY | os.O_APPEND)
+            except FileNotFoundError:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+                descriptor = os.open(kept, flags, 0o640)
+                os.fchmod(descriptor, 0o640)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as target:
+                target.write("".join(closing))
+        except (Refusal, OSError) as error:
+            errors.write(f"ERROR: the lines of run {run} lack their end: {error}\n")
+            errors.flush()
+        if output is not None:
+            output.write("".join(closing))
+            output.flush()
+        return code
+
+    def follow(self, run, output):
+        """Prints a run's lines from its first, and follows them to its end line or to the loss of its process."""
+        try:
+            self.trusted(self.runs, directory=True)
+            with os.fdopen(self.kept(self.runs / f"{run}.run", os.O_RDONLY), encoding="utf-8") as source:
+                first = source.read()
+        except FileNotFoundError as error:
+            raise Refusal(f"No run named {run}") from error
+        started = self.record(first)
+        pid, start = (started or {}).get("pid"), (started or {}).get("start")
+        if started is None or started.get("run") != run or not isinstance(pid, int) or not isinstance(start, int):
+            raise Refusal(f"The record of run {run} does not name its process")
+        output.write(first)
+        output.flush()
+        source = None
+        pending = ""
+        try:
+            while True:
+                # Read after asking: every line a process wrote before it was found gone is read below.
+                running = process_start(pid) == start
+                if source is None:
+                    try:
+                        source = os.fdopen(self.kept(self.runs / f"{run}.lines", os.O_RDONLY), encoding="utf-8")
+                    except FileNotFoundError:
+                        pass
+                if source is not None:
+                    pending += source.read()
+                    *complete, pending = pending.split("\n")
+                    for raw in complete:
+                        item = self.record(raw)
+                        if item is None:
+                            raise Refusal(f"A line of run {run} is no line of version 1")
+                        output.write(raw + "\n")
+                        output.flush()
+                        if item["state"] == "end":
+                            exit_code = item.get("exit")
+                            return exit_code if type(exit_code) is int and exit_code in ENDS else 1
+                if not running:
+                    output.write(line(state="lost", run=run))
+                    output.flush()
+                    return 1
+                time.sleep(POLL_SECONDS)
+        finally:
+            if source is not None:
+                source.close()
+
+
+def main(argv, *, root=Path("/"), output=None, errors=None, identity=identity):
+    output = output if output is not None else sys.stdout
+    errors = errors if errors is not None else sys.stderr
+    # What root makes is never shaped by the caller's mask.
+    os.umask(0o022)
+    if Path(root) == Path("/"):
+        os.environ.clear()
+    try:
+        action, rest, person, plan, detach, unsafe = arguments(argv)
+        euid, administrator = identity()
+        if action == "follow":
+            if euid != 0 and not administrator:
+                raise Refusal(f"follow is for root and the group {ADMINISTRATORS} alone", 77, "refused")
+            return Installation(root).follow(rest[0], output)
+        if not plan and euid != 0:
+            raise Refusal(f"{action} changes the machine and runs as root alone", 77, "refused")
+        installation = Installation(root)
+        installation.prerequisites()
+        playbook = PLAYBOOKS[action]
+        if plan:
+            inventory = installation.inventory(action, rest, person, unsafe)
+            return installation.plan(
+                binary=installation.programs(), inventory=inventory, playbook=playbook, output=output
+            )
+        changes = installation.changes(output)
+        try:
+            inventory = installation.inventory(action, rest, person, unsafe)
+            binary = installation.programs()
+            return installation.start(binary, inventory, playbook, detach, output, errors)
+        finally:
+            os.close(changes)
+    except (Refusal, OSError, ValueError, KeyError) as error:
+        if isinstance(error, Refusal) and error.state == "refused":
+            output.write(line(state="refused", msg=str(error)))
+        else:
+            output.write(line(state="failed", play="Installation", task="entry", msg=str(error)))
+        output.flush()
+        return error.code if isinstance(error, Refusal) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

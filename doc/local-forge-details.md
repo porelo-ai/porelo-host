@@ -160,7 +160,7 @@ build to review.
 
 ### The forge and the runner
 
-- The forge is off by default. `porelo_host_forge: true` turns on Forgejo, its registry and its runner.
+- The forge is off by default. `forge` in `porelo_host_features` turns on Forgejo, its registry and its runner.
 - Forgejo Actions is enabled by the role.
 - The forge and runner use separate system accounts and rootless containers, apart from Porelo's account. Their
   resource bounds are in [Up and down](lifecycle.md).
@@ -169,7 +169,7 @@ build to review.
 
 - Defining `porelo_host_vm_pool` turns it on, with `systems` chosen from `ubuntu` and `fedora`, and `accounts` from 1
   to 8 for each system.
-- It requires the forge and `porelo_host_kvm: true`, and gives each run account a VM of its own: `up` stops before it
+- It requires `forge` and `kvm` in `porelo_host_features`, and gives each run account a VM of its own: `up` stops before it
   installs anything on a pool without that setting. Without that setting, no pool is made; a runner job does not need a
   VM unless its workflow asks for one.
 - Jobs receive its description read-only at `/etc/porelo-host/pool/pool.json` and its run key as the Actions secret

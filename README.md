@@ -23,9 +23,10 @@ all:
     hosts:
         localhost:
     vars:
-        porelo_host_inventory_version: 2
+        porelo_host_inventory_version: 3
+        porelo_host_installation: host
         porelo_host_name: alpha
-        porelo_host_forge: true
+        porelo_host_features: [matrix, filter, forge]
 ```
 
 ```sh

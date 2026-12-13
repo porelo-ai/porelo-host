@@ -121,12 +121,11 @@ def inventory_of(distribution, forge, room, pins=None):
             "hosts": {
                 "localhost": {
                     "ansible_connection": "local",
-                    "porelo_host_inventory_version": 2,
+                    "porelo_host_inventory_version": 3,
+                    "porelo_host_installation": "host",
                     "porelo_host_name": "measure",
                     "porelo_host_distribution": distribution,
-                    "porelo_host_kvm": False,
-                    "porelo_host_forge": forge,
-                    "porelo_host_room": room,
+                    "porelo_host_features": (["matrix"] if room else []) + (["forge"] if forge else []),
                     # A measuring host has no person who could certify a task, so it is in the host's test mode:
                     # its developers' tasks start uncertified, which up says loudly and down takes away.
                     "porelo_host_test_switches": ["start-uncertified"],

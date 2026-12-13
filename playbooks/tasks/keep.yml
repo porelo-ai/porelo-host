@@ -1,0 +1,29 @@
+---
+# The settings a run of up reads, kept for the installation's root entry, which starts its next action from them,
+# changing only the features and a local installation's person, so a host's name, its pool and its forge's settings
+# stay as this run set them. Named one by one, so nothing beyond the inventory's own settings is kept; an inventory
+# holds no secret. A local installation's name is the machine's own, read anew by every run, and kept nowhere: up
+# refuses it given.
+- name: Make the folder of the installation's records
+  ansible.builtin.file:
+    path: "{{ __porelo_host_keep_root | default('') }}/etc/porelo-host"
+    state: directory
+    owner: "{{ __porelo_host_keep_owner | default('root') or omit }}"
+    group: "{{ __porelo_host_keep_owner | default('root') or omit }}"
+    mode: "0755"
+
+- name: Keep the settings this run reads
+  ansible.builtin.copy:
+    content: "{{ dict(__porelo_host_kept | zip(query('ansible.builtin.vars', *__porelo_host_kept))) | to_json }}\n"
+    dest: "{{ __porelo_host_keep_root | default('') }}/etc/porelo-host/inventory.json"
+    owner: "{{ __porelo_host_keep_owner | default('root') or omit }}"
+    group: "{{ __porelo_host_keep_owner | default('root') or omit }}"
+    mode: "0644"
+  vars:
+    __porelo_host_kept: >-
+      {{ query('ansible.builtin.varnames',
+               '^(porelo_host_(installation|name|person|distribution|version|vm_pool|work_share|certificate_days'
+               ~ '|lent_token_days|limits_[a-z_]+)|porelo_version|porelo_local_packages'
+               ~ '|forge_(runner_capacity|job_cpus|job_memory))$')
+         | reject('equalto', 'porelo_host_name' if porelo_host_installation == 'local' else '')
+         | sort }}

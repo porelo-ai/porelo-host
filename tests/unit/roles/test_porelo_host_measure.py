@@ -101,7 +101,7 @@ def standin(module, root, failure=False):
                         stream.write("porelo:x:1000:1000::/home/porelo:/bin/bash\n")
                         stream.write("porelo-forge:x:997:997::/home/porelo-forge:/bin/sh\n")
                     self.path("/home/porelo").mkdir()
-                if self.failure and not inventory["porelo_host_forge"] and not inventory["porelo_host_room"]:
+                if self.failure and not inventory["porelo_host_features"]:
                     return 2, text + json.dumps(
                         {"v": 1, "state": "failed", "task": "Installing secrets " + SECRET, "msg": SECRET}
                     )
@@ -155,7 +155,9 @@ def test_a_failed_up_is_null_and_the_next_shape_still_runs(tmp_path):
     failed = [r for r in report["facts"] if r["step"] == "idle.none" and r["field"] == "up.time"]
     assert len(failed) == 3 and all(r["value"] is None and r["why"] for r in failed)
     assert machine.calls[1][0] == "porelo.host.down"
-    assert machine.calls[2][1]["porelo_host_room"] is True, "a failed shape must end rather than retry the same failure"
+    assert (
+        "matrix" in machine.calls[2][1]["porelo_host_features"]
+    ), "a failed shape must end rather than retry the same failure"
     assert any(r["step"] == "idle.room" and r["field"] == "up.time" and r["value"] == 1 for r in report["facts"])
 
 
@@ -688,7 +690,7 @@ def test_the_task_step_starts_a_throwaway_developers_stub_tasks_and_takes_them_a
     assert "porelo-measure" not in machine.path("/etc/passwd").read_text()
     plays = [call[0] for call in machine.calls if isinstance(call[0], str)]
     assert plays == ["porelo.host.up", "porelo.host.down"] * 3
-    assert all(call[1]["porelo_host_room"] and not call[1]["porelo_host_forge"] for call in machine.calls[:1])
+    assert all(call[1]["porelo_host_features"] == ["matrix"] for call in machine.calls[:1])
     assert not any(r["step"] == "task" and r["value"] is None and "not measured" in r.get("why", "") for r in rows)
 
 
@@ -875,7 +877,7 @@ def test_the_job_step_builds_the_pinned_tree_cold_and_cached_at_each_count(tmp_p
     ups = [inventory for name, inventory in machine.calls if isinstance(name, str) and name.endswith("up")]
     assert [u.get("forge_runner_capacity") for u in ups] == [1, 2, 4, 4]
     assert [u.get("porelo_host_work_share") for u in ups] == [None, None, None, 90]
-    assert all(u["porelo_host_forge"] and not u["porelo_host_room"] for u in ups)
+    assert all(u["porelo_host_features"] == ["forge"] for u in ups)
     plays = [name for name, unused in machine.calls if isinstance(name, str)]
     assert plays == ["porelo.host.up", "porelo.host.down"] * 4
     migrations = [body for method, route, body in machine.api if route == "repos/migrate"]

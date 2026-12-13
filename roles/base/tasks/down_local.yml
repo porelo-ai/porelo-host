@@ -1,0 +1,49 @@
+---
+# The way back from a local installation to the minimal one, after every feature is out: the person out of the
+# group, then what the installation recorded it added and what still stands of it, nothing else.
+- name: down_local | Check that the way back takes out only what the installation added, before anything goes
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local_check.yml"
+
+- name: down_local | Read who is in porelo-people
+  ansible.builtin.getent:
+    database: group
+    key: porelo-people
+    fail_key: false
+
+- name: down_local | Take the recorded people out of porelo-people
+  ansible.builtin.command:
+    argv: [gpasswd, --delete, "{{ item }}", porelo-people]
+  loop: "{{ __base_down_members }}"
+  when:
+    - ansible_facts['getent_group']['porelo-people'] is not none
+    - item in ansible_facts['getent_group']['porelo-people'][2].split(',')
+  changed_when: true
+
+- name: down_local | Remove the packages the installation added
+  ansible.builtin.apt:
+    name: "{{ __base_down_standing }}"
+    state: absent
+    purge: true
+    autoremove: false
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+  when: __base_down_standing | length > 0
+
+- name: down_local | Remove the groups the installation made
+  ansible.builtin.group:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ __base_down_groups }}"
+
+- name: down_local | Remove the forge's sudo rule for the person
+  ansible.builtin.file:
+    path: /etc/sudoers.d/porelo-host-person
+    state: absent
+
+- name: down_local | Forget the records once all they name is gone
+  ansible.builtin.file:
+    path: /var/lib/porelo-host/added
+    state: absent

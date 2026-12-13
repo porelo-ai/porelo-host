@@ -1,0 +1,8 @@
+---
+- name: Keep up's settings under a test root
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Keep the settings
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/keep.yml

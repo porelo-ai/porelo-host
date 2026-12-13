@@ -17,29 +17,42 @@
         that:
           - porelo_host_inventory_version is defined
           - porelo_host_inventory_version is not boolean
-          - porelo_host_inventory_version == 2
+          - porelo_host_inventory_version == 3
         fail_msg: >-
-          porelo_host_inventory_version must be 2;
+          porelo_host_inventory_version must be 3;
           got {{ porelo_host_inventory_version | to_json if porelo_host_inventory_version is defined else 'undefined' }}
         quiet: true
 
-    - name: Stop on a host name that is not one lower-case DNS label
-      ansible.builtin.assert:
-        that:
-          - porelo_host_name is defined
-          - porelo_host_name is string
-          - porelo_host_name is match('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z')
-        fail_msg: >-
-          porelo_host_name must match ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$;
-          got {{ porelo_host_name | to_json if porelo_host_name is defined else 'undefined' }}
-        quiet: true
+    - name: Stop on an installation, a person or a host name this playbook cannot take
+      ansible.builtin.import_tasks: tasks/installation.yml
 
     - name: Stop on a time factor Porelo would refuse
       ansible.builtin.include_tasks: tasks/limits.yml
 
+    - name: Stop on a feature list this playbook cannot install
+      ansible.builtin.include_tasks: tasks/features.yml
+
+    - name: Stop on a local installation that is another person's
+      ansible.builtin.include_tasks: tasks/local_owner.yml
+
+    # porelo's install refuses the same; here too, before the settings are kept or any package goes in.
+    - name: Stop on the releases channel without a host program it lists
+      ansible.builtin.assert:
+        that: >-
+          porelo_host_distribution | default('releases') != 'releases'
+          or porelo_host_version | default('') | length > 0 or porelo_local_packages | default('') | length > 0
+        fail_msg: >-
+          the releases channel lists no released porelo-host yet: name porelo_host_version, hand the package over with
+          porelo_local_packages, or take the snapshots channel
+        quiet: true
+
     - name: Ask whether this machine can do what this host wants, before anything is installed
       ansible.builtin.include_role:
         name: porelo.host.check
+
+    # After the check, which refuses before anything changes: the settings the root entry starts its next action from.
+    - name: Keep the settings this run reads, for the installation's root entry
+      ansible.builtin.include_tasks: tasks/keep.yml
 
     - name: Install the host's packages and podman, and KVM where asked for
       ansible.builtin.include_role:
@@ -58,6 +71,16 @@
           text: Installing Porelo
           seconds: 50
 
+    - name: Put the person into the group porelo-people
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: local_person
+      vars:
+        porelo_host_step:
+          text: Putting you into the group porelo-people; it takes effect at your next login
+          seconds: 2
+      when: porelo_host_installation == 'local'
+
 
 - name: Bring the host up from the person's step
   hosts: localhost
@@ -75,6 +98,15 @@
       when: porelo_host_needs | default([]) | length > 0
       tags: [porelo_host_waiting]
 
+    - name: Record that the forge feature is being installed
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: forge
+        __base_feature_state: installing
+      when: "'forge' in porelo_host_features"
+
     - name: Run the host's forge behind its gate, where the host asks for one
       ansible.builtin.include_role:
         name: porelo.host.forge
@@ -82,7 +114,28 @@
         porelo_host_step:
           text: Starting the forge
           seconds: 20
-      when: porelo_host_forge | default(false) | bool
+      when: "'forge' in porelo_host_features"
+
+    - name: Run the forge feature's handlers before it counts as installed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Record that the forge feature is installed, with its lock file
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: forge
+        __base_feature_state: installed
+      when: "'forge' in porelo_host_features"
+
+    - name: Record that the vm-pool feature is being installed
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: vm-pool
+        __base_feature_state: installing
+      when: "'vm-pool' in porelo_host_features"
 
     - name: Make the host's VM pool, where the host asks for one
       ansible.builtin.include_role:
@@ -91,7 +144,28 @@
         porelo_host_step:
           text: Making the virtual machines
           seconds: 10
-      when: porelo_host_vm_pool is defined
+      when: "'vm-pool' in porelo_host_features"
+
+    - name: Run the vm-pool feature's handlers before it counts as installed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Record that the vm-pool feature is installed, with its lock file
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: vm-pool
+        __base_feature_state: installed
+      when: "'vm-pool' in porelo_host_features"
+
+    - name: Record that the matrix feature is being installed
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: matrix
+        __base_feature_state: installing
+      when: "'matrix' in porelo_host_features"
 
     - name: Run the host's Matrix homeserver
       ansible.builtin.include_role:
@@ -100,7 +174,19 @@
         porelo_host_step:
           text: Starting the Matrix homeserver
           seconds: 20
-      when: porelo_host_room | default(true) | bool
+      when: "'matrix' in porelo_host_features"
+
+    - name: Run the matrix feature's handlers before it counts as installed
+      ansible.builtin.meta: flush_handlers
+
+    - name: Record that the matrix feature is installed, with its lock file
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: feature
+      vars:
+        __base_feature: matrix
+        __base_feature_state: installed
+      when: "'matrix' in porelo_host_features"
 
     - name: Configure the host program's person commands and timers
       ansible.builtin.include_role:
@@ -119,3 +205,4 @@
         porelo_host_step:
           text: Writing the host's summary
           seconds: 5
+      when: porelo_host_installation == 'host'

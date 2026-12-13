@@ -1,4 +1,8 @@
 ---
+- name: down | Take the local person's Matrix port away first
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local_port.yml"
+  when: porelo_host_installation == 'local'
+
 - name: down | Read whether the Matrix gate socket is installed
   ansible.builtin.stat:
     path: /etc/systemd/system/porelo-matrix-gate.socket

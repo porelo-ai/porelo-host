@@ -19,14 +19,15 @@ In detail: [The local forge in detail](local-forge-details.md).
 
 You want your host to carry a forge for task work.
 
-1. Set the forge on in the host's inventory:
+1. List the forge among the host's features in its inventory:
 
-        porelo_host_forge: true
+        porelo_host_features: [matrix, filter, forge]
 
 2. Run `up` as [Up and down](lifecycle.md) shows.
 
-`up` installs Forgejo, its package registry and its runner. The forge is off unless you set it. A VM pool for jobs that
-need a VM is optional: `porelo_host_vm_pool` turns it on, and it needs `porelo_host_kvm: true` as well.
+`up` installs Forgejo, its package registry and its runner. The forge is off unless the list names it. A VM pool for
+jobs that need a VM is optional: `vm-pool` in the list with `porelo_host_vm_pool` turns it on, and it needs `kvm` listed
+as well.
 
 This works for a project whose security class is `online`: its project file names each repository's central forge as
 `central`, and the host carries the repositories its organization names.

@@ -25,3 +25,10 @@
       {{ __base_kvm_api.stderr }}; the firmware may have virtualization off: turn it on, or say this host needs no KVM
     quiet: true
   when: base_kvm | bool
+
+- name: kvm | Record that the kvm feature is installed, with its lock file
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/feature.yml"
+  vars:
+    __base_feature: kvm
+    __base_feature_state: installed
+  when: base_kvm | bool

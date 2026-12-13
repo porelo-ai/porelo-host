@@ -1,0 +1,23 @@
+---
+# KVM's removal stops libvirt and keeps it off at boot; its packages stay, as base's other packages do.
+- name: kvm_down | Load the variables of this system
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/vars.yml"
+
+- name: kvm_down | Stop libvirt and keep it off at boot
+  ansible.builtin.systemd_service:
+    name: "{{ __base_libvirt_service }}"
+    state: stopped
+    enabled: false
+  register: __base_kvm_stopped
+  # A machine whose KVM install stopped before libvirt came has no unit to stop.
+  failed_when: __base_kvm_stopped.failed and 'Could not find the requested service' not in __base_kvm_stopped.msg
+
+# Its activation sockets would start it again on the first client, or at boot.
+- name: kvm_down | Stop libvirt's sockets and keep them off at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: [libvirtd.socket, libvirtd-ro.socket, libvirtd-admin.socket]
+  register: __base_kvm_sockets
+  failed_when: __base_kvm_sockets.failed and 'Could not find the requested service' not in __base_kvm_sockets.msg

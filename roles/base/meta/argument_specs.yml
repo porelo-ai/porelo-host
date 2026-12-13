@@ -8,7 +8,7 @@ argument_specs:
       base_kvm:
         type: bool
         default: false
-        description: Whether this host gets KVM and libvirt; the inventory's porelo_host_kvm.
+        description: Whether this host gets KVM and libvirt; whether the inventory's porelo_host_features lists kvm.
       base_packages:
         type: list
         elements: str
@@ -58,8 +58,61 @@ argument_specs:
       base_transport_port:
         type: int
         description: The port a person's machine forwards to the transport; matrix_client_port, else 8448.
+  feature:
+    short_description: Record one feature's state and its lock file's tmpfiles.d lines, as doc/installation.md defines.
+    options:
+      __base_feature:
+        type: str
+        required: true
+        choices: [matrix, forge, kvm, vm-pool]
+        description: The feature recorded.
+      __base_feature_state:
+        type: str
+        required: true
+        choices: [installing, installed, removing, absent]
+        description: Where its install or removal stands; absent at a removal's end takes everything of it away.
+  kvm_down:
+    short_description: Stop libvirt and keep it off at boot, as KVM's removal does; its packages stay.
+  added:
+    short_description: Record, on a local installation, what is about to be added and does not stand yet.
+    description:
+      - Writes the names into /var/lib/porelo-host/added/packages, groups or members (root's alone), before the
+        caller adds them, so the way back finds them also after a run that stopped halfway.
+      - Packages are read as apt's simulated install names them, dependencies included.
+    options:
+      base_added_packages:
+        type: list
+        elements: str
+        description: The packages, or package files, the caller is about to install.
+      base_added_kept:
+        type: list
+        elements: str
+        default: []
+        description: Packages never recorded, whatever pulls them in, since the way back keeps them.
+      base_added_recommends:
+        type: bool
+        default: true
+        description: Whether the caller's install takes recommended packages too.
+      base_added_groups:
+        type: list
+        elements: str
+        description: The groups the caller is about to make.
+      base_added_members:
+        type: list
+        elements: str
+        description: The logins the caller is about to put into porelo-people.
+  local_person:
+    short_description: Put a local installation's person into porelo-people, recording the group and membership first.
+    options: {}
+  down_local_check:
+    short_description: >-
+      Read what a local installation recorded it added and refuse, changing nothing, when apt would take out or put
+      in anything beyond it.
+    options: {}
   down:
-    short_description: Remove the host summary, with optional account key cleanup.
+    short_description: >-
+      Remove the host summary, with optional account key cleanup on a host; on a local installation, take the person
+      out of porelo-people and remove what the installation recorded it added.
     options:
       base_account:
         type: str

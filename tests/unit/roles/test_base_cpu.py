@@ -17,7 +17,7 @@ def check(cpuinfo, kvm=True):
             str(HERE / "plays" / "cpu.yml"),
             "-e",
             f"__base_cpuinfo={HERE / 'cpuinfo' / cpuinfo}",
-            *(["-e", '{"porelo_host_kvm": true}'] if kvm else []),
+            *(["-e", '{"porelo_host_features": ["kvm"]}'] if kvm else []),
         ],
         env=dict(os.environ, ANSIBLE_NOCOLOR="1"),
         capture_output=True,

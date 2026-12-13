@@ -47,7 +47,7 @@ def calls(tmp_path):
 def run_down(tmp_path, people, program):
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
-        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 2\n"
+        "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 3\n    porelo_host_installation: host\n"
         "    porelo_host_name: alpha\n"
     )
     done = subprocess.run(

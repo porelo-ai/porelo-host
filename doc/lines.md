@@ -52,6 +52,18 @@ Before the first task starts, one line lists every described step of all the pla
 - **`up`'s two plays share one plan**, including the steps after the person's stop.
 - **A resumed `up`** runs from the top and ends what is done quickly, so the total duration is an upper bound.
 
+## A note for the person
+
+A step that settles something the person should know, which the run's inventory did not name, says it in one line
+of its own, after that step's end:
+
+    {"v": 1, "state": "note", "msg": "<words>"}
+
+- **A note never changes the run's outcome**: the run goes on, and its end and exit stand as without it.
+- **It may come at any point of a run**, any number of times, and carries `msg` alone; a reader shows each one
+  with the run's result. Today `up` says which version it took where none was named, and the installation's root
+  entry says when its change waits for another one to end.
+
 ## A failed step's words
 
 A failed step's `msg` carries, after Ansible's words, the command's own words (stderr, else stdout), and for a loop
@@ -92,11 +104,12 @@ something missing, it stops with one line in place of a failure:
 
 A run whose environment names a file in `PORELO_HOST_LINES_FILE` writes every line there too, as it writes it to
 standard output, so a run started as a unit can be followed again from its first line after the connection is lost.
-On a host the place is `/var/lib/porelo-host/runs/<run>.lines`: the file is made new, readable by the account the run
-runs as (root on a host) alone, in a directory only that account enters. A name that stands already, a link among them,
-or a directory another account may enter or that is not the run's account's stops the run before its first line and
-names the file; an earlier run's lines are never written over. A write that fails later is said on standard error, and
-the file is then incomplete. Without the variable no file is written.
+On a host and under [the installation's root entry](installation.md#the-root-entry) the place is
+`/var/lib/porelo-host/runs/<run>.lines`, in a directory `root:sudo 2750`: the file is made new, `0640`, so root writes
+it and the machine's administrators read it, and no other account. A name that stands already, a link among them, or
+a directory that is not the run's account's, that its group or another account may write, or that another account may
+enter stops the run before its first line and names the file; an earlier run's lines are never written over. A write
+that fails later is said on standard error, and the file is then incomplete. Without the variable no file is written.
 
 ## The version
 

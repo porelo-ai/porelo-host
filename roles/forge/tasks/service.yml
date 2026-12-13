@@ -21,6 +21,16 @@
     quiet: true
   when: forge_image_archives | length > 0
 
+- name: service | Record what skopeo adds to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: [skopeo]
+  when:
+    - porelo_host_installation == 'local'
+    - forge_image_archives | length > 0
+
 - name: service | Install skopeo, which loads an image from its archive by its digest
   ansible.builtin.apt:
     name: skopeo

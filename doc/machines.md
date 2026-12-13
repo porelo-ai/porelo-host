@@ -9,7 +9,7 @@ to do: what a task, an agent and a build take is "not measured", so nothing belo
 | --- | --- | --- | --- | --- | --- |
 | Tasks only, with a central forge and no Forgejo | Ubuntu 26.04 | not measured | not measured | not measured | no |
 | Forgejo and parallel builds | Ubuntu 26.04 | not measured | not measured | not measured | no |
-| Forgejo with a VM pool, or a job that makes a VM | Ubuntu 26.04 | not measured | not measured | not measured | yes, `porelo_host_kvm: true` |
+| Forgejo with a VM pool, or a job that makes a VM | Ubuntu 26.04 | not measured | not measured | not measured | yes, `kvm` in `porelo_host_features` |
 
 What a person gives up below a size is "not measured" too, as no size holds yet.
 

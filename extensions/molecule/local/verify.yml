@@ -1,0 +1,190 @@
+---
+# What the full local installation must leave on the person's machine, then its way back to the minimal one: down
+# takes the person's Matrix port away before anything of the person's login is touched, and leaves only what was there.
+- name: Verify the local installation and its way back
+  hosts: all
+  gather_facts: false
+  become: true
+  vars:
+    verify_person: molperson
+    verify_dropin: /etc/systemd/system/porelo-matrix-client@molperson.socket.d/porelo-host.conf
+  tasks:
+    - name: Read what up left
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /etc/porelo-host/local.json
+        - /etc/porelo-host/host.yml
+        - /etc/porelo-host/features/matrix.json
+        - /var/lib/porelo-host/added/packages
+        - /root/local-name-before
+      register: verify_files
+
+    - name: Read the machine state up made
+      ansible.builtin.shell:
+        cmd: |
+          set -uo pipefail
+          echo "name=$(hostname)"
+          echo "members=$(getent group porelo-people | cut -d: -f4)"
+          echo "socket=$(systemctl is-active 'porelo-matrix-client@{{ verify_person }}.socket')"
+          echo "enabled=$(systemctl is-enabled 'porelo-matrix-client@{{ verify_person }}.socket')"
+          echo "listening=$(ss -Hltn | awk '{print $4}' | tr '\n' ' ')"
+          echo "records=$(stat -c '%U:%G %a' /var/lib/porelo-host/added)"
+        executable: /bin/bash
+      register: verify_up_state
+      changed_when: false
+
+    - name: Assert the local installation stands as the contract says
+      ansible.builtin.assert:
+        that:
+          - verify_local.person == verify_person
+          - verify_local.matrix_port is integer and 8448 <= verify_local.matrix_port <= 8999
+          - verify_local | list | sort == ['matrix_port', 'person']
+          - "verify_text['/etc/porelo-host/host.yml'] is search('(?m)^installation: local$')"
+          - verify_text['/etc/porelo-host/features/matrix.json'] == '{"feature":"matrix","state":"installed"}\n'
+          - "'openssh-server' not in verify_text['/var/lib/porelo-host/added/packages'].split()"
+          - verify_state.name == verify_text['/root/local-name-before'] | trim
+          - verify_person in verify_state.members.split(',')
+          - verify_state.socket == 'active' and verify_state.enabled == 'enabled'
+          - ('127.0.0.1:' ~ verify_local.matrix_port) in verify_state.listening.split()
+          - ('[::1]:' ~ verify_local.matrix_port) in verify_state.listening.split()
+          - verify_state.records == 'root:root 700'
+        fail_msg: "got {{ verify_text | to_json }} {{ verify_state | to_json }}"
+        quiet: true
+      vars:
+        verify_text: >-
+          {{ dict(verify_files.results | map(attribute='item')
+                  | zip(verify_files.results | map(attribute='content') | map('b64decode'))) }}
+        verify_local: "{{ verify_text['/etc/porelo-host/local.json'] | from_json }}"
+        verify_state: >-
+          {{ dict(verify_up_state.stdout_lines | map('regex_findall', '^([^=]+)=(.*)$') | map('first')) }}
+
+    - name: Keep the port and the recorded packages for after down
+      ansible.builtin.set_fact:
+        verify_port: "{{ (verify_files.results[0].content | b64decode | from_json).matrix_port }}"
+        verify_added: "{{ verify_files.results[3].content | b64decode | split }}"
+
+    # The window's actions, through the packaged root entry as root: Matrix out alone, back again, then the minimal
+    # installation. Each prints its lines and ends with the run's own exit code.
+    - name: Take Matrix out alone through the root entry
+      ansible.builtin.command:
+        argv: [/usr/libexec/porelo-host/installation, remove, matrix]
+      register: verify_entry_remove
+      changed_when: true
+      failed_when: verify_entry_remove.rc != 0
+
+    - name: Read what taking Matrix out left
+      ansible.builtin.shell:
+        cmd: |
+          set -uo pipefail
+          echo "record=$(test -e /etc/porelo-host/features/matrix.json && echo yes || echo no)"
+          echo "port=$(test -e /etc/porelo-host/local.json && echo yes || echo no)"
+          echo "socket=$(systemctl is-active 'porelo-matrix-client@{{ verify_person }}.socket' || true)"
+          echo "member=$(getent group porelo-people | cut -d: -f4)"
+        executable: /bin/bash
+      register: verify_after_remove
+      changed_when: false
+
+    - name: Assert Matrix went alone and the rest stands
+      ansible.builtin.assert:
+        that:
+          - "'record=no' in verify_after_remove.stdout_lines"
+          - "'port=no' in verify_after_remove.stdout_lines"
+          - "'socket=inactive' in verify_after_remove.stdout_lines"
+          - "'member=' ~ verify_person in verify_after_remove.stdout_lines"
+          - (verify_entry_remove.stdout_lines | last | from_json).state == 'end'
+          - (verify_entry_remove.stdout_lines | last | from_json).exit == 0
+        fail_msg: "got {{ verify_after_remove.stdout_lines | to_json }} {{ verify_entry_remove.stdout_lines[-3:] }}"
+        quiet: true
+
+    - name: Install Matrix again through the root entry
+      ansible.builtin.command:
+        argv: [/usr/libexec/porelo-host/installation, install, matrix]
+      register: verify_entry_install
+      changed_when: true
+      failed_when: verify_entry_install.rc != 0
+
+    - name: Read the person's port after Matrix came back
+      ansible.builtin.slurp:
+        src: /etc/porelo-host/local.json
+      register: verify_port_again
+
+    - name: Assert Matrix came back with a port of the person's
+      ansible.builtin.assert:
+        that:
+          - (verify_port_again.content | b64decode | from_json).person == verify_person
+        quiet: true
+
+    - name: Keep the port Matrix came back with
+      ansible.builtin.set_fact:
+        verify_port: "{{ (verify_port_again.content | b64decode | from_json).matrix_port }}"
+
+    - name: Go back to the minimal installation through the root entry
+      ansible.builtin.command:
+        argv: [/usr/libexec/porelo-host/installation, minimal]
+      register: verify_entry_minimal
+      changed_when: true
+      failed_when: verify_entry_minimal.rc != 0
+
+    - name: Keep the minimal run's lines
+      ansible.builtin.copy:
+        dest: /root/local-down.lines
+        content: "{{ verify_entry_minimal.stdout }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Read down's steps
+      ansible.builtin.slurp:
+        src: /root/local-down.lines
+      register: verify_down_lines
+
+    - name: Read the machine state down left
+      ansible.builtin.shell:
+        cmd: |
+          set -uo pipefail
+          echo "login=$(getent passwd '{{ verify_person }}' | cut -d: -f1)"
+          echo "group=$(getent group porelo-people || true)"
+          echo "socket=$(systemctl is-active 'porelo-matrix-client@{{ verify_person }}.socket' || true)"
+          echo "listening=$(ss -Hltn | awk '{print $4}' | tr '\n' ' ')"
+          echo "filter=$(dpkg-query -W -f='${db:Status-Status}' porelo-message-sluice-filter 2>/dev/null || true)"
+          for path in /etc/porelo-host/local.json '{{ verify_dropin }}' /var/lib/porelo-host/added \
+              /etc/sudoers.d/porelo-host-person /etc/porelo-host/features/matrix.json; do
+              [ -e "$path" ] && echo "left=$path"
+          done
+          for package in {{ verify_added | map('quote') | join(' ') }}; do
+              status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
+              [ "$status" = installed ] && echo "package=$package"
+          done
+          true
+        executable: /bin/bash
+      register: verify_down_state
+      changed_when: false
+
+    - name: Assert down went back to the minimal installation, the port first
+      ansible.builtin.assert:
+        that:
+          - verify_down_lines.content | b64decode | length > 0
+          - verify_step_socket >= 0
+          - verify_step_people >= 0
+          - verify_step_socket < verify_step_people
+          - "'login=' ~ verify_person in verify_down_state.stdout_lines"
+          - "'group=' in verify_down_state.stdout_lines"
+          - "'socket=inactive' in verify_down_state.stdout_lines"
+          # The message filter stays with Porelo, as on a host given back.
+          - "'filter=installed' in verify_down_state.stdout_lines"
+          - verify_down_state.stdout_lines | select('match', '^(left|package)=') | list == []
+          - (':' ~ verify_port ~ ' ') not in (verify_down_state.stdout_lines | select('match', '^listening=') | first)
+        fail_msg: "got {{ verify_down_state.stdout_lines | to_json }} steps {{ verify_started | to_json }}"
+        quiet: true
+      vars:
+        verify_started: >-
+          {{ (verify_down_lines.content | b64decode).splitlines() | select | map('from_json')
+             | selectattr('state', 'equalto', 'started') | map(attribute='task') | list }}
+        verify_step_socket: >-
+          {{ verify_started.index(verify_started | select('search', 'Stop and disable the person.s socket') | first)
+             if verify_started | select('search', 'Stop and disable the person.s socket') | list else -1 }}
+        verify_step_people: >-
+          {{ verify_started.index(verify_started | select('search', 'Take the recorded people out of porelo-people')
+                                  | first)
+             if verify_started | select('search', 'Take the recorded people out of porelo-people') | list else -1 }}

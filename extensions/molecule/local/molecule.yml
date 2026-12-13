@@ -1,0 +1,17 @@
+---
+# The full local installation and its way back on a VM made by build/molecule.sh local: the person's own machine,
+# never a host. The VM is made and deleted by the script around this run, which passes its inventory and the tarball.
+ansible:
+  executor:
+    args:
+      ansible_playbook:
+        - --inventory=${PORELO_HOST_INVENTORY}
+  env:
+    ANSIBLE_FORCE_COLOR: "false"
+    ANSIBLE_INVENTORY_ANY_UNPARSED_IS_FAILED: "true"
+
+scenario:
+  test_sequence:
+    - syntax
+    - converge
+    - verify

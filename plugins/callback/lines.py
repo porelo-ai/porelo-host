@@ -24,13 +24,20 @@ description:
   - A failed line's C(msg) includes command stderr, else stdout, with failed loop items labeled and output bounded.
   - A task with C(no_log) never has its message written.
   - When the environment names a file in C(PORELO_HOST_LINES_FILE), every line also goes there, so a run started as
-    a unit can be followed again from its first line. The file is made new, readable by its owner alone, in a
-    directory only its owner enters; a name that stands already, a link among them, or a directory another account
-    may enter stops the run naming it.
+    a unit can be followed again from its first line. The file is made new, written by its owner and read by its
+    directory's group, in a directory only its owner writes and no other account enters; a name that stands already, a
+    link among them, or a directory its group or another account may write or another account may enter stops the run
+    naming it.
+  - A run as root holds C(/run/porelo-host/installation.lock) exclusively for its whole length, so the installation
+    changes one run at a time; a second run says it waits in a C(note) line and waits.
+  - A failed task tagged C(porelo_host_held) whose message is JSON with C(feature) and C(holders) gives C(held) with
+    both, a feature's removal refused while held; one tagged C(porelo_host_unchecked) with C(feature) and C(msg) gives
+    C(unchecked), a removal that could not check. Any other message stays a failed step.
 requirements:
   - Set as the stdout callback, C(ANSIBLE_STDOUT_CALLBACK=porelo.host.lines).
 """
 
+import fcntl
 import json
 import os
 import stat
@@ -43,6 +50,9 @@ from ansible.template import Templar
 
 VERSION = 1
 WAITING_TAG = "porelo_host_waiting"
+# The tasks that refuse a feature's removal: held, with its holders, or unable to check, with why (doc/installation.md).
+HELD_TAG = "porelo_host_held"
+UNCHECKED_TAG = "porelo_host_unchecked"
 # The task whose message a person must read though nothing failed.
 NOTE_TAG = "porelo_host_note"
 # The task whose message is the host's values for its card, which the interface reads from its own line.
@@ -50,7 +60,28 @@ HOST_TAG = "porelo_host_summary"
 HIDDEN = "hidden, the task has no_log"
 # The file a run names for its lines besides stdout.
 LINES_FILE = "PORELO_HOST_LINES_FILE"
+# The lock every run as root holds, so one run at a time changes the installation (doc/installation.md).
+INSTALLATION_LOCK = "/run/porelo-host/installation.lock"
 META_ACTIONS = ("meta", "ansible.builtin.meta", "ansible.legacy.meta")
+
+
+def installation_lock(path, waiting):
+    """Takes the installation lock at path exclusively and returns its descriptor, held until it is closed or the run
+    ends; calls waiting once first when another run holds it."""
+    directory = os.path.dirname(path)
+    if not os.path.isdir(directory):
+        os.makedirs(directory, exist_ok=True)
+        os.chmod(directory, 0o755)
+    # Never through a link; O_CLOEXEC keeps a program a task starts from holding it after the run.
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    # Every account reads who holds it, whatever mask root runs with.
+    os.fchmod(descriptor, 0o644)
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        waiting()
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    return descriptor
 
 
 class CallbackModule(CallbackBase):
@@ -65,7 +96,20 @@ class CallbackModule(CallbackBase):
         self._play = ""
         self._playbook = None
         self._planned = False
+        self._plan_only = os.environ.get("PORELO_HOST_PLAN_ONLY") == "1"
         self._file = self._lines_file(os.environ.get(LINES_FILE, ""))
+        # Only root changes the installation; a run as another account, such as a unit test's, and a plan, which
+        # changes nothing, hold nothing.
+        self._installation = (
+            installation_lock(
+                INSTALLATION_LOCK,
+                lambda: self._line(
+                    state="note", msg="waiting for another change of this machine's installation to end"
+                ),
+            )
+            if os.geteuid() == 0 and not self._plan_only
+            else None
+        )
 
     @staticmethod
     def _lines_file(name):
@@ -75,12 +119,15 @@ class CallbackModule(CallbackBase):
         directory = os.path.dirname(os.path.abspath(name))
         try:
             os.makedirs(directory, mode=0o700, exist_ok=True)
-            # A directory another account may enter or write lets it read the name or plant one: refused.
+            # A directory another account may enter, or its group or another account may write, lets them read the
+            # name or plant one: refused. Its group may read and enter it, as the machine's administrators do.
             status = os.lstat(directory)
-            if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid() or status.st_mode & 0o077:
-                raise AnsibleError(f"{LINES_FILE} names {name}, whose directory is not its owner's alone")
+            if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.geteuid() or status.st_mode & 0o027:
+                raise AnsibleError(f"{LINES_FILE} names {name}, whose directory others may enter or write")
             # Made new, never followed through a link and never an earlier run's: O_EXCL with O_NOFOLLOW.
-            descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o640)
+            # The mode the umask may have narrowed; the group stays the directory's own.
+            os.fchmod(descriptor, 0o640)
         except OSError as error:
             raise AnsibleError(f"{LINES_FILE} names {name}, which cannot be made new: {error.strerror}") from error
         return os.fdopen(descriptor, "w", encoding="utf-8")
@@ -202,7 +249,7 @@ class CallbackModule(CallbackBase):
                         # A later task may supply a condition's value, so the plan must not promise its omission.
                         fields["when"] = True
                     steps.append({"task": task.get_name().strip(), **fields})
-        if described:
+        if described or self._plan_only:
             self._line(state="plan", steps=steps)
 
     def v2_playbook_on_start(self, playbook):
@@ -212,6 +259,14 @@ class CallbackModule(CallbackBase):
     def v2_playbook_on_play_start(self, play):
         self._play = play.get_name().strip()
         if not self._planned:
+            if self._plan_only:
+                status = 1
+                try:
+                    self._plan()
+                    status = 0
+                finally:
+                    # Ansible demotes callback Exceptions to warnings; planning must stop even when it fails.
+                    raise SystemExit(status)
             self._plan()
             self._planned = True
 
@@ -239,11 +294,31 @@ class CallbackModule(CallbackBase):
             self._step(result, "ok", self._message(result, "failed and ignored: "))
         elif WAITING_TAG in result._task.tags:
             self._line(state="waiting", needs=self._needs(result))
+        elif HELD_TAG in result._task.tags and self._refusal(result, "holders", list):
+            self._line(state="held", **self._refusal(result, "holders", list))
+        elif UNCHECKED_TAG in result._task.tags and self._refusal(result, "msg", str):
+            self._line(state="unchecked", **self._refusal(result, "msg", str))
         else:
             self._step(result, "failed", self._message(result))
 
     def v2_runner_on_unreachable(self, result):
         self._step(result, "failed", self._message(result, "unreachable: "))
+
+    @staticmethod
+    def _refusal(result, field, kind):
+        """A removal's refusal as its message gives it in JSON, the feature and one field, or None when it is not that."""
+        try:
+            refusal = json.loads(result._result.get("msg", ""))
+        except (TypeError, ValueError):
+            return None
+        if (
+            isinstance(refusal, dict)
+            and set(refusal) == {"feature", field}
+            and isinstance(refusal["feature"], str)
+            and isinstance(refusal[field], kind)
+        ):
+            return refusal
+        return None
 
     @staticmethod
     def _needs(result):

@@ -11,7 +11,7 @@ says why.
 | Where the playbook runs | On the host itself, with Ubuntu's own `ansible-core` and `-c local`. | [Why](#where-the-playbook-runs) |
 | The order of `up` and `down` | Every need of the stop is known in the first play, around one stop for the person; the store's last copy is to come before `vault clear`. | [Why](#the-order-of-up-and-down) |
 | How the stop's secrets reach the host | Through `porelo host stop-secrets --stdin` as the person, every line checked before any is used; the drive holds none. | [Why](#how-the-stops-secrets-reach-the-host) |
-| Whether a host has KVM | Only where its `porelo_host_kvm` says yes, off by default; only then is its CPU asked. | [Why](#whether-a-host-has-kvm) |
+| Whether a host has KVM | Only where its `porelo_host_features` lists `kvm`; only then is its CPU asked. | [Why](#whether-a-host-has-kvm) |
 | Where the VM test runs | On a libvirt VM per run everywhere: here, in the GitHub Build and in the Forgejo build. | [Why](#where-the-vm-test-runs) |
 | `ansible-test sanity` | Run in the Build on the whole collection, offline, its requirements taken by hash; shellcheck is left out. | [Why](#ansible-test-sanity) |
 | Ubuntu's `ansible-core` and CVE-2026-89091 | An accepted risk: the one tarball the host installs is the collection's own. | [Why](#ubuntus-ansible-core-and-cve-2026-89091) |
@@ -20,7 +20,7 @@ says why.
 | An agent is installed from Porelo's catalogue as it is | Every package named as kind `agent` is installed; the catalogue reads every apt source on the host. | [Why](#an-agent-is-installed-from-porelos-catalogue-as-it-is) |
 | Porelo's setup script | It is not run: the role installs what it would, from Porelo's apt repository, which it adds by its pinned fingerprint. | [Why](#porelos-setup-script) |
 | The forge's accounts | Forgejo and its runner run as `porelo-forge` and `porelo-runner`, never as Porelo's account. | [Why](#the-forges-accounts) |
-| Whether the forge runs | A host setting, `porelo_host_forge`, written by the interface beside the account; Porelo changes nothing for it. | [Why](#whether-the-forge-runs) |
+| Whether the forge runs | A host setting, `forge` in `porelo_host_features`, written by the interface beside the account; Porelo changes nothing for it. | [Why](#whether-the-forge-runs) |
 | How a job publishes to the registry | With the account `porelo-publisher-<project>`'s package token, an organization Actions secret, on every branch. | [Why](#how-a-job-publishes-to-the-registry) |
 | No push mirrors | The forge pushes nothing to the central forge; the gathered push is a plain `git push` without force. | [Why](#no-push-mirrors) |
 | The same workflows on both forges | GitHub's workflows run unchanged on the forge; only variables and secrets differ. | [Why](#the-same-workflows-on-both-forges) |
@@ -156,12 +156,12 @@ VM there.
 
 Tasks are rootless containers, and a task, the gate, the forge's server and the homeserver use no KVM. It serves a VM pool and a job that
 makes a VM, so a stop on every host's CPU kept every ordinary cloud server out for this collection's own development. The operator
-decided: a host says so, by `porelo_host_kvm`, default `false`, and a pool without it stops before anything is installed. No later
-`up` removes KVM from a host that has it.
+decided: a host says so, by `kvm` in `porelo_host_features`, and a pool without it stops before anything is installed. No later
+`up` removes KVM from a host that has it; only `porelo.host.remove` takes it out.
 
 ## Whether the forge runs
 
-The forge belongs to the machine, not to a project: `porelo_host_forge` (default `false`) is written by the interface's
+The forge belongs to the machine, not to a project: `forge` in `porelo_host_features` is written by the interface's
 `host up` into the first inventory, beside the account. A project's file asks for nothing, so Porelo needs no change.
 
 ## How a job publishes to the registry

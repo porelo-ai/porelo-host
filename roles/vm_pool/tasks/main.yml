@@ -6,7 +6,7 @@
       - vm_pool_systems | reject('in', ['ubuntu', 'fedora']) | list | length == 0
       - vm_pool_systems | unique | list | length == vm_pool_systems | length
       - vm_pool_accounts | string is match('^[1-8]$')
-      - porelo_host_forge | default(false) | bool
+      - "'forge' in porelo_host_features | default([])"
     fail_msg: >-
       porelo_host_vm_pool needs systems from ubuntu and fedora, each at most once, and 1 to 8 accounts, and the forge,
       whose runner alone rents from it: {{ porelo_host_vm_pool | default('') }}
@@ -65,6 +65,15 @@
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: apt_update
+
+- name: Record what the pool's prerequisites add to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: [jq, virtinst, xorriso]
+    base_added_recommends: false
+  when: porelo_host_installation == 'local'
 
 - name: Install the pool's VM prerequisites
   ansible.builtin.apt:

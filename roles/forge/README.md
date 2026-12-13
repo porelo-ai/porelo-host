@@ -15,7 +15,7 @@ a removed project retains no Matrix room administration. See [Matrix access](../
 The host's forge: Forgejo with its package registry in rootless podman under `porelo-forge`, serving HTTP on a
 private Unix socket. The account's runtime directory `porelo-forge/` has mode `0700` and `http.sock` has mode `0600`;
 keep-id maps the container's socket owner to the account. Forgejo publishes no TCP port and runs no SSH server.
-The role runs when `porelo_host_forge` is true; `down` stops its gates and removes the forge. The runner has its own
+The role runs when `porelo_host_features` lists `forge`; `down` stops its gates and removes the forge. The runner has its own
 account, `porelo-runner`, apart from the forge and every task.
 
 Each push is judged when it arrives: Forgejo's container mounts the pre-receive hook
