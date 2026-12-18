@@ -386,7 +386,30 @@ def test_a_set_up_run_again_keeps_the_channel_the_first_one_named(entry, machine
     assert inventory_vars(machine)["porelo_host_distribution"] == "releases"
 
 
-# A porelo installed from a file, or from two channels at once, names no channel: the set-up refuses loud, running nothing.
+# apt-cache's answer where apt lists the installed porelo no longer, or never did: only dpkg's own record names it.
+UNLISTED = """porelo:
+  Installed: 0.5.1~snapshot.70
+  Candidate: 0.5.1~snapshot.80
+  Version table:
+     0.5.1~snapshot.80 500
+        500 https://fuinorg.jfrog.io/artifactory/porelo-dist-deb snapshots/main amd64 Packages
+     0.5.1~snapshot.79 500
+        500 https://fuinorg.jfrog.io/artifactory/porelo-dist-deb {older} amd64 Packages
+ *** 0.5.1~snapshot.70 100
+        100 /var/lib/dpkg/status
+"""
+
+
+# The channel lists its newest versions alone: a person some versions behind would otherwise get no feature at all.
+def test_a_set_up_takes_the_channel_of_the_listed_versions_when_the_installed_one_is_gone(entry, machine):
+    fresh(machine)
+    policy(machine, UNLISTED.format(older="snapshots/main"))
+    code, lines, errors = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_distribution"] == "snapshots"
+
+
+# A porelo no channel lists, or that two channels may have brought, names none: the set-up refuses loud, running nothing.
 @pytest.mark.parametrize(
     "text",
     [
@@ -398,8 +421,11 @@ def test_a_set_up_run_again_keeps_the_channel_the_first_one_named(entry, machine
         ),
         POLICY.format(suites="nightly/main"),
         "",
+        UNLISTED.format(older="releases/main"),
+        UNLISTED.format(older="nightly/main"),
+        UNLISTED.format(older="releases/main").replace("79 500\n        500", "79 -1\n        -1"),
     ],
-    ids=["file", "two", "unknown", "nothing"],
+    ids=["file", "two", "unknown", "nothing", "gone from two", "gone beside an unknown", "gone from two, one barred"],
 )
 def test_a_set_up_refuses_when_no_channel_of_porelo_can_be_read(entry, machine, text):
     fresh(machine)

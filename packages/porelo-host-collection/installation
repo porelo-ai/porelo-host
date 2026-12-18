@@ -443,22 +443,29 @@ class Installation:
         return done.returncode == 0 and done.stdout.strip() not in ("", "not-installed", "config-files")
 
     def channel(self):
-        """The channel porelo came from: the one suite of Porelo's channels apt names for its installed version."""
+        """The channel porelo came from: the one suite of Porelo's channels apt names for its installed version.
+
+        A channel lists its newest versions alone, so where none lists the installed one, all its versions count.
+        """
         done = self.ask("usr/bin/apt-cache", "policy", "porelo")
-        suites = set()
+        own, others = set(), set()
         installed = False
         for text in done.stdout.splitlines() if done.returncode == 0 else []:
             if text.startswith(" *** "):
                 installed = True
-            elif installed and re.match(r"^ {6,}[0-9]+ ", text):
+            elif re.match(r"^ {6,}-?[0-9]+ ", text):
                 words = text.split()
                 if len(words) >= 3 and words[1].startswith("https://"):
-                    suites.add(words[2].split("/", 1)[0])
-            elif installed:
-                break
+                    (own if installed else others).add(words[2].split("/", 1)[0])
+            else:
+                installed = False
+        suites = own or others
         if len(suites) != 1 or not suites <= CHANNELS:
             found = ", ".join(sorted(suites)) or "none"
-            raise Refusal(f"Cannot read the channel porelo came from (found {found}): name porelo_host_distribution")
+            raise Refusal(
+                f"Cannot read the channel porelo came from (apt names {found}): let apt name one channel of Porelo, "
+                "releases or snapshots, update porelo from it and install again"
+            )
         return suites.pop()
 
     def prerequisites(self):

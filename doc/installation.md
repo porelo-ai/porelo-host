@@ -123,8 +123,9 @@ collection with `-c local`.
   64. It names an ordinary login, uid 1000 or more. On a set-up `local` machine it must name the same person. On a host
       it is refused, since a host's people come with its organization.
 - **An install on a machine not set up makes it `local`**, however it is reached, and touches no SSH or firewall
-  setting. It installs from the channel porelo itself came from (`releases` or `snapshots`, as apt names its source)
-  and refuses when apt names none, or two.
+  setting. It installs from the channel porelo itself came from (`releases` or `snapshots`, as apt names its source).
+  Where no channel lists the installed version, an older one or one installed from a file, the channel that lists
+  porelo's other versions counts. It refuses when apt names none, or two.
 - **The first step brings `ansible-core`** without its recommendations where it is missing. The package itself depends
   on porelo and python3 alone, and `plan` and the filter need no Ansible.
 - **`install vm-pool` brings `forge` and `kvm`** where they are missing. Where no pool size was ever given it takes one

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A first install through the root entry works when Porelo's channel does not list the installed porelo, an older one
+  or one installed from a file: it takes the channel that lists porelo's other versions. Where apt names no channel, or
+  two, the refusal says what to do.
 - `up` checks that `porelo-matrix-homeserver.service` stays active after its start or restart, and fails at the
   homeserver step with the unit's name and last state when it does not.
 
