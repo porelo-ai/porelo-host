@@ -19,16 +19,36 @@
         cmd: |
           set -euo pipefail
           marks=$(mktemp -d)
-          timeout 400 python3 -c "
-          import fcntl, pathlib, sys, time
+          # Given up after 360 s by naming the process the kernel says holds the lock, its command line and its unit.
+          python3 -c "
+          import fcntl, pathlib, struct, sys, time
           lock = open('/var/lib/dpkg/lock-frontend', 'r+')
-          fcntl.lockf(lock, fcntl.LOCK_EX)
+          end = time.monotonic() + 360
+          while True:
+              try:
+                  fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                  break
+              except BlockingIOError:
+                  if time.monotonic() < end:
+                      time.sleep(1)
+                      continue
+              asked = struct.pack('hhqqi', fcntl.F_WRLCK, 0, 0, 0, 0)
+              kind, _, _, _, pid = struct.unpack('hhqqi', fcntl.fcntl(lock, fcntl.F_GETLK, asked))
+              if kind == fcntl.F_UNLCK:
+                  continue
+              process = pathlib.Path('/proc', str(pid))
+              command = (process / 'cmdline').read_bytes().replace(bytes(1), b' ').decode(errors='replace')
+              unit = (process / 'cgroup').read_text().strip()
+              sys.exit(f'asked for /var/lib/dpkg/lock-frontend for 360 s; held by process {pid}: {command}in {unit}')
           pathlib.Path(sys.argv[1], 'held').touch()
           time.sleep(390)
           " "$marks" &
           holder=$!
           trap 'kill "$holder" 2> /dev/null || true; rm -rf "$marks"' EXIT
-          timeout 360 bash -c "until [ -e '$marks/held' ]; do sleep 1; done"
+          until [ -e "$marks/held" ]; do
+              kill -0 "$holder" 2> /dev/null || wait "$holder"
+              sleep 1
+          done
           ansible -c local -i /root/porelo-host-inventory.yml all \
             -e @/root/.ansible/collections/ansible_collections/porelo/host/playbooks/vars/limits.yml \
             -m include_role -a name=porelo.host.check > /dev/null &

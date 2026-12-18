@@ -143,7 +143,9 @@ if [ "$pool_check" = on ]; then
 fi
 ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$dir/id_ed25519"
 ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$dir/host_ed25519"
-"$vm" seed "$dir" "$name" molecule "$dir/id_ed25519.pub" "$dir/host_ed25519"
+# Ubuntu's daily package run starts at an hour nobody chooses and holds dpkg's lock for minutes on a fresh image.
+printf 'bootcmd:\n  - [systemctl, mask, apt-daily.timer, apt-daily-upgrade.timer]\n' > "$dir/cloud-config-part"
+"$vm" seed "$dir" "$name" molecule "$dir/id_ed25519.pub" "$dir/host_ed25519" "$dir/cloud-config-part"
 
 # --- the VM -----------------------------------------------------------------------------------------------------------
 # Marked before it is made, so a half-made VM is deleted too; deleting what is not there changes nothing.
