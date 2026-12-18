@@ -95,10 +95,11 @@ installation's person stay as they were set; it refuses the file when it holds a
 
 ## The root entry
 
-The package `porelo-host-collection` puts the collection under `/usr/share/porelo-host/collection` and its entry at
-`/usr/libexec/porelo-host/installation`. The entry runs as root with plain argv, no shell, no TTY and nothing on
-standard input, so it runs alike under `pkexec`, `sudo` and `wsl.exe -u root --exec`. It reads no environment
-variable it does not set itself, writes its own inventory and runs the collection with `-c local`.
+The package `porelo-host-collection`, in Porelo's apt channel beside `porelo`, puts the collection under
+`/usr/share/porelo-host/collection` and its entry at `/usr/libexec/porelo-host/installation`. The entry runs as root
+with plain argv, no shell, no TTY and nothing on standard input, so it runs alike under `pkexec`, `sudo` and
+`wsl.exe -u root --exec`. It reads no environment variable it does not set itself, writes its own inventory and runs the
+collection with `-c local`.
 
 | Argv after the entry | What it does |
 |---|---|

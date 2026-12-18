@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Each snapshot and release puts the package `porelo-host-collection` into Porelo's apt channel, beside `porelo`, so
+  `apt install porelo-host-collection` finds it on a machine with Porelo's source.
 - `up` records the installation's kind (`installation`, `local` or `host`) in `/etc/porelo-host/host.yml` and each
   feature it sets up (`matrix`, `forge`, `kvm`, `vm-pool`) in `/etc/porelo-host/features/<feature>.json`, reading
   `installing` until its last step passed and `installed` then, with its lock file and holders' directory made by
