@@ -1,9 +1,10 @@
 # base
 
-The host's base: the packages every host gets and podman, with KVM and libvirt running where `base_kvm` asks for them, installed machine-wide, the SSH forwarding policy and the public-interface firewall; the
-`controllers` check for an account's delegated cgroup controllers; and `tasks_from: host` at the end of `up`, writing
-`/etc/porelo-host/host.json` (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs
-of the host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
+The host's base: the packages every host gets and podman, installed machine-wide, the SSH forwarding policy and the
+public-interface firewall; `tasks_from: kvm_up`, KVM's packages with libvirt running; the `controllers` check for an
+account's delegated cgroup controllers; and `tasks_from: host` at the end of `up`, writing `/etc/porelo-host/host.json`
+(`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs of the
+host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
 `name`, `port`, `opens` (`browser`, `git` or `messaging`), `socket` and, for the transport, `settings` passed on unread
 (its `homeserver`). With the forge enabled it holds `forge-web` and `forge-git` (ports `3000` and `3001` by default);
 with the room enabled `transport` (port `8448` by default), whose socket is the one the transport adapter's `describe`
@@ -12,28 +13,29 @@ socket, or two entries sharing a name or a port stops `up`.
 
 On a local installation (`porelo_host_installation: local`) it installs no SSH server and sets neither the SSH policy
 nor the firewall; `tasks_from: added` records what a role is about to add, `tasks_from: local_person` puts the person
-into `porelo-people`, and `tasks_from: down` takes the person out again and removes what the record names, as
+into `porelo-people`, and `tasks_from: down` takes the person out again and removes the groups the record names, as
 [Up and down](../../doc/lifecycle.md#a-local-installation) says.
 
 ## Requirements
 
-Ubuntu 26.04, run as root on the host itself (`-c local`). With `base_kvm` true, a CPU with virtualization: the role stops on
-one without `vmx` or `svm`, before it installs anything. A later run with it false removes nothing.
+Ubuntu 26.04, run as root on the host itself (`-c local`). With `base_kvm` true, a CPU with virtualization: the role
+stops on one without `vmx` or `svm`, before it installs anything. A later run with it false removes nothing.
 
 ## Variables
 
 | Variable | Default | What it is |
 |---|---|---|
-| `base_kvm` | whether the inventory's `porelo_host_features` lists `kvm` | Whether this host gets KVM and libvirt, for a VM pool or a job that makes a VM. |
+| `base_kvm` | whether the inventory's `porelo_host_features` lists `kvm` | Whether this host is to get KVM: the CPU is checked before anything is installed, and `tasks_from: kvm_up` installs it. |
 | `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server]` | Packages beside podman's and any KVM's. |
 | `base_account` | required when called | An existing account; for `controllers` or `down`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |
 | `base_transport_command` | `matrix_transport_command`, else the Matrix adapter's path | The transport adapter whose `describe` names the transport entry's socket. |
 | `base_transport_port` | `matrix_client_port`, else `8448` | The port a person's machine forwards to the transport. |
 
-`base_host_admin_key_file` defaults to root's `authorized_keys` in the SSH folder, which setup must populate with the pinned
-host admin key. Until a follow has taken a state, every `up` adds it to `/etc/ssh/authorized_keys/root` before enabling
-the SSH policy, removing no other key; after that the follow owns the file. See [SSH access](../../doc/ssh.md).
+`base_host_admin_key_file` defaults to root's `authorized_keys` in the SSH folder, which setup must populate with the
+pinned host admin key. Until a follow has taken a state, every `up` adds it to `/etc/ssh/authorized_keys/root` before
+enabling the SSH policy, removing no other key; after that the follow owns the file. See [SSH
+access](../../doc/ssh.md).
 
 ## Example
 

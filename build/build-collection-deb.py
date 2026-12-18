@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Build the all-architecture Debian package from the checked collection tarball, without installing it."""
+"""Build the all-architecture Debian package from the checked collection tarball, without installing it.
+
+Run where Ansible is, through build/tools.sh: it reads the playbooks' steps with Ansible's own YAML library."""
 
 import argparse
 import io
@@ -10,6 +12,8 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path, PurePosixPath
+
+import yaml
 
 PACKAGE = Path(__file__).resolve().parents[1] / "packages/porelo-host-collection"
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-snapshot(?:\.[0-9]+)?)?")
@@ -56,6 +60,28 @@ def copy(source, destination, mode):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
     destination.chmod(mode)
+
+
+def steps(playbook):
+    """A playbook's described steps in its order, so the entry names them where no Ansible stands yet."""
+    found = []
+    for play in yaml.safe_load(playbook.read_text(encoding="utf-8")):
+        for task in play["tasks"]:
+            step = task.get("vars", {}).get("porelo_host_step")
+            if step is None:
+                continue
+            if set(step) != {"text", "seconds", "part"} or task["name"] in [known["task"] for known in found]:
+                raise ValueError(f"{playbook.name}: the step {task['name']} lacks a field or stands twice")
+            condition = str(task.get("when", ""))
+            if "porelo_host_installation == 'host'" in condition:
+                # A host's own set-up is host up's, never the entry's; its summary is written beside each feature.
+                if "__porelo_host_set_up" in condition:
+                    continue
+                step = {**step, "part": "host"}
+            found.append({"task": task["name"], **step})
+    if not found:
+        raise ValueError(f"{playbook.name} describes no step")
+    return found
 
 
 def owned_by_root(member):
@@ -105,6 +131,13 @@ def build(source, output):
             stage / "usr/share/polkit-1/actions/org.porelo.host.installation.policy",
             0o644,
         )
+        catalogue = stage / "usr/share/porelo-host/steps.json"
+        catalogue.write_text(
+            json.dumps({name: steps(collection / f"playbooks/{name}.yml") for name in ("up", "remove")}, indent=2)
+            + "\n",
+            encoding="utf-8",
+        )
+        catalogue.chmod(0o644)
         copy(collection / "LICENSE", stage / "usr/share/doc/porelo-host-collection/copyright", 0o644)
         control = stage / "DEBIAN/control"
         control.parent.mkdir()

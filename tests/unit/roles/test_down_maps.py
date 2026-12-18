@@ -20,8 +20,7 @@ def test_down_holds_only_its_input_checks_and_role_calls():
     ]
     assert others == [], f"down.yml runs work of its own: {others}"
     roles = [task["ansible.builtin.include_role"] for task in tasks if "ansible.builtin.include_role" in task]
-    # The way back's own check changes nothing, so it may stand before the give-back check pauses the follow.
-    assert [role.get("tasks_from") for role in roles[:3]] == ["test_mode", "down_local_check", "give_back_check"]
+    assert [role.get("tasks_from") for role in roles[:2]] == ["test_mode", "give_back_check"]
     assert tasks[[t.get("ansible.builtin.include_role") for t in tasks].index(roles[0])]["vars"] == {
         "__porelo_test_switches": []
     }, "the test mode goes first, before any check may refuse"

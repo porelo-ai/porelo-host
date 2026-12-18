@@ -1,8 +1,8 @@
 # The installation and its features
 
-What a machine carries of Porelo is one of three installations, and the full ones carry features that are installed
-and taken out each alone. This page is the contract with the programs that read or drive it: Porelo reads the
-records, porelo-frontend runs the entry and writes a host's inventory.
+What a machine carries of Porelo is one of three installations. Two of them carry features, each installed and taken
+out alone; a person's own machine gets its set-up with its first feature. This page is the contract with the programs
+that read or drive it: Porelo reads the records, porelo-frontend runs the entry and writes a host's inventory.
 
 | Installation | Where | Written by |
 |---|---|---|
@@ -15,15 +15,16 @@ records, porelo-frontend runs the entry and writes a host's inventory.
 | Feature | What it is | Needs |
 |---|---|---|
 | `matrix` | the Matrix homeserver, its gate and group | – |
-| `forge` | the local forge behind its gate, its runner and build reader; the organization's follow and the people's forge-token rule are the people's part, set up after it | – |
+| `forge` | the local forge behind its gate and its runner, with the people's forge-token rule; on a host also its build reader | – |
 | `kvm` | KVM and libvirt | – |
 | `vm-pool` | the VM pool the forge's runner rents from | `forge`, `kvm` |
 | `filter` | the message filter, the package `porelo-message-sluice-filter` | – |
 
-`up` installs them in the order `kvm`, `filter`, `forge`, `vm-pool`, `matrix`; a removal takes them out in the order
-`filter`, `vm-pool`, `kvm`, `forge`, `matrix`, so `vm-pool` goes before `kvm` and `forge`. A removal takes the lock of
-every feature it names before it changes any of them, so a refusal leaves all of them as they were. A removal of
-`kvm` is refused while any libvirt domain exists.
+`up` installs them in the order `kvm`, `forge`, `vm-pool`, `matrix`; a removal takes them out in the order `vm-pool`,
+`kvm`, `forge`, `matrix`, so `vm-pool` goes before `kvm` and `forge`. The root entry installs the filter after the
+others and takes it out after them. A removal takes the lock of every other feature it names before it changes any of
+them, and asks first who holds the filter, so a refusal leaves all of them as they were; the filter's package takes its
+own lock when its turn comes. A removal of `kvm` is refused while any libvirt domain exists.
 
 ## The records
 
@@ -74,24 +75,32 @@ Each installed feature has its lock file and its holders' directory, as Porelo's
 
 ### The installation lock
 
-One change at a time: every run as root through the lines callback, so every run of the entry and every `up` or
-`down`, holds `/run/porelo-host/installation.lock` exclusively (`flock`) in its `ansible-playbook` process for its
-whole length; a second run waits for it. The directory is `root:root 0755`, the file `root:root 0644`. A reader tells a
+One change at a time: every run of the entry, from before it reads what stands to its end, and every `up` or `down`, in
+its `ansible-playbook` process, holds `/run/porelo-host/installation.lock` exclusively (`flock`); a second run waits for
+it. The entry's playbooks inherit it. The directory is `root:root 0755`, the file `root:root 0644`. A reader tells a
 running change from a partial one by whether the lock is held, as `/proc/locks` shows, and never takes it.
 
-A removal's tasks run in several processes, so it takes a feature's lock with Porelo's
-`porelo feature take <feature> --until-pid <pid> --at-most 3600`, the pid being the one that holds the installation
-lock: the feature's lock is kept until the run ends, and at most an hour.
+A removal's tasks run in several processes, so it takes a feature's lock with Porelo's `porelo feature take <feature>
+--until-pid <pid> --at-most 3600`, the pid being that of the entry's run or of the `ansible-playbook` that holds the
+installation lock: the feature's lock is kept until the run ends, and at most an hour.
+
+### The set-up
+
+The set-up is the host's packages, Porelo machine-wide, the person in `porelo-people` and the people's commands.
+`matrix`, `forge`, `kvm` and `vm-pool` need it, `filter` does not. On a `local` machine its last step leaves the file
+`/var/lib/porelo-host/set-up`; without that file one that began is partial, and the next install runs it again. A host's
+set-up is `host up`'s.
 
 ### The inventory last run
 
 `up` keeps the settings its inventory gave in `/etc/porelo-host/inventory.json`, `root:root 0644`, one JSON object of
 the variables it names one by one: `porelo_host_installation`, `porelo_host_name`, `porelo_host_person`,
-`porelo_host_distribution`, `porelo_host_version`, `porelo_version`, `porelo_local_packages`, `porelo_host_vm_pool`, the limit factors and day
-bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`, each only where the inventory
-set it; it holds no secret, since an inventory holds none. The root entry starts each action from it, setting
-`porelo_host_features` itself and, for `full`, `porelo_host_person`, so a host's name and settings and a local
-installation's person stay as they were set; it refuses the file when it holds any other key. `down` removes it.
+`porelo_host_distribution`, `porelo_host_version`, `porelo_version`, `porelo_local_packages`, `porelo_host_vm_pool`,
+the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`,
+each only where the inventory set it; it holds no secret, since an inventory holds none. The root entry starts each
+action from it, setting `porelo_host_features` itself and, with the set-up, `porelo_host_person`, so a host's name and
+settings and a local installation's person stay as they were set; it refuses the file when it holds any other key.
+`down` and the removal of the set-up take it away.
 
 ## The root entry
 
@@ -103,24 +112,47 @@ collection with `-c local`.
 
 | Argv after the entry | What it does |
 |---|---|
-| `install <feature>...` | installs the named features, in the order above |
-| `remove <feature>...` | takes the named features out, in the reverse order |
-| `remove filter --unsafe-confirmed` | takes the filter out; without the flag it prints why that is unsafe and removes nothing |
-| `full --person <login>` | from the minimal installation to `local`, for the person's login (uid 1000 or more), from the channel porelo itself came from (`releases` or `snapshots`, as apt names its source); refused when apt names none, or two |
-| `minimal` | from `local` back to the minimal installation: every feature out, the person out of the group, what the installation added removed |
-| `plan <one of the above>` | prints the run's plan line and runs nothing |
+| `install <feature>... [--person <login>]` | sets up what the features need where it is missing, then the features and those they need; nothing else runs again |
+| `remove <feature>... [--unsafe-confirmed] [--with-setup]` | takes the features out, and with `--with-setup` the set-up after them |
+| `remove --with-setup` | takes out a set-up no feature needs any more |
+| `plan <install or remove as above>` | prints what the call would do and runs nothing |
 | `follow <run>` | prints a run's lines from its first and follows it to its end |
 
-- **`plan` and `follow` need no root**: an administrator runs them as their own account, so the password is asked
-  once, for the action itself. An account the run's file or the action is not for is refused with 77 and one line
-  `{"v": 1, "state": "refused", "msg": "<why>"}`: every action but these two run by anyone but root, and `follow` by
-  an account outside the group `sudo`.
+- **`--person`** is needed where the machine is not set up and a feature needs it; without it the call is refused with
+  64. It names an ordinary login, uid 1000 or more. On a set-up `local` machine it must name the same person. On a host
+      it is refused, since a host's people come with its organization.
+- **An install on a machine not set up makes it `local`**, however it is reached, and touches no SSH or firewall
+  setting. It installs from the channel porelo itself came from (`releases` or `snapshots`, as apt names its source)
+  and refuses when apt names none, or two.
+- **The first step brings `ansible-core`** without its recommendations where it is missing. The package itself depends
+  on porelo and python3 alone, and `plan` and the filter need no Ansible.
+- **`install vm-pool` brings `forge` and `kvm`** where they are missing. Where no pool size was ever given it takes one
+  Ubuntu VM and says so in a `note` line.
+- **What another feature stands on stays**: `remove forge` or `remove kvm` beside an unnamed `vm-pool`, and
+  `--with-setup` beside any unnamed feature, end with a `failed` line and exit 1, nothing changed.
+- **The filter's removal needs `--unsafe-confirmed`**, since a task's messages then pass unscreened; without it the
+  call is refused and says so.
+- **`plan remove` of the last features names what nothing needs any more**, in one line after the plan:
+
+      {"v": 1, "state": "unneeded", "packages": ["podman"], "groups": ["porelo-people"], "people": ["alice"], "msg": "<words>"}
+
+  These are parts the set-up added, as `/var/lib/porelo-host/added/` records them, and apt's own autoremove, simulated,
+  says which packages nothing else needs. `--with-setup` takes them out once Ansible has ended, `ansible-core` among
+  them. Porelo, the filter and `porelo-host-collection` stay.
+- **A set-up left standing is taken out by hand** with `remove --with-setup`.
+
+- **`plan` and `follow` need no root**: `plan` runs as any account, `follow` as an administrator's own, so the password
+  is asked once, for the action itself. An account the run's file or the action is not for is refused with 77 and one
+  line `{"v": 1, "state": "refused", "msg": "<why>"}`: every action but these two run by anyone but root, and `follow`
+  by an account outside the group `sudo`.
 - **`--detach`** before the action starts it in the background and prints only its first line, which names the run.
 - **Its standard output is the lines of [What a program reads](lines.md)**, UTF-8, one JSON object per line. The first
-  line names the run and its process, `{"v": 1, "state": "run", "run": "<run>", "pid": <pid>, "start": <start>}`
-  (`start` field 22 of `/proc/<pid>/stat`). A run's name is its UTC start and eight random hexadecimal digits,
-  `20261213T080600Z-3f9a1c0b`, so it always matches `[A-Za-z0-9._-]{1,64}`; `follow` refuses any other with 64.
-  The lines are kept as [the lines kept in a file](lines.md#the-lines-kept-in-a-file) say, in
+  line names the run, its process and its call, `{"v": 1, "state": "run", "run": "<run>", "pid": <pid>, "start":
+  <start>, "action": ["install", "matrix"]}` (`start` field 22 of `/proc/<pid>/stat`, `action` the argv without
+  `--detach`). `follow` adds `now` to it, the machine's time when it was asked, so a reader whose clock differs still
+  knows how long the run has gone. A run's name is its UTC start and eight random hexadecimal digits,
+  `20261213T080600Z-3f9a1c0b`, so it always matches `[A-Za-z0-9._-]{1,64}`; `follow` refuses any other with 64. The
+  lines are kept as [the lines kept in a file](lines.md#the-lines-kept-in-a-file) say, in
   `/var/lib/porelo-host/runs/<run>.lines`, the run line in `<run>.run` beside it, both `0640` for the machine's
   administrators (the group `sudo`), so `follow` serves them after a restart of the window; a detached run's own
   diagnostics go to `<run>.stderr`, root's alone.
@@ -136,14 +168,15 @@ collection with `-c local`.
   and a removal that cannot check, before it exits 69:
 
       {"v": 1, "state": "unchecked", "feature": "<feature>", "msg": "<why>"}
-- **A host is no laptop**: `full` and `minimal` are refused on an installation `host`, and every action on a machine
-  where Porelo is not installed from its package.
+- **A host keeps its set-up**: `--with-setup` is refused there with 64, in a `plan` too, and no `unneeded` line comes;
+  `host down` asks its people and its organization first. Every action is refused where Porelo is not installed from its
+  package.
 
 | Exit | Meaning |
 |---|---|
 | 0 | done |
 | 1 | a step failed; its line names it |
-| 64 | an unknown action, feature, flag or login; nothing ran |
+| 64 | an unknown action, feature, flag or login, a missing `--person`, or one a host does not take; nothing ran |
 | 69 | a lock could not be checked; nothing was removed |
 | 75 | a feature is held; nothing was removed, and the lines name every holder and why |
 | 77 | refused to this account; nothing ran |

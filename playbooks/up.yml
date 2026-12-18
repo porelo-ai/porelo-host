@@ -7,6 +7,11 @@
   connection: local
   gather_facts: false
   vars_files: [vars/limits.yml]
+  # The root entry names what this run changes and whether the set-up runs; a host's own up names neither and runs
+  # whole. The filter comes with Porelo's packages here, and by the entry itself there.
+  vars:
+    __porelo_host_set_up: "{{ porelo_host_set_up | default(true) | bool }}"
+    __porelo_host_changing: "{{ porelo_host_changing | default(porelo_host_features) }}"
   # Ubuntu's daily package run starts at an hour nobody chooses, also after the check: as long as the check waits.
   module_defaults:
     ansible.builtin.apt:
@@ -53,14 +58,25 @@
     # After the check, which refuses before anything changes: the settings the root entry starts its next action from.
     - name: Keep the settings this run reads, for the installation's root entry
       ansible.builtin.include_tasks: tasks/keep.yml
+      # A feature beside a standing set-up brings no setting of its own but the pool's.
+      when: __porelo_host_set_up or 'vm-pool' in __porelo_host_changing
 
-    - name: Install the host's packages and podman, and KVM where asked for
+    # The set-up reads it itself; a feature that comes later must not meet the index of that day.
+    - name: Read the package index anew for features beside a standing set-up
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: apt_update
+      when: not __porelo_host_set_up
+
+    - name: Install the host's packages and podman
       ansible.builtin.include_role:
         name: porelo.host.base
       vars:
         porelo_host_step:
           text: Installing the host's packages
           seconds: 90
+          part: setup
+      when: __porelo_host_set_up
 
     - name: Install Porelo's repository and pinned programs
       ansible.builtin.include_role:
@@ -70,6 +86,8 @@
         porelo_host_step:
           text: Installing Porelo
           seconds: 50
+          part: setup
+      when: __porelo_host_set_up
 
     - name: Put the person into the group porelo-people
       ansible.builtin.include_role:
@@ -79,7 +97,29 @@
         porelo_host_step:
           text: Putting you into the group porelo-people; it takes effect at your next login
           seconds: 2
-      when: porelo_host_installation == 'local'
+          part: setup
+      when: porelo_host_installation == 'local' and __porelo_host_set_up
+
+    # The set-up's last word: without this mark one that stopped halfway is run again.
+    - name: Record that the local installation's set-up is complete
+      ansible.builtin.copy:
+        dest: /var/lib/porelo-host/set-up
+        content: "complete\n"
+        owner: root
+        group: root
+        mode: "0644"
+      when: porelo_host_installation == 'local' and __porelo_host_set_up
+
+    - name: Install KVM and run libvirt, where the host asks for it
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: kvm_up
+      vars:
+        porelo_host_step:
+          text: Installing KVM
+          seconds: 45
+          part: kvm
+      when: "'kvm' in __porelo_host_changing"
 
 
 - name: Bring the host up from the person's step
@@ -87,6 +127,9 @@
   connection: local
   gather_facts: false
   vars_files: [vars/limits.yml]
+  vars:
+    __porelo_host_set_up: "{{ porelo_host_set_up | default(true) | bool }}"
+    __porelo_host_changing: "{{ porelo_host_changing | default(porelo_host_features) }}"
   # Ubuntu's daily package run starts at an hour nobody chooses, also after the check: as long as the check waits.
   module_defaults:
     ansible.builtin.apt:
@@ -105,7 +148,7 @@
       vars:
         __base_feature: forge
         __base_feature_state: installing
-      when: "'forge' in porelo_host_features"
+      when: "'forge' in __porelo_host_changing"
 
     - name: Run the host's forge behind its gate, where the host asks for one
       ansible.builtin.include_role:
@@ -113,8 +156,16 @@
       vars:
         porelo_host_step:
           text: Starting the forge
-          seconds: 20
-      when: "'forge' in porelo_host_features"
+          seconds: 90
+          part: forge
+      when: "'forge' in __porelo_host_changing"
+
+    # A set-up host gets the forge's build reader with Porelo's packages; a forge that comes later brings it.
+    - name: Install the build reader for a forge that comes after the set-up
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: forge_reader
+      when: porelo_host_installation == 'host' and 'forge' in __porelo_host_changing and not __porelo_host_set_up
 
     - name: Run the forge feature's handlers before it counts as installed
       ansible.builtin.meta: flush_handlers
@@ -126,7 +177,14 @@
       vars:
         __base_feature: forge
         __base_feature_state: installed
-      when: "'forge' in porelo_host_features"
+      when: "'forge' in __porelo_host_changing"
+
+    # A host takes the organization's follow with it; a local installation the person's forge-token rule alone.
+    - name: Configure the people's part of a forge that comes without a whole host's set-up
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: person
+      when: "'forge' in __porelo_host_changing and (porelo_host_installation == 'local' or not __porelo_host_set_up)"
 
     - name: Record that the vm-pool feature is being installed
       ansible.builtin.include_role:
@@ -135,7 +193,7 @@
       vars:
         __base_feature: vm-pool
         __base_feature_state: installing
-      when: "'vm-pool' in porelo_host_features"
+      when: "'vm-pool' in __porelo_host_changing"
 
     - name: Make the host's VM pool, where the host asks for one
       ansible.builtin.include_role:
@@ -143,8 +201,9 @@
       vars:
         porelo_host_step:
           text: Making the virtual machines
-          seconds: 10
-      when: "'vm-pool' in porelo_host_features"
+          seconds: 110
+          part: vm-pool
+      when: "'vm-pool' in __porelo_host_changing"
 
     - name: Run the vm-pool feature's handlers before it counts as installed
       ansible.builtin.meta: flush_handlers
@@ -156,7 +215,7 @@
       vars:
         __base_feature: vm-pool
         __base_feature_state: installed
-      when: "'vm-pool' in porelo_host_features"
+      when: "'vm-pool' in __porelo_host_changing"
 
     - name: Record that the matrix feature is being installed
       ansible.builtin.include_role:
@@ -165,7 +224,7 @@
       vars:
         __base_feature: matrix
         __base_feature_state: installing
-      when: "'matrix' in porelo_host_features"
+      when: "'matrix' in __porelo_host_changing"
 
     - name: Run the host's Matrix homeserver
       ansible.builtin.include_role:
@@ -173,8 +232,9 @@
       vars:
         porelo_host_step:
           text: Starting the Matrix homeserver
-          seconds: 20
-      when: "'matrix' in porelo_host_features"
+          seconds: 35
+          part: matrix
+      when: "'matrix' in __porelo_host_changing"
 
     - name: Run the matrix feature's handlers before it counts as installed
       ansible.builtin.meta: flush_handlers
@@ -186,7 +246,7 @@
       vars:
         __base_feature: matrix
         __base_feature_state: installed
-      when: "'matrix' in porelo_host_features"
+      when: "'matrix' in __porelo_host_changing"
 
     - name: Configure the host program's person commands and timers
       ansible.builtin.include_role:
@@ -196,6 +256,8 @@
         porelo_host_step:
           text: Configuring the people's commands
           seconds: 5
+          part: setup
+      when: porelo_host_installation == 'host' and __porelo_host_set_up
 
     - name: Write and print what the host's card needs of the host
       ansible.builtin.include_role:
@@ -205,4 +267,5 @@
         porelo_host_step:
           text: Writing the host's summary
           seconds: 5
+          part: setup
       when: porelo_host_installation == 'host'

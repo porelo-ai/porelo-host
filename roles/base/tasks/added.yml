@@ -18,7 +18,8 @@
 
 # The parent first, readable by all as the root entry requires: a directory the file module makes on its way takes the
 # mode of the one asked for.
-- name: added | Make the record's directory, root's alone, in the collection's readable state directory
+# Names alone, no secret: the entry's plan reads them as the caller's own account.
+- name: added | Make the record's directory in the collection's readable state directory
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
@@ -27,7 +28,7 @@
     mode: "{{ item.mode }}"
   loop:
     - {path: /var/lib/porelo-host, mode: "0755"}
-    - {path: /var/lib/porelo-host/added, mode: "0700"}
+    - {path: /var/lib/porelo-host/added, mode: "0755"}
 
 - name: added | Read whether the record of this kind exists
   ansible.builtin.stat:
@@ -81,7 +82,7 @@
       | join('\n') ~ '\n' }}"
     owner: root
     group: root
-    mode: "0600"
+    mode: "0644"
   when: __base_added_new | difference(__base_added_known) | difference(base_added_kept | default([])) | length > 0
   vars:
     __base_added_known: >-

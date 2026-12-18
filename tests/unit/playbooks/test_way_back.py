@@ -71,13 +71,14 @@ def names(playbook):
     return [task["name"] for task in yaml.safe_load((ROOT / "playbooks" / playbook).read_text())[0]["tasks"]]
 
 
-# Before the follow, the features or the person change: the owner and apt's answer on what the way back takes out.
-def test_down_checks_the_owner_and_the_way_back_before_anything_but_the_test_mode_changes():
-    steps = names("down.yml")
-    owner_step = steps.index("Stop on a local installation that is another person's")
-    way_back = steps.index("Stop when the way back would take out what the local installation did not add")
-    first_change = steps.index("Stop while the host may not go down, with the follow paused for the last answer")
-    assert owner_step < way_back < first_change, steps
+# The set-up's mark goes first, so a way back that stops halfway reads as partial and can be run again.
+def test_the_way_back_takes_the_mark_away_before_anything_else():
+    steps = yaml.safe_load((ROOT / "playbooks/tasks/remove_set_up.yml").read_text())
+    assert steps[0]["ansible.builtin.file"] == {"path": "/var/lib/porelo-host/set-up", "state": "absent"}, steps[0]
+    remove = names("remove.yml")
+    check = remove.index("Stop while a project's work or a person's membership keeps the set-up")
+    assert remove.index("Take the lock of each named feature, refused while held") < check
+    assert check < remove.index("Take the VM pool out"), remove
 
 
 def test_up_and_remove_check_the_owner_before_they_change_anything():
@@ -94,7 +95,7 @@ def test_up_and_remove_check_the_owner_before_they_change_anything():
     )
 
 
-# The filter stays with Porelo: never recorded, and apt's answer is read against what is taken out alone.
+# The filter stays with Porelo: a record of it would take it out with the set-up.
 def test_the_filter_is_never_recorded_and_never_goes_with_the_way_back():
     install = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
     recorded = [
@@ -104,8 +105,6 @@ def test_the_filter_is_never_recorded_and_never_goes_with_the_way_back():
         and "base_added_packages" in task.get("vars", {})
     ]
     assert recorded and not [text for text in recorded if "porelo-message-sluice-filter" in text], recorded
-    check = (ROOT / "roles/base/tasks/down_local_check.yml").read_text()
-    assert "difference(__base_down_standing)" in check and "^Inst (\\S+)" in check
 
 
 # porelo recommends the filter, so apt brings it in with porelo: the record leaves it out by name, whatever pulls it in.

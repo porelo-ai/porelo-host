@@ -59,6 +59,16 @@
   check_mode: false
   when: "'matrix' in porelo_host_features | default([])"
 
+# The people's part leaves it as a fact; a run that adds one feature to a set-up host leaves that part out.
+- name: host | Read the public half of the organization's read key
+  ansible.builtin.command:
+    argv: [ssh-keygen, -y, -f, /etc/porelo-host/organization/read/organization]
+  register: __base_organization_key
+  changed_when: false
+  no_log: true
+  check_mode: false
+  when: porelo_host_organization_read_key is not defined
+
 # One entry per port a person's machine forwards: the list porelo's host card and porelo-frontend read. The filter
 # stops up on an entry out of shape.
 - name: host | Assemble what the host's card needs of the host
@@ -66,7 +76,9 @@
     __base_host:
       address: "{{ __base_address }}"
       ssh_host_key: "{{ (__base_ssh_host_key_raw.content | b64decode | trim).split()[:2] | join(' ') }}"
-      organization_read_key: "{{ porelo_host_organization_read_key }}"
+      organization_read_key: >-
+        {{ porelo_host_organization_read_key
+           | default(__base_organization_key.stdout | default('') | trim) }}
       services: "{{ None | porelo.host.host_services(forge=__base_forge, room=__base_room) }}"
   vars:
     __base_forge: >-

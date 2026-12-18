@@ -117,7 +117,7 @@ jobs:
                   }
 
             - name: The Debian collection package from the tarball
-              run: python3 build/build-collection-deb.py "target/porelo-host-$VERSION.tar.gz" target
+              run: build/tools.sh python3 build/build-collection-deb.py "target/porelo-host-$VERSION.tar.gz" target
 
             - name: The digests next to the collection and Debian package
               run: |

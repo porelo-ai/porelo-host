@@ -4,7 +4,8 @@
 
     ANSIBLE_STDOUT_CALLBACK=porelo.host.lines ansible-playbook -c local -i <inventory> porelo.host.up
 
-and read the run from its standard output, one JSON object per line, in place of Ansible's text.
+and read the run from its standard output, one JSON object per line, in place of Ansible's text. Every line also
+carries `at`, the machine's UTC time with milliseconds, `"at": "2026-01-31T08:06:00.123Z"`; the examples leave it out.
 
 ## A step's lines
 
@@ -24,24 +25,40 @@ A task of the playbook carries its words and usual duration in its own variables
       porelo_host_step:
         text: Installing Porelo
         seconds: 90
+        part: setup
 
-Its start adds both fields, read as written, without templating:
+Its start adds the fields, read as written, without templating:
 
-    {"v": 1, "play": "<play>", "task": "<task>", "state": "started", "msg": "", "text": "Installing Porelo", "seconds": 90}
+    {"v": 1, "play": "<play>", "task": "<task>", "state": "started", "msg": "", "text": "Installing Porelo", "seconds": 90, "part": "setup"}
 
 | Field | Form | When invalid or missing |
 |---|---|---|
-| `text` | a string | both fields are left out |
-| `seconds` | a non-negative integer, never a boolean | the text stays alone |
+| `text` | a string | all three fields are left out |
+| `seconds` | a non-negative integer, never a boolean | it is left out |
+| `part` | a string: `setup`, or the feature the step belongs to | it is left out |
 
 A task without its own block, including a role's inner task, keeps its usual line. A reader tells a step from an inner
 task by `text` being there; inner tasks belong to the step before them.
+
+A step that only includes a role ends for Ansible before the role's tasks run, so its own `ok` line is not its end. A
+line of its own says it, when the next step starts or the playbook ends:
+
+    {"v": 1, "state": "step", "task": "<task>", "result": "done|skipped|failed"}
+
+## A step's output
+
+Through [the installation's root entry](installation.md#the-root-entry) each package dpkg unpacks, sets up or removes
+during a step is one line, read from dpkg's log, so a long step shows that it moves:
+
+    {"v": 1, "state": "output", "task": "<the step's task>", "text": "configure podman"}
+
+A command's own output is never given but after a failure, since it could hold a secret.
 
 ## The run ahead
 
 Before the first task starts, one line lists every described step of all the playbook's plays, in play and task order:
 
-    {"v": 1, "state": "plan", "steps": [{"task": "<task>", "text": "Installing Porelo", "seconds": 90}]}
+    {"v": 1, "state": "plan", "steps": [{"task": "<task>", "text": "Installing Porelo", "seconds": 90, "part": "setup"}]}
 
 - **`task`** is the name its `started` line carries. The fields follow the same rules as a start.
 - **A step under a false `when` is left out**, decided with Ansible's conditions and the run's inventory, play, task
@@ -50,6 +67,8 @@ Before the first task starts, one line lists every described step of all the pla
   a later task supplies.
 - **A playbook without described steps** gives no plan line. If every described step is left out, `steps` is empty.
 - **`up`'s two plays share one plan**, including the steps after the person's stop.
+- **Through the root entry** the plan is the call's own: the steps of what it changes, the entry's own among them, and
+  no others; each ends in its `step` line when the run ends with 0.
 - **A resumed `up`** runs from the top and ends what is done quickly, so the total duration is an upper bound.
 
 ## A note for the person

@@ -17,6 +17,11 @@ description:
     Its C(steps) entries carry C(task), C(text) and optional C(seconds); C(task) matches the C(started) line's name.
     Conditions use the run's inventory, play, task and extra variables; false steps are omitted. A condition Ansible
     cannot decide yet leaves the step listed with C(when=true).
+  - Every line carries C(at), the machine's UTC time with milliseconds. C(vars.porelo_host_step) may add its string
+    C(part), the part of the installation the step belongs to, to the plan and to C(started).
+  - A described step ends in a C(step) line with its C(task) and a C(result), C(done), C(skipped) or C(failed), when the
+    next described step starts or the run ends, since Ansible ends a task that only includes a role before the role's
+    own tasks run.
   - A reader skips a C(state) it does not know, as it skips a field. Added states and fields keep version 1.
   - A failed task tagged C(porelo_host_waiting) gives C(waiting) with the C(needs) its message names, the stop where
     the person's step comes.
@@ -40,9 +45,11 @@ requirements:
 import fcntl
 import json
 import os
+import re
 import stat
 import sys
 from collections.abc import Mapping
+from datetime import datetime, timezone
 
 from ansible.errors import AnsibleError
 from ansible.plugins.callback import CallbackBase
@@ -62,12 +69,26 @@ HIDDEN = "hidden, the task has no_log"
 LINES_FILE = "PORELO_HOST_LINES_FILE"
 # The lock every run as root holds, so one run at a time changes the installation (doc/installation.md).
 INSTALLATION_LOCK = "/run/porelo-host/installation.lock"
+# The descriptor of that lock, where the installation's root entry holds it already and started this run.
+INHERITED_LOCK = "PORELO_HOST_LOCK"
 META_ACTIONS = ("meta", "ansible.builtin.meta", "ansible.legacy.meta")
 
 
-def installation_lock(path, waiting):
+def installation_lock(path, waiting, inherited=""):
     """Takes the installation lock at path exclusively and returns its descriptor, held until it is closed or the run
-    ends; calls waiting once first when another run holds it."""
+    ends; calls waiting once first when another run holds it. An inherited descriptor counts only as that very file's,
+    and is locked like one opened here: the lock it brings stays, one it lacks is taken."""
+    if re.fullmatch("[0-9]{1,4}", inherited):
+        descriptor = int(inherited)
+        try:
+            if os.path.samestat(os.fstat(descriptor), os.stat(path, follow_symlinks=False)):
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                # No program a task starts may hold it after the run.
+                os.set_inheritable(descriptor, False)
+                return descriptor
+        except OSError:
+            # Not the entry's: the run takes the lock itself below.
+            pass
     directory = os.path.dirname(path)
     if not os.path.isdir(directory):
         os.makedirs(directory, exist_ok=True)
@@ -96,6 +117,9 @@ class CallbackModule(CallbackBase):
         self._play = ""
         self._playbook = None
         self._planned = False
+        # The described step that runs now, and whether Ansible skipped it.
+        self._running = None
+        self._skipped = False
         self._plan_only = os.environ.get("PORELO_HOST_PLAN_ONLY") == "1"
         self._file = self._lines_file(os.environ.get(LINES_FILE, ""))
         # Only root changes the installation; a run as another account, such as a unit test's, and a plan, which
@@ -106,6 +130,7 @@ class CallbackModule(CallbackBase):
                 lambda: self._line(
                     state="note", msg="waiting for another change of this machine's installation to end"
                 ),
+                os.environ.pop(INHERITED_LOCK, ""),
             )
             if os.geteuid() == 0 and not self._plan_only
             else None
@@ -133,7 +158,8 @@ class CallbackModule(CallbackBase):
         return os.fdopen(descriptor, "w", encoding="utf-8")
 
     def _line(self, **fields):
-        text = json.dumps({"v": VERSION, **fields}, sort_keys=True) + "\n"
+        at = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        text = json.dumps({"v": VERSION, "at": at, **fields}, sort_keys=True) + "\n"
         sys.stdout.write(text)
         sys.stdout.flush()
         if self._file is not None:
@@ -216,6 +242,8 @@ class CallbackModule(CallbackBase):
         seconds = step.get("seconds")
         if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds >= 0:
             fields["seconds"] = seconds
+        if isinstance(step.get("part"), str):
+            fields["part"] = step["part"]
         return fields
 
     @staticmethod
@@ -274,7 +302,23 @@ class CallbackModule(CallbackBase):
         # Ansible gives a meta task such as flush_handlers no result, so its start would stand without an end.
         if task.action in META_ACTIONS:
             return
-        self._line(play=self._play, task=task.get_name().strip(), state="started", msg="", **self._description(task))
+        description = self._description(task)
+        if description:
+            self._end_step()
+            self._running = task
+        self._line(play=self._play, task=task.get_name().strip(), state="started", msg="", **description)
+
+    def _end_step(self, failed=False):
+        """Ends the described step that runs, once the next one starts or the run is over."""
+        if self._running is not None:
+            result = "failed" if failed else "skipped" if self._skipped else "done"
+            self._line(state="step", task=self._running.get_name().strip(), result=result)
+        self._running = None
+        self._skipped = False
+
+    def v2_playbook_on_stats(self, stats):
+        # A failure a rescue took is not among these.
+        self._end_step(failed=bool(stats.failures or stats.dark))
 
     def v2_playbook_on_handler_task_start(self, task):
         self.v2_playbook_on_task_start(task, False)
@@ -287,6 +331,8 @@ class CallbackModule(CallbackBase):
             self._line(state="note", msg=result._result["msg"])
 
     def v2_runner_on_skipped(self, result):
+        # Ansible hands a result over with a copy of its task.
+        self._skipped = self._skipped or (self._running is not None and result._task._uuid == self._running._uuid)
         self._step(result, "skipped")
 
     def v2_runner_on_failed(self, result, ignore_errors=False):

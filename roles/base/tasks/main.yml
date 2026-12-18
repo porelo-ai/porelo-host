@@ -5,19 +5,8 @@
 - name: Check the CPU before anything is installed
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/cpu.yml"
 
-# Before its packages, so a run that stops among them leaves a record a later removal finds.
-- name: Record that the kvm feature is being installed
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/feature.yml"
-  vars:
-    __base_feature: kvm
-    __base_feature_state: installing
-  when: base_kvm | bool
-
 - name: Install the packages
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/install.yml"
-
-- name: Run libvirt
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/kvm.yml"
 
 - name: Restrict SSH and seed the host admin's access before reloading
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/ssh.yml"

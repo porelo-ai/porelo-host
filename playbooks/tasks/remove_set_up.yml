@@ -1,0 +1,18 @@
+---
+# The set-up of a local installation taken back once no feature needs it: the mark first, so one that stops halfway
+# reads as partial and is taken back again; then Porelo's host settings, the person's membership and the groups. The
+# packages stay for the entry, which takes them out after Ansible, one of them, has ended.
+- name: Take the mark of a complete set-up away
+  ansible.builtin.file:
+    path: /var/lib/porelo-host/set-up
+    state: absent
+
+- name: Take the organization's follow and the host program's settings off the machine
+  ansible.builtin.include_role:
+    name: porelo.host.porelo
+    tasks_from: down
+
+- name: Take the person's membership, the groups and the kept settings off the machine
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: down

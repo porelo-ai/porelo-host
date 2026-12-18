@@ -751,7 +751,7 @@
       ansible.builtin.assert:
         that:
           - verify_host_lines | length == 1
-          - verify_host_lines[0] | dict2items | map(attribute='key') | sort == ['host', 'state', 'v']
+          - verify_host_lines[0] | dict2items | map(attribute='key') | sort == ['at', 'host', 'state', 'v']
           - verify_host_lines[0].v == 1
           - verify_host_json_stat.stat.exists
           - verify_host_json_stat.stat.isreg | default(false)

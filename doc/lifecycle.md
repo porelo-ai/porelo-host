@@ -10,13 +10,13 @@ It prepares the host once with no project and no person.
 The first play:
 
 1. **`check`**: one read-only look at the machine, reporting everything it lacks at once.
-2. **`base`**: packages, KVM with libvirt only where `porelo_host_features` lists `kvm`, podman, the SSH policy and a
-   firewall allowing only port 22 on public interfaces.
+2. **`base`**: packages, podman, the SSH policy and a firewall allowing only port 22 on public interfaces.
 3. **`porelo`'s install**: Porelo's signed repository and packages, which make Porelo's account with linger and
    subordinate ids, the pinned host program, the person's planner where the channel publishes it or its version is
    named, and every agent the repository publishes. The host starts nothing of its own for a person: a planner the
    person switched on runs in their account from the boot, and starts only what a run or plan the person ordered
    provides; after a restart of the host, nothing goes on before the person lets it.
+4. **KVM with libvirt**, only where `porelo_host_features` lists `kvm`.
 
 The second play:
 
@@ -100,9 +100,8 @@ as it stands ([the installation and its features](installation.md)). Each featur
    or an hour has passed. Held, the run ends with one `held` line naming every holder and why; a lock that cannot be
    checked, or an installed feature whose lock file is missing, ends it with an `unchecked` line saying why.
 2. **Its own refusals**: the forge's while any project's work on it is not at its central forge, asked as `down` asks
-   it but without pausing the follow; KVM's while any libvirt domain exists, the pool's included; the filter's unless
-   `porelo_host_filter_unsafe_confirmed` is true, since without it messages reach the agents unscreened. The filter's
-   package takes its lock itself and refuses while held.
+   it but without pausing the follow; KVM's while any libvirt domain exists, the pool's included. The message filter
+   is no feature of this playbook: the root entry takes its package out, which takes its lock itself.
 3. **Then it goes**: its record reads `removing`, its role's own removal runs (KVM's stops and disables libvirt and
    keeps its packages), and its lock file's lines, lock file, holders' records and record are taken away last.
 
@@ -111,10 +110,11 @@ A feature with neither record nor lock file is absent and left alone; one a stop
 
 ## A local installation
 
-The same two playbooks make and take back the full local installation on a person's own Ubuntu 26.04 machine, a
-laptop, a WSL distribution or a VM, when the inventory says `porelo_host_installation: local` and names the person's
-login in `porelo_host_person`, as [The installation and its features](installation.md) says. Neither is ever
-detected: an inventory without them, or with a person whose uid is below 1000, stops before anything runs.
+`up` and `remove`, run by [the root entry](installation.md#the-root-entry), make and take back the installation on a
+person's own Ubuntu 26.04 machine, a laptop, a WSL distribution or a VM, when the inventory says
+`porelo_host_installation: local` and names the person's login in `porelo_host_person`, as [The installation and its
+features](installation.md) says. Neither is ever detected: an inventory without them, or with a person whose uid is
+below 1000, stops before anything runs.
 
 - **The machine's own name** is read, never set: lower case, every other character a hyphen, trimmed to 63, as the
   homeserver's name `matrix.<name>.porelo.internal` takes it. A local inventory names no `porelo_host_name`.
@@ -126,8 +126,8 @@ detected: an inventory without them, or with a person whose uid is below 1000, s
   group `porelo-people`, as a step of its own that says it takes effect at the person's next login.
 - **`up` leaves out** the SSH server and the SSH policy, the firewall, renaming the machine and its `/etc/hosts` name,
   the cloud-init setting, every agent package and the forge's build reader, the host card, and the people's part but
-  for two things that come with a local forge: the forge-token sudo rule (the forge's two token verbs and
-  `org follow-now` alone) and the organization's follow.
+  for the forge-token sudo rule (the forge's two token verbs and `org follow-now` alone), which comes with a local
+  forge.
 - **With the Matrix feature**, the person's Matrix port: kept from `/etc/porelo-host/local.json` when it stands, else
   the lowest from 8448 to 8999 that no TCP listener holds on `127.0.0.1`, `::1` or a wildcard (`ss -Hltn`), read
   again right before it is written; none free stops `up`, naming the range. The drop-in
@@ -136,17 +136,18 @@ detected: an inventory without them, or with a person whose uid is below 1000, s
   person is logged in or not. Once both addresses listen, `/etc/porelo-host/local.json` (`root:root 0644`,
   `{"person":"<login>","matrix_port":<port>}`) is written last; Porelo reads it to tell the person's window the port.
   A host has neither file.
-- **What it adds is recorded before it is added**, in `/var/lib/porelo-host/added/` (`root:root 0700`): `packages`,
+- **What it adds is recorded before it is added**, in `/var/lib/porelo-host/added/` (`root:root 0755`): `packages`,
   every package apt's simulated install names as new, dependencies included; `groups`, the groups it makes; `members`,
   the logins it puts into `porelo-people`. A run that stopped halfway leaves a record of all it may have added.
 
-**`down` on a local installation** takes the features off as on a host, the Matrix port first of all: the file
-Porelo reads, then the socket and its proxy service stopped and disabled, the drop-in removed and systemd reloaded;
-a file naming another person stops `down`. Last, instead of the person's key, it takes the recorded logins out of
-`porelo-people`, removes the recorded packages that still stand and the recorded groups, the forge-token sudo rule
-and the record itself, which leaves the minimal installation. Before it removes a package it asks apt what the
-removal would take with it, and stops, naming them, when that is more than the record holds: a package the person
-installed since, which needs one of them, is never removed with them.
+**The way back on a local installation** is the root entry's `remove <feature>... --with-setup`; `down` refuses one.
+The features go as on a host, the Matrix port first of all: the file Porelo reads, then the socket and its proxy
+service stopped and disabled, the drop-in removed and systemd reloaded. Before any feature goes it stops while a
+project's work stands nowhere else or a person's membership keeps the set-up, and when `/etc/porelo-host/local.json`
+names another person. Then the mark of a complete set-up, the recorded logins in `porelo-people`, the recorded groups,
+the forge-token sudo rule and the kept settings go. Last, once Ansible has ended, the entry takes out the recorded
+packages nothing else needs, as apt's simulated autoremove names them, and the record itself; it stops when apt would
+change any other package. A package that one of the person's needs meanwhile stays.
 
 **Inside WSL**, WSL writes `/etc/hosts` anew at each start unless told otherwise, so the homeserver's name `up` adds
 there may not survive a restart of the distribution.

@@ -27,6 +27,14 @@
     - name: Stop on an installation, a person or a host name this playbook cannot take
       ansible.builtin.import_tasks: tasks/installation.yml
 
+    - name: Stop on a local installation, which its root entry takes back
+      ansible.builtin.assert:
+        that: porelo_host_installation == 'host'
+        fail_msg: >-
+          down gives a host back; a local installation goes with /usr/libexec/porelo-host/installation remove
+          <its features> --with-setup
+        quiet: true
+
     - name: Stop on a time factor Porelo would refuse
       ansible.builtin.include_tasks: tasks/limits.yml
 
@@ -50,16 +58,6 @@
         porelo_host_step:
           text: Taking the features' locks for the run
           seconds: 5
-
-    - name: Stop on a local installation that is another person's
-      ansible.builtin.include_tasks: tasks/local_owner.yml
-
-    # A refused way back leaves the installation standing, so apt's answer is asked before anything goes.
-    - name: Stop when the way back would take out what the local installation did not add
-      ansible.builtin.include_role:
-        name: porelo.host.base
-        tasks_from: down_local_check
-      when: porelo_host_installation == 'local'
 
     - name: Stop while the host may not go down, with the follow paused for the last answer
       ansible.builtin.include_role:

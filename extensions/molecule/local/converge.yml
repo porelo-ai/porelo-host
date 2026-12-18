@@ -1,6 +1,6 @@
 ---
-# Does on the VM what the root entry's `full --person` does on a person's own machine: Ubuntu's own ansible-core, the
-# collection from its tarball, and `up` for a local installation with the Matrix feature and the filter. The person is
+# Does on the VM what a person's window does on their own machine: from Porelo's package and the collection's alone,
+# with no Ansible there, the root entry installs the first feature for the person, and the set-up with it. The person is
 # an ordinary login of uid 1000 or more with its own user manager running, as a laptop's is.
 - name: Converge a local installation
   hosts: all
@@ -29,31 +29,16 @@
         cmd: bash /usr/local/lib/porelo-fetch/porelo-packages.sh mirrors ubuntu-26.04
       changed_when: false
 
-    - name: Install Ubuntu's own ansible-core
+    - name: Read the package index anew
       ansible.builtin.shell:
         cmd: |
           set -eu
           exec </dev/null
-          export DEBIAN_FRONTEND=noninteractive
           . /usr/local/lib/porelo-fetch/pinned.sh
           pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
-          pinned_retry "ansible-core" apt-get install -y -qq ansible-core
         executable: /bin/bash
-        creates: /usr/bin/ansible-playbook
       timeout: 1800
-
-    - name: Copy the collection's tarball onto the machine
-      ansible.builtin.copy:
-        src: "{{ converge_tarball }}"
-        dest: /root/porelo-host.tar.gz
-        owner: root
-        group: root
-        mode: "0600"
-
-    - name: Install the collection from that tarball
-      ansible.builtin.command:
-        cmd: ansible-galaxy collection install --force /root/porelo-host.tar.gz
-      changed_when: true
+      changed_when: false
 
     - name: Copy the local packages before up installs anything
       ansible.builtin.copy:
@@ -106,28 +91,6 @@
         group: root
         mode: "0600"
 
-    - name: Write the v3 inventory of the person's local installation
-      ansible.builtin.copy:
-        dest: /root/porelo-host-inventory.yml
-        owner: root
-        group: root
-        mode: "0600"
-        content: |
-          all:
-            hosts:
-              localhost:
-            vars:
-              porelo_host_inventory_version: 3
-              porelo_host_installation: local
-              porelo_host_person: {{ converge_person }}
-              porelo_host_distribution: snapshots
-              porelo_local_packages: {{ converge_remote_packages | to_json }}
-              porelo_host_version: {{ converge_host_version | to_json }}
-          {% if converge_porelo_version | length > 0 %}
-              porelo_version: {{ converge_porelo_version | to_json }}
-          {% endif %}
-              porelo_host_features: [matrix, filter]
-
     # The package the window's root entry comes in, built from the very tarball under test.
     - name: Build the collection's package from the tarball
       ansible.builtin.command:
@@ -156,9 +119,9 @@
         group: root
         mode: "0600"
 
-    # The minimal installation a person's machine has before the window installs anything: Porelo from its package,
-    # and the collection's package with the root entry beside it.
-    - name: Install Porelo and the root entry's package as the minimal installation
+    # What a person's machine has before the window installs anything: Porelo from its package, and the collection's
+    # package with the root entry beside it.
+    - name: Install Porelo and the root entry's package
       ansible.builtin.command:
         argv:
           - apt-get
@@ -172,13 +135,45 @@
         DEBIAN_FRONTEND: noninteractive
       changed_when: true
 
-    - name: Run up for the local installation, its steps as JSON lines
+    - name: Keep which packages stood before the first feature
       ansible.builtin.shell:
         cmd: >-
-          set -o pipefail && ansible-playbook -c local -i /root/porelo-host-inventory.yml porelo.host.up
-          | tee /root/local-up.lines
+          set -o pipefail && ! test -e /usr/bin/ansible-playbook
+          && dpkg-query -W -f='${Package} ${db:Status-Status}\n' | sort > /root/packages-before
         executable: /bin/bash
-      environment:
-        ANSIBLE_STDOUT_CALLBACK: porelo.host.lines
-        LC_ALL: C.UTF-8
+      changed_when: true
+
+    # Porelo came from files here, so the settings name the channel apt could not, and the files under test, as a
+    # set-up that stopped before its first package would have kept them.
+    - name: Make the directory of the kept settings
+      ansible.builtin.file:
+        path: /etc/porelo-host
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Keep the settings that name the packages under test
+      ansible.builtin.copy:
+        dest: /etc/porelo-host/inventory.json
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ converge_settings | combine(converge_version) | to_json }}\n"
+      vars:
+        converge_settings:
+          porelo_host_installation: local
+          porelo_host_person: "{{ converge_person }}"
+          porelo_host_distribution: snapshots
+          porelo_local_packages: "{{ converge_remote_packages }}"
+          porelo_host_version: "{{ converge_host_version }}"
+        converge_version: >-
+          {{ {'porelo_version': converge_porelo_version} if converge_porelo_version | length > 0 else {} }}
+
+    - name: Install Matrix for the person, and the set-up with it, through the root entry
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail && /usr/libexec/porelo-host/installation install matrix --person {{ converge_person }}
+          | tee /root/local-install.lines
+        executable: /bin/bash
       changed_when: true

@@ -17,4 +17,4 @@ __base_feature_tmpfiles: "{{ __base_feature_root }}/etc/tmpfiles.d/porelo-featur
 __base_install_packages: >-
   {{ (base_packages | reject('equalto', 'openssh-server') | list
       if porelo_host_installation == 'local' else base_packages)
-     + __base_podman_packages + (__base_kvm_packages if base_kvm | bool else []) }}
+     + __base_podman_packages }}

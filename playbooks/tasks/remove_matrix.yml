@@ -12,10 +12,6 @@
   ansible.builtin.include_role:
     name: porelo.host.matrix
     tasks_from: down
-  vars:
-    porelo_host_step:
-      text: Stopping the Matrix homeserver
-      seconds: 10
 
 - name: Take the matrix feature's lock file and record away
   ansible.builtin.include_role:

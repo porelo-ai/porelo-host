@@ -95,7 +95,10 @@ def remove(root, folder, feature, play="remove.yml"):
         text=True,
         check=False,
     )
-    return done.returncode, [json.loads(line) for line in done.stdout.splitlines()], done.stdout + done.stderr
+    lines = [json.loads(line) for line in done.stdout.splitlines()]
+    for line in lines:
+        del line["at"]
+    return done.returncode, lines, done.stdout + done.stderr
 
 
 def started(lines):
@@ -148,17 +151,10 @@ def test_an_absent_feature_is_left_alone(tmp_path):
     assert not calls.exists()
 
 
-def test_the_filter_without_the_unsafe_confirmation_is_refused_before_its_package_is_touched(tmp_path):
-    root = machine(tmp_path, "filter", state=None, lock=False)
-    folder, calls = stubs(tmp_path, take=0)
-    code, lines, output = remove(root, folder, "filter")
-    assert code != 0 and "unscreened" in output, output
-    assert "Remove the message filter's package" not in started(lines)
-    assert not calls.exists()
-
-
 @pytest.mark.parametrize(
-    "features", [["printer"], ["forge", "forge"], [], "forge"], ids=["unknown", "twice", "empty", "string"]
+    "features",
+    [["printer"], ["filter"], ["forge", "forge"], [], "forge"],
+    ids=["unknown", "filter", "twice", "empty", "string"],
 )
 def test_the_remove_playbook_refuses_a_feature_list_it_cannot_mean_before_any_feature(features):
     done = subprocess.run(

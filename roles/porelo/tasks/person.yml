@@ -1,6 +1,6 @@
 ---
-# A local installation takes none of this but, with a local forge, the forge-token sudo rule and the organization's
-# follow.
+# A local installation takes none of this but, with a local forge, the forge-token sudo rule: it belongs to no
+# organization, whose handover only a host's set-up writes.
 
 # First, since every follow refuses while a down's hold stands. Only the down's hold: a lock's, an emergency stop's
 # and a restart's stay, which is the person's own Go on to lift.
@@ -10,15 +10,15 @@
   register: __porelo_starts_released
   # It names on standard output each person it released, so an up with no down before it changes nothing.
   changed_when: __porelo_starts_released.stdout | length > 0
-  when: porelo_host_installation == 'host'
+  when: porelo_host_installation == 'host' and porelo_host_set_up | default(true) | bool
 
 - name: person | Configure the organization and its follow timer
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/organization.yml"
-  when: porelo_host_installation == 'host' or 'forge' in (porelo_host_features | default([]))
+  when: porelo_host_installation == 'host'
 
 - name: person | Write or take away the host's test mode
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/test_mode.yml"
-  when: porelo_host_installation == 'host'
+  when: porelo_host_installation == 'host' and porelo_host_set_up | default(true) | bool
 
 - name: person | Allow people their own commands
   ansible.builtin.template:
@@ -49,7 +49,7 @@
     - porelo-host-task-sweep.service
     - porelo-host-task-sweep.timer
   register: __porelo_task_sweep_units
-  when: porelo_host_installation == 'host'
+  when: porelo_host_installation == 'host' and porelo_host_set_up | default(true) | bool
 
 - name: person | Enable the daily task token sweep
   ansible.builtin.systemd_service:
@@ -57,4 +57,4 @@
     daemon_reload: "{{ __porelo_task_sweep_units is changed }}"
     enabled: true
     state: started
-  when: porelo_host_installation == 'host'
+  when: porelo_host_installation == 'host' and porelo_host_set_up | default(true) | bool

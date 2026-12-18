@@ -1,7 +1,9 @@
 ---
 # What the installation's root entry runs to take features out, with `-c local` (doc/installation.md): each named
-# feature in the reverse of the install order, each refused while held or when its lock cannot be checked, before it
-# changes anything. A feature that is absent is left as it is.
+# feature in the reverse of the install order, each refused while held or when its lock cannot be checked, before any
+# of them changes. A feature that is absent is left as it is. With porelo_host_take_set_up the set-up of a local
+# installation goes after them, all but its packages, which the entry takes out once Ansible has ended. The message
+# filter is the entry's own too, since it needs neither the set-up nor Ansible.
 - name: Take features out
   hosts: localhost
   connection: local
@@ -18,14 +20,21 @@
           - porelo_host_installation | default('') in ['local', 'host']
           - porelo_host_features is sequence
           - porelo_host_features is not string and porelo_host_features is not mapping
-          - porelo_host_features | length > 0
+          - porelo_host_features | length > 0 or porelo_host_take_set_up | default(false) | bool
           - porelo_host_features | reject('in', __porelo_host_removal_order) | list | length == 0
           - porelo_host_features | unique | list | length == porelo_host_features | length
         fail_msg: >-
           porelo_host_installation must be local or host, and porelo_host_features must list each of
-          {{ __porelo_host_removal_order | join(', ') }} at most once; got
+          {{ __porelo_host_removal_order | join(', ') }} at most once, none only with the set-up; got
           {{ porelo_host_features | to_json if porelo_host_features is defined else 'undefined' }}
         quiet: true
+
+    - name: Stop on a host's set-up, which only host down takes back
+      ansible.builtin.assert:
+        that: porelo_host_installation == 'local'
+        fail_msg: a host's set-up goes with host down, which asks its people and its organization first
+        quiet: true
+      when: porelo_host_take_set_up | default(false) | bool
 
     - name: Stop on a local installation that is another person's
       ansible.builtin.include_tasks: tasks/local_owner.yml
@@ -41,16 +50,69 @@
         porelo_host_step:
           text: Taking the features' locks for the run
           seconds: 5
+          part: locks
+      when: porelo_host_features | length > 0
 
-    - name: Take each named feature out, in the reverse of the install order
-      ansible.builtin.include_tasks: tasks/remove_feature.yml
-      loop: "{{ __porelo_host_removal_order | select('in', porelo_host_features) | list }}"
-      loop_control:
-        loop_var: __porelo_host_removing
+    # With every lock this run's, and before any feature goes: work that stands nowhere else keeps the set-up.
+    - name: Stop while a project's work or a person's membership keeps the set-up
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: give_back_check
       vars:
+        porelo_host_give_back_hold: true
+      when: porelo_host_take_set_up | default(false) | bool
+
+    - name: Take the VM pool out
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      vars:
+        __porelo_host_removing: vm-pool
         __porelo_host_phase: remove
         porelo_host_step:
-          text: Taking the features out
-          seconds: 30
+          text: Removing the virtual machines
+          seconds: 10
+          part: vm-pool
+      when: "'vm-pool' in porelo_host_features"
+
+    - name: Take KVM out
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      vars:
+        __porelo_host_removing: kvm
+        __porelo_host_phase: remove
+        porelo_host_step:
+          text: Stopping KVM
+          seconds: 10
+          part: kvm
+      when: "'kvm' in porelo_host_features"
+
+    - name: Take the forge out
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      vars:
+        __porelo_host_removing: forge
+        __porelo_host_phase: remove
+        porelo_host_step:
+          text: Stopping the forge
+          seconds: 10
+          part: forge
+      when: "'forge' in porelo_host_features"
+
+    - name: Take the Matrix homeserver out
+      ansible.builtin.include_tasks: tasks/remove_feature.yml
+      vars:
+        __porelo_host_removing: matrix
+        __porelo_host_phase: remove
+        porelo_host_step:
+          text: Stopping the Matrix homeserver
+          seconds: 10
+          part: matrix
+      when: "'matrix' in porelo_host_features"
+
+    - name: Take the set-up back, all but its packages
+      ansible.builtin.include_tasks: tasks/remove_set_up.yml
+      vars:
+        porelo_host_step:
+          text: Taking you out of the group porelo-people
+          seconds: 10
+          part: setup
+      when: porelo_host_take_set_up | default(false) | bool
   vars:
-    __porelo_host_removal_order: [filter, vm-pool, kvm, forge, matrix]
+    __porelo_host_removal_order: [vm-pool, kvm, forge, matrix]

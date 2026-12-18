@@ -103,7 +103,7 @@ jobs:
                   build/check-tarball.sh target/porelo-host-*.tar.gz
 
             - name: The Debian collection package from the tarball
-              run: python3 build/build-collection-deb.py target/porelo-host-*.tar.gz target
+              run: build/tools.sh python3 build/build-collection-deb.py target/porelo-host-*.tar.gz target
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule of the shared tools this commit pins. A tag checks the commit it names. A new branch or a branch pushed

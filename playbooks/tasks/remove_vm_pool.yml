@@ -12,10 +12,6 @@
   ansible.builtin.include_role:
     name: porelo.host.vm_pool
     tasks_from: down
-  vars:
-    porelo_host_step:
-      text: Removing the virtual machines
-      seconds: 10
 
 - name: Take the vm-pool feature's lock file and record away
   ansible.builtin.include_role:

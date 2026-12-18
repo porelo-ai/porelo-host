@@ -17,6 +17,8 @@ import pytest
 
 REPO = Path(__file__).parents[3]
 ENTRY = REPO / "packages/porelo-host-collection/installation"
+BUILD = REPO / "build/build-collection-deb.py"
+LOGIN = pwd.getpwuid(os.getuid()).pw_name
 ROOT = (0, True)
 ADMIN = (1000, True)
 STRANGER = (1000, False)
@@ -38,7 +40,7 @@ def creation_mask():
     os.umask(previous)
 
 
-# The stand-in writes its lines as the lines callback does: to stdout and, when named, to a file it makes new, 0640.
+# The stand-in writes its lines as the lines callback does, a plan of its own first.
 PLAYBOOK = """#!/usr/bin/python3 -I
 import json, os, pathlib, sys
 root = pathlib.Path({root!r})
@@ -51,19 +53,12 @@ inventory = pathlib.Path(args[args.index('-i') + 1])
     'inventory_mode': inventory.stat().st_mode & 0o777,
     'directory_mode': inventory.parent.stat().st_mode & 0o777,
     'sid': os.getsid(0), 'pid': os.getpid()}}))
-name = os.environ.get('PORELO_HOST_LINES_FILE')
-kept = None
-if name:
-    kept = os.fdopen(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640), 'w')
 def say(**fields):
-    text = json.dumps({{'v': 1, **fields}}) + '\\n'
+    text = json.dumps({{'v': 1, 'at': '2026-12-18T07:00:00.000Z', **fields}}) + '\\n'
     sys.stdout.write(text)
     sys.stdout.flush()
-    if kept:
-        kept.write(text)
-        kept.flush()
-say(state='plan', steps=[])
-if os.environ.get('PORELO_HOST_PLAN_ONLY') != '1':
+say(state='plan', steps=[{{'task': 'the playbook alone', 'text': 'x'}}])
+if True:
 {body}
 """
 
@@ -87,6 +82,89 @@ def policy(machine, text):
     script.chmod(0o755)
 
 
+# apt-get as the entry uses it: it logs each call, answers a simulation from the files beside it, and a real install of
+# ansible-core puts the playbook program there, as the package does.
+APT = """#!/usr/bin/python3 -I
+import json, os, pathlib, shutil, sys
+root = pathlib.Path({root!r})
+args = sys.argv[1:]
+with open(root / 'apt.log', 'a') as log:
+    log.write(json.dumps(args) + '\\n')
+def names(file):
+    return (root / file).read_text().split() if (root / file).exists() else []
+if '--simulate' in args:
+    if 'autoremove' in args:
+        states = next(arg.split('=', 1)[1] for arg in args if arg.startswith('Dir::State::extended_states='))
+        shutil.copy(states, root / 'states')
+        for name in names('spare'):
+            print('Remv ' + name + ' [1]')
+    elif 'purge' in args:
+        for name in args[args.index('--') + 1:] + names('beyond'):
+            print('Purg ' + name + ' [1]')
+    else:
+        print('Inst python3-yaml (6 Ubuntu [amd64])')
+        print('Inst ansible-core (2.20 Ubuntu [all])')
+        print('Conf ansible-core (2.20 Ubuntu [all])')
+    raise SystemExit(0)
+(root / 'var/log').mkdir(exist_ok=True)
+with open(root / 'var/log/dpkg.log', 'a') as log:
+    log.write('2026-12-18 07:00:00 ' + ('remove' if 'remove' in args else 'install') + ' ' + args[-1]
+              + ':amd64 <none> 1\\n')
+if args[-1] == 'ansible-core':
+    shutil.copy(root / 'ansible-playbook', root / 'usr/bin/ansible-playbook')
+if (root / 'apt-fails').exists() and 'update' not in args:
+    sys.stderr.write((root / 'apt-fails').read_text())
+    raise SystemExit(100)
+"""
+
+PROGRAM = "#!/usr/bin/python3 -I\nimport json, pathlib, sys\nroot = pathlib.Path({root!r})\n{body}"
+DPKG = """if sys.argv[1] == '--print-architecture':
+    print('amd64')
+    raise SystemExit(0)
+standing = sys.argv[-1] in (root / 'standing').read_text().split()
+print('Package: ' + sys.argv[-1])
+print('Status: ' + ('install ok installed' if standing else 'deinstall ok config-files'))
+"""
+# dpkg-query names every package, or the asked ones alone, ending 1 where it does not know one; a name with a state of its
+# own stands as name=state.
+QUERY = """asked = [name for name in sys.argv[3:] if not name.startswith('-')]
+known = dict((text.split('=') + ['installed'])[:2] for text in (root / 'standing').read_text().split())
+for name, state in known.items():
+    if name in asked or not asked:
+        answer = sys.argv[2].removeprefix('-f=').replace('${Package}', name).replace('${db:Status-Status}', state)
+        sys.stdout.write(answer.replace('${Architecture}', 'all' if name == 'ansible-core' else 'amd64'))
+raise SystemExit(0 if set(asked) <= set(known) else 1)
+"""
+# Who holds the filter: the file's text, or an exit without an answer where it is empty.
+PORELO = """holders = root / 'holders'
+text = holders.read_text() if holders.exists() else '[]'
+if not text:
+    raise SystemExit(69)
+print(json.dumps({'version': 1, 'features': [{'feature': sys.argv[3], 'holders': json.loads(text)}]}))
+"""
+
+
+def program(machine, name, body):
+    script = machine / "usr/bin" / name
+    script.write_text(
+        body if body.startswith("#!") else PROGRAM.replace("{root!r}", repr(str(machine)), 1).replace("{body}", body)
+    )
+    script.chmod(0o755)
+
+
+def standing(machine, *names):
+    """The packages installed; porelo and its filter are there on every machine that has the entry."""
+    (machine / "standing").write_text("\n".join(names))
+
+
+def catalogue():
+    """The steps the package carries, read from the real playbooks as its build reads them."""
+    loader = importlib.machinery.SourceFileLoader("build_collection_deb", str(BUILD))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return {name: module.steps(REPO / f"playbooks/{name}.yml") for name in ("up", "remove")}
+
+
 def playbook(machine, body="    say(state='ok', play='Probe', task='echo marker', msg='')"):
     script = machine / "usr/bin/ansible-playbook"
     script.write_text(PLAYBOOK.format(root=str(machine), body=body))
@@ -96,17 +174,24 @@ def playbook(machine, body="    say(state='ok', play='Probe', task='echo marker'
 @pytest.fixture
 def machine(tmp_path):
     """Use real subprocesses under an imported prefix, never a privileged CLI escape hatch."""
-    for name in ("usr/bin", "etc/porelo-host/features", "root", "usr/share/porelo-host/collection"):
+    for name in (
+        "usr/bin",
+        "etc/porelo-host/features",
+        "root",
+        "usr/share/porelo-host/collection",
+        "var/lib/porelo-host",
+    ):
         (tmp_path / name).mkdir(parents=True, exist_ok=True)
     (tmp_path / "etc/porelo-host/host.yml").write_text("installation: local\n")
     (tmp_path / "etc/porelo-host/inventory.json").write_text(
         '{"porelo_host_installation":"local","porelo_host_person":"alice"}\n'
     )
-    (tmp_path / "usr/bin/dpkg").write_text(
-        "#!/usr/bin/python3 -I\nimport sys\n"
-        "print('Package: ' + sys.argv[-1])\nprint('Status: install ok installed')\n"
-    )
-    (tmp_path / "usr/bin/dpkg").chmod(0o755)
+    (tmp_path / "var/lib/porelo-host/set-up").write_text("complete\n")
+    (tmp_path / "usr/share/porelo-host/steps.json").write_text(json.dumps(catalogue()))
+    standing(tmp_path, "porelo", "porelo-message-sluice-filter")
+    for name, body in (("dpkg", DPKG), ("dpkg-query", QUERY), ("porelo", PORELO)):
+        program(tmp_path, name, body)
+    program(tmp_path, "apt-get", APT.format(root=str(tmp_path)))
     policy(tmp_path, POLICY.format(suites="snapshots/main"))
     for directory in tmp_path.rglob("*"):
         if directory.is_dir():
@@ -119,11 +204,50 @@ def ask(entry, machine, argv, identity=ROOT):
     output, errors = io.StringIO(), io.StringIO()
     code = entry.main(argv, root=machine, output=output, errors=errors, identity=lambda: identity)
     lines = [json.loads(line) for line in output.getvalue().splitlines()]
+    # A moment is no fixed value: every line must carry one, and no other assertion reads it.
+    moments = [line.pop("at", "") for line in lines]
+    assert all(re.fullmatch(r"[0-9-]{10}T[0-9:]{8}\.[0-9]{3}Z", moment) for moment in moments), output.getvalue()
     return code, lines, errors.getvalue()
+
+
+def apt(machine):
+    """Every call of apt-get that changes something, without the options each one has."""
+    log = machine / "apt.log"
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return [call[4:] for call in calls if "--simulate" not in call]
+
+
+def fresh(machine):
+    """A machine with Porelo's package alone: nothing set up, no Ansible."""
+    for name in ("etc/porelo-host/host.yml", "etc/porelo-host/inventory.json", "var/lib/porelo-host/set-up"):
+        (machine / name).unlink()
+    (machine / "usr/bin/ansible-playbook").rename(machine / "ansible-playbook")
+
+
+def feature(machine, name, state="installed"):
+    (machine / f"etc/porelo-host/features/{name}.json").write_text(json.dumps({"feature": name, "state": state}) + "\n")
+
+
+def added(machine, **kinds):
+    directory = machine / "var/lib/porelo-host/added"
+    directory.mkdir(mode=0o755, exist_ok=True)
+    for kind, names in kinds.items():
+        (directory / kind).write_text("".join(f"{name}\n" for name in names))
+        (directory / kind).chmod(0o644)
+
+
+def parts(lines):
+    return [step["part"] for step in next(line for line in lines if line["state"] == "plan")["steps"]]
 
 
 def observed(machine):
     return json.loads((machine / "observed.json").read_text())
+
+
+def unmoment(text):
+    line = json.loads(text)
+    assert line.pop("at")
+    return line
 
 
 def runs(machine):
@@ -131,7 +255,10 @@ def runs(machine):
 
 
 def inventory_vars(machine):
-    return observed(machine)["inventory"]["all"]["vars"]
+    """The run's variables but its process, which is no fixed value."""
+    given = observed(machine)["inventory"]["all"]["vars"]
+    assert given.pop("porelo_host_run_pid") == os.getpid()
+    return given
 
 
 # An extra argv must never become a root playbook, flag, command or test-prefix override.
@@ -140,24 +267,31 @@ def inventory_vars(machine):
     [
         [],
         ["echo", "marker"],
+        ["full"],
+        ["full", "--person", LOGIN],
+        ["minimal"],
         ["install"],
         ["install", "unknown"],
         ["install", "matrix", "matrix"],
         ["install", "--check"],
         ["install", "filter", "--unsafe-confirmed"],
+        ["install", "matrix", "--with-setup"],
+        ["install", "--person", LOGIN],
+        ["install", "matrix", "--person"],
+        ["install", "matrix", "--person", "root"],
+        ["install", "matrix", "--person", "no-such-porelo-login"],
+        ["install", "--person", LOGIN, "matrix"],
         ["remove"],
         ["remove", "matrix", "--unsafe-confirmed"],
-        ["full"],
-        ["full", "--person"],
-        ["full", "--person", "root"],
-        ["full", "--person", "no-such-porelo-login"],
-        ["minimal", "echo marker"],
+        ["remove", "--unsafe-confirmed"],
+        ["remove", "--with-setup", "--with-setup"],
+        ["remove", "matrix", "--person", LOGIN],
         ["--help"],
         ["--root", "/tmp"],
-        ["--detach", "--detach", "minimal"],
+        ["--detach", "--detach", "remove", "matrix"],
         ["--detach", "follow", "a"],
-        ["--detach", "plan", "minimal"],
-        ["plan", "plan", "minimal"],
+        ["--detach", "plan", "remove", "matrix"],
+        ["plan", "plan", "remove", "matrix"],
         ["plan", "follow", "a"],
         ["follow"],
         ["follow", ""],
@@ -165,14 +299,14 @@ def inventory_vars(machine):
         ["follow", "a" * 65],
         ["follow", "echo marker"],
         ["follow", "a", "extra"],
-        ["minimal", "--detach"],
+        ["remove", "matrix", "--detach"],
     ],
 )
 def test_invalid_argv_runs_nothing(entry, machine, argv):
     code, lines, errors = ask(entry, machine, argv)
     assert code == 64, errors
     assert not (machine / "observed.json").exists()
-    assert not (machine / "var").exists()
+    assert not runs(machine).exists() and not (machine / "apt.log").exists()
     assert [line["state"] for line in lines] == ["refused"]
 
 
@@ -184,24 +318,17 @@ def test_filter_removal_without_confirmation_is_refused_with_its_reason(entry, m
     assert not (machine / "observed.json").exists()
 
 
-def test_confirmed_filter_removal_passes_its_confirmation(entry, machine):
-    code, lines, errors = ask(entry, machine, ["remove", "filter", "matrix", "--unsafe-confirmed"])
-    assert code == 0, (lines, errors)
-    assert observed(machine)["args"][-1] == "porelo.host.remove"
-    variables = inventory_vars(machine)
-    assert variables["porelo_host_features"] == ["matrix", "filter"]
-    assert variables["porelo_host_filter_unsafe_confirmed"] is True
-
-
 # Only root changes the machine; plan and follow serve an administrator's own account.
-@pytest.mark.parametrize("argv", [["install", "matrix"], ["remove", "matrix"], ["minimal"], ["--detach", "minimal"]])
+@pytest.mark.parametrize(
+    "argv", [["install", "matrix"], ["remove", "matrix"], ["remove", "--with-setup"], ["--detach", "install", "filter"]]
+)
 @pytest.mark.parametrize("identity", [ADMIN, STRANGER])
 def test_a_change_by_any_account_but_root_is_refused(entry, machine, argv, identity):
     code, lines, _unused = ask(entry, machine, argv, identity)
     assert code == 77
     assert [line["state"] for line in lines] == ["refused"]
     assert not (machine / "observed.json").exists()
-    assert not (machine / "var").exists()
+    assert not runs(machine).exists() and not (machine / "apt.log").exists()
 
 
 def test_follow_by_an_account_outside_the_administrators_is_refused(entry, machine):
@@ -214,7 +341,8 @@ def test_follow_by_an_account_outside_the_administrators_is_refused(entry, machi
 def test_follow_by_an_administrator_needs_no_root(entry, machine):
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
     assert code == 0
-    assert ask(entry, machine, ["follow", lines[0]["run"]], ADMIN)[:2] == (0, lines)
+    code, replay, _unused = ask(entry, machine, ["follow", lines[0]["run"]], ADMIN)
+    assert code == 0 and replay[0].pop("now") and replay == lines
 
 
 # Caller-controlled configuration or plugin paths would run the caller's Python as root.
@@ -239,85 +367,22 @@ def test_environment_cwd_and_stdin_are_fixed(entry, machine, monkeypatch):
     assert child["env"]["ANSIBLE_STDOUT_CALLBACK"] == "porelo.host.lines"
     assert child["env"]["ANSIBLE_COLLECTIONS_PATH"] == str(machine / "usr/share/porelo-host/collection")
     assert child["env"]["ANSIBLE_CONFIG"] != "/tmp/echo-marker"
-    assert child["env"]["PORELO_HOST_LINES_FILE"] == str(runs(machine) / f"{lines[0]['run']}.lines")
-    for key in ("PYTHONPATH", "LD_PRELOAD", "PORELO_HOST_PLAN_ONLY"):
+    for key in ("PYTHONPATH", "LD_PRELOAD", "PORELO_HOST_PLAN_ONLY", "PORELO_HOST_LINES_FILE"):
         assert key not in child["env"]
 
 
-# Omitting installed features would leave up to take them for absent; partial ones are not installed.
-def test_install_runs_up_with_the_installed_features_and_the_asked_ones(entry, machine):
-    records = machine / "etc/porelo-host/features"
-    (records / "forge.json").write_text('{"feature":"forge","state":"installed"}\n')
-    (records / "matrix.json").write_text('{"feature":"matrix","state":"removing"}\n')
-    code, lines, errors = ask(entry, machine, ["install", "kvm"])
-    assert code == 0, (lines, errors)
-    child = observed(machine)
-    assert child["inventory"] == {
-        "all": {
-            "hosts": {"localhost": {}},
-            "vars": {
-                "porelo_host_inventory_version": 3,
-                "porelo_host_installation": "local",
-                "porelo_host_person": "alice",
-                "porelo_host_features": ["forge", "kvm", "filter"],
-            },
-        }
-    }
-    assert child["inventory_mode"] == 0o600 and child["directory_mode"] == 0o700
-    assert child["args"][-1] == "porelo.host.up"
-    assert "--extra-vars" not in child["args"] and "-e" not in child["args"]
-    assert child["args"][:3] == ["-c", "local", "-i"]
-
-
-# The filter's package is its record: a package removed with its configuration kept is not installed.
-def test_a_filter_package_not_installed_is_no_installed_feature(entry, machine):
-    (machine / "usr/bin/dpkg").write_text(
-        "#!/usr/bin/python3 -I\nimport sys\nprint('Package: ' + sys.argv[-1])\n"
-        "print('Status: ' + ('install ok installed' if sys.argv[-1] == 'porelo' else 'deinstall ok config-files'))\n"
-    )
-    code, lines, errors = ask(entry, machine, ["install", "matrix"])
-    assert code == 0, (lines, errors)
-    assert inventory_vars(machine)["porelo_host_features"] == ["matrix"]
-
-
-def test_remove_runs_remove_with_the_asked_features_alone(entry, machine):
-    (machine / "etc/porelo-host/features/forge.json").write_text('{"feature":"forge","state":"installed"}\n')
-    code, lines, errors = ask(entry, machine, ["remove", "kvm", "matrix"])
-    assert code == 0, (lines, errors)
-    assert observed(machine)["args"][-1] == "porelo.host.remove"
-    variables = inventory_vars(machine)
-    assert variables["porelo_host_features"] == ["matrix", "kvm"]
-    assert "porelo_host_filter_unsafe_confirmed" not in variables
-
-
-# Full must use the explicitly selected unprivileged database account, without shell expansion.
-def test_full_runs_up_locally_for_the_person_with_matrix(entry, machine):
-    (machine / "etc/porelo-host/host.yml").unlink()
-    login = pwd.getpwuid(os.getuid()).pw_name
-    assert pwd.getpwnam(login).pw_uid >= 1000
-    code, lines, errors = ask(entry, machine, ["full", "--person", login])
-    assert code == 0, (lines, errors)
-    assert observed(machine)["args"][-1] == "porelo.host.up"
-    assert inventory_vars(machine) == {
-        "porelo_host_inventory_version": 3,
-        "porelo_host_installation": "local",
-        "porelo_host_person": login,
-        "porelo_host_features": ["matrix"],
-        "porelo_host_distribution": "snapshots",
-    }
-
-
-# A fresh minimal installation kept nothing: full installs from the channel porelo itself came from.
-def test_full_on_a_minimal_installation_takes_the_channel_porelo_came_from(entry, machine):
-    (machine / "etc/porelo-host/host.yml").unlink()
-    (machine / "etc/porelo-host/inventory.json").unlink()
-    policy(machine, POLICY.format(suites="releases/main"))
-    code, lines, errors = ask(entry, machine, ["full", "--person", pwd.getpwuid(os.getuid()).pw_name])
+# A set-up that stopped early kept its channel: the retry goes on with it and asks apt nothing.
+def test_a_set_up_run_again_keeps_the_channel_the_first_one_named(entry, machine):
+    fresh(machine)
+    kept = {"porelo_host_installation": "local", "porelo_host_person": LOGIN, "porelo_host_distribution": "releases"}
+    (machine / "etc/porelo-host/inventory.json").write_text(json.dumps(kept))
+    policy(machine, "porelo:\n  Installed: 1\n")
+    code, lines, errors = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
     assert code == 0, (lines, errors)
     assert inventory_vars(machine)["porelo_host_distribution"] == "releases"
 
 
-# A porelo installed from a file, or from two channels at once, names no channel: full refuses loud, running nothing.
+# A porelo installed from a file, or from two channels at once, names no channel: the set-up refuses loud, running nothing.
 @pytest.mark.parametrize(
     "text",
     [
@@ -332,32 +397,16 @@ def test_full_on_a_minimal_installation_takes_the_channel_porelo_came_from(entry
     ],
     ids=["file", "two", "unknown", "nothing"],
 )
-def test_full_refuses_when_no_channel_of_porelo_can_be_read(entry, machine, text):
-    (machine / "etc/porelo-host/host.yml").unlink()
-    (machine / "etc/porelo-host/inventory.json").unlink()
+def test_a_set_up_refuses_when_no_channel_of_porelo_can_be_read(entry, machine, text):
+    fresh(machine)
     policy(machine, text)
-    code, lines, _unused = ask(entry, machine, ["full", "--person", pwd.getpwuid(os.getuid()).pw_name])
+    code, lines, _unused = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
     assert code == 1 and lines[-1]["state"] == "failed" and "channel" in lines[-1]["msg"], lines
     assert not (machine / "observed.json").exists()
 
 
-def test_minimal_runs_down(entry, machine):
-    code, lines, errors = ask(entry, machine, ["minimal"])
-    assert code == 0, (lines, errors)
-    assert observed(machine)["args"][-1] == "porelo.host.down"
-
-
-# A host is no laptop: neither conversion may take the local action there.
-@pytest.mark.parametrize("argv", [["full", "--person", pwd.getpwuid(os.getuid()).pw_name], ["minimal"]])
-def test_local_conversion_is_refused_on_host(entry, machine, argv):
-    (machine / "etc/porelo-host/host.yml").write_text("installation: host\n")
-    code, lines, _unused = ask(entry, machine, argv)
-    assert code == 1 and [line["state"] for line in lines] == ["failed"]
-    assert not (machine / "observed.json").exists()
-
-
 def test_missing_porelo_package_refuses_before_ansible(entry, machine):
-    (machine / "usr/bin/dpkg").write_text("#!/usr/bin/python3 -I\nraise SystemExit(1)\n")
+    standing(machine)
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
     assert code == 1 and "porelo" in lines[-1]["msg"]
     assert not (machine / "observed.json").exists()
@@ -367,7 +416,7 @@ def test_missing_porelo_package_refuses_before_ansible(entry, machine):
 def test_writable_binary_is_refused(entry, machine):
     (machine / "usr/bin/ansible-playbook").chmod(0o777)
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
-    assert code == 1 and lines[-1]["state"] == "failed"
+    assert code == 1 and [line["state"] for line in lines] == ["run", "plan", "failed", "end"]
     assert not (machine / "observed.json").exists()
 
 
@@ -418,35 +467,20 @@ def test_cli_has_no_test_prefix():
     assert json.loads(done.stdout)["state"] == "refused"
 
 
-# Planning runs as the caller's account: no run, no kept lines, no root-owned directory, and no task.
-@pytest.mark.parametrize("identity", [ADMIN, ROOT])
-def test_plan_runs_nothing_and_keeps_nothing(entry, machine, identity):
-    code, lines, errors = ask(entry, machine, ["plan", "install", "matrix"], identity)
-    assert code == 0, (lines, errors)
-    assert [line["state"] for line in lines] == ["plan"]
-    child = observed(machine)
-    assert "--check" in child["args"] and "all,always" in child["args"]
-    assert child["env"]["PORELO_HOST_PLAN_ONLY"] == "1"
-    assert "PORELO_HOST_LINES_FILE" not in child["env"]
-    assert child["env"]["HOME"] != str(machine / "root")
-    assert not (machine / "var").exists() and not (machine / "run").exists()
-
-
-# A callback omitted or broken by a dependency update must not make an empty plan appear successful.
-def test_a_missing_plan_is_failure(entry, machine):
-    script = machine / "usr/bin/ansible-playbook"
-    script.write_text(script.read_text().replace("say(state='plan', steps=[])", "say(state='note', msg='')"))
-    code, lines, _unused = ask(entry, machine, ["plan", "install", "matrix"], ADMIN)
-    assert code == 1 and lines[-1]["state"] == "failed"
-
-
 # A disconnected window must be able to recover every line and the original outcome.
 def test_lines_are_kept_and_follow_replays_them(entry, machine):
     code, lines, errors = ask(entry, machine, ["install", "matrix"])
     assert code == 0, errors
     first, *middle, last = lines
     assert re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}", first["run"])
-    assert first == {"v": 1, "state": "run", "run": first["run"], "pid": os.getpid(), "start": first["start"]}
+    assert first == {
+        "v": 1,
+        "state": "run",
+        "run": first["run"],
+        "pid": os.getpid(),
+        "start": first["start"],
+        "action": ["install", "matrix"],
+    }
     assert isinstance(first["start"], int) and first["start"] > 0
     assert [line["state"] for line in middle] == ["plan", "ok"]
     assert last == {"v": 1, "state": "end", "run": first["run"], "exit": 0}
@@ -454,10 +488,12 @@ def test_lines_are_kept_and_follow_replays_them(entry, machine):
     status = directory.stat()
     assert stat.S_IMODE(status.st_mode) == 0o2750 and status.st_gid == os.getegid()
     kept = directory / f"{first['run']}.lines"
-    assert [json.loads(line) for line in kept.read_text().splitlines()] == middle + [last]
+    assert [unmoment(line) for line in kept.read_text().splitlines()] == middle + [last]
     assert stat.S_IMODE(kept.stat().st_mode) == 0o640
     assert not list(directory.glob("*.jsonl"))
     followed, replay, errors = ask(entry, machine, ["follow", first["run"]])
+    # The machine's own time, by which a reader with another clock reckons how long the run has gone.
+    assert re.fullmatch(r"[0-9-]{10}T[0-9:.]{12}Z", replay[0].pop("now"))
     assert followed == 0 and replay == lines, errors
 
 
@@ -487,12 +523,11 @@ def test_a_runs_directory_with_another_mode_is_refused(entry, machine, mode):
 # A nested symlink must not redirect a privileged run or its lines into another tree.
 def test_a_link_in_the_runs_path_is_refused(entry, machine):
     alternate = machine / "alternate"
-    alternate.mkdir(mode=0o755)
-    (machine / "var").mkdir(mode=0o755)
-    (machine / "var/lib").symlink_to(alternate, target_is_directory=True)
+    (machine / "var/lib/porelo-host").rename(alternate)
+    (machine / "var/lib/porelo-host").symlink_to(alternate, target_is_directory=True)
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
     assert code == 1 and lines[-1]["state"] == "failed"
-    assert not list(alternate.iterdir())
+    assert [path.name for path in alternate.iterdir()] == ["set-up"]
     assert not (machine / "observed.json").exists()
 
 
@@ -518,6 +553,7 @@ def test_a_link_in_the_runs_path_is_refused(entry, machine):
 )
 def test_the_exit_code_follows_the_last_stop_line(entry, machine, body, expected):
     playbook(machine, body)
+    feature(machine, "kvm")
     code, lines, _unused = ask(entry, machine, ["remove", "kvm"])
     assert code == expected
     assert lines[-1] == {"v": 1, "state": "end", "run": lines[0]["run"], "exit": expected}
@@ -530,11 +566,12 @@ def test_a_failure_without_a_line_is_named_and_kept(entry, machine):
     script.write_text("#!/usr/bin/python3 -I\nraise SystemExit(4)\n")
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
     assert code == 1
-    assert [line["state"] for line in lines] == ["run", "failed", "end"]
-    assert "ansible-playbook" in lines[1]["msg"] and lines[2]["exit"] == 1
+    assert [line["state"] for line in lines] == ["run", "plan", "failed", "end"]
+    assert "ansible-playbook" in lines[2]["msg"] and lines[3]["exit"] == 1
     kept = runs(machine) / f"{lines[0]['run']}.lines"
     assert stat.S_IMODE(kept.stat().st_mode) == 0o640
-    assert ask(entry, machine, ["follow", lines[0]["run"]])[1] == lines
+    replay = ask(entry, machine, ["follow", lines[0]["run"]])[1]
+    assert replay[0].pop("now") and replay == lines
 
 
 # Public lines must not carry text or invalid protocol output from the child.
@@ -542,7 +579,7 @@ def test_invalid_child_output_is_not_forwarded(entry, machine):
     script = machine / "usr/bin/ansible-playbook"
     script.write_text("#!/usr/bin/python3 -I\nprint('echo marker')\n")
     code, lines, _unused = ask(entry, machine, ["install", "matrix"])
-    assert [line["state"] for line in lines] == ["run", "end"] and code == 0
+    assert [line["state"] for line in lines] == ["run", "plan", "end"] and code == 0
 
 
 # Detach must survive closure of its initiating connection and expose only a durable run name.
@@ -554,7 +591,7 @@ def test_detach_uses_its_own_session_and_follow_waits_for_the_end(entry, machine
     assert first[0]["pid"] != os.getpid()
     code, lines, errors = ask(entry, machine, ["follow", first[0]["run"]])
     assert code == 0, (lines, errors)
-    assert lines[0] == first[0]
+    assert lines[0].pop("now") and lines[0] == first[0]
     assert [line["state"] for line in lines[1:]] == ["plan", "ok", "end"]
     assert observed(machine)["sid"] != os.getsid(0)
 
@@ -566,12 +603,13 @@ def test_follow_of_a_run_whose_process_is_gone_says_lost(entry, machine, tail):
     assert code == 0
     run = lines[0]["run"]
     record = runs(machine) / f"{run}.run"
-    record.write_text(json.dumps({**lines[0], "start": lines[0]["start"] + 1}) + "\n")
+    record.write_text(json.dumps({**lines[0], "at": entry.now(), "start": lines[0]["start"] + 1}) + "\n")
     kept = runs(machine) / f"{run}.lines"
-    kept.write_text("".join(json.dumps(line) + "\n" for line in lines[1:-1]) + tail)
+    kept.write_text("".join(json.dumps({**line, "at": entry.now()}) + "\n" for line in lines[1:-1]) + tail)
     started = time.monotonic()
     code, replay, _unused = ask(entry, machine, ["follow", run])
     assert code == 1
+    assert replay[0].pop("now")
     assert replay[:-1] == [{**lines[0], "start": lines[0]["start"] + 1}] + lines[1:-1]
     assert replay[-1] == {"v": 1, "state": "lost", "run": run}
     assert time.monotonic() - started < 1
@@ -585,18 +623,6 @@ def test_follow_of_an_unknown_run_fails(entry, machine):
 def keep(machine, settings):
     (machine / "etc/porelo-host/inventory.json").write_text(json.dumps(settings) + "\n")
     (machine / "etc/porelo-host/inventory.json").chmod(0o644)
-
-
-# A host's name, its pool and a local installation's person come from what up kept, never guessed.
-@pytest.mark.parametrize(
-    "kind, feature, word", [("host", "matrix", "porelo_host_name"), ("local", "vm-pool", "porelo_host_vm_pool")]
-)
-def test_a_setting_up_never_kept_is_refused_by_name(entry, machine, kind, feature, word):
-    (machine / "etc/porelo-host/host.yml").write_text(f"installation: {kind}\n")
-    keep(machine, {"porelo_host_installation": kind} | ({"porelo_host_person": "alice"} if kind == "local" else {}))
-    code, lines, _unused = ask(entry, machine, ["install", feature])
-    assert code == 1 and word in lines[-1]["msg"], lines
-    assert not (machine / "observed.json").exists()
 
 
 def test_a_host_action_starts_from_the_settings_up_kept(entry, machine):
@@ -622,7 +648,11 @@ def test_a_host_action_starts_from_the_settings_up_kept(entry, machine):
         "forge_runner_capacity": 3,
         "porelo_host_limits_polling": 2.5,
         "porelo_host_features": ["forge", "kvm", "vm-pool", "filter"],
+        "porelo_host_changing": ["forge", "kvm", "vm-pool"],
+        "porelo_host_set_up": False,
     }
+    # The host's summary is written last, as a step of the last feature.
+    assert parts(lines) == ["kvm", "forge", "vm-pool", "vm-pool"]
 
 
 # The pool's settings without vm-pool among the features would stop up, so they stay behind until it is asked.
@@ -638,13 +668,6 @@ def test_a_kept_pool_is_left_out_when_the_pool_is_not_installed(entry, machine):
     code, lines, errors = ask(entry, machine, ["install", "matrix"])
     assert code == 0, (lines, errors)
     assert "porelo_host_vm_pool" not in inventory_vars(machine)
-
-
-def test_minimal_takes_the_person_up_kept(entry, machine):
-    keep(machine, {"porelo_host_installation": "local", "porelo_host_person": "alice"})
-    code, lines, errors = ask(entry, machine, ["minimal"])
-    assert code == 0, (lines, errors)
-    assert inventory_vars(machine)["porelo_host_person"] == "alice"
 
 
 @pytest.mark.parametrize(
@@ -669,13 +692,15 @@ def test_kept_settings_another_account_may_write_are_refused(entry, machine):
     assert code == 1 and not (machine / "observed.json").exists()
 
 
-# Account validity comes from the user database, not an invented spelling restriction.
-def test_database_login_is_not_restricted_to_a_subset_of_valid_logins(entry, machine, monkeypatch):
+# The playbooks and the Matrix gate take lower-case logins alone: refused here, before ansible-core comes for nothing.
+def test_a_login_the_playbooks_refuse_is_refused_before_anything_changes(entry, machine, monkeypatch):
     import types
 
     monkeypatch.setattr(entry.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000))
-    code, lines, errors = ask(entry, machine, ["full", "--person", "Example.Person"])
-    assert code == 0, (lines, errors)
+    fresh(machine)
+    code, lines, _unused = ask(entry, machine, ["install", "matrix", "--person", "Example.Person"])
+    assert code == 64 and [line["state"] for line in lines] == ["refused"]
+    assert apt(machine) == []
 
 
 # Two changes started together would each read the installation before the other changed it: the second waits.
@@ -684,7 +709,7 @@ def test_a_second_change_waits_for_the_first_before_it_reads_the_installation(en
     import threading
 
     (machine / "run/porelo-host").mkdir(parents=True, mode=0o755)
-    lock = machine / "run/porelo-host/entry.lock"
+    lock = machine / "run/porelo-host/installation.lock"
     held = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
     fcntl.flock(held, fcntl.LOCK_EX)
     records = machine / "etc/porelo-host/features"
@@ -739,20 +764,342 @@ def test_a_collection_folder_it_cannot_read_is_refused(entry, machine):
     assert not (machine / "observed.json").exists()
 
 
-# Only full installs Porelo's programs: no other action asks which channel porelo came from.
-def test_minimal_without_a_local_installation_reads_no_channel(entry, machine):
-    (machine / "etc/porelo-host/host.yml").unlink()
-    (machine / "etc/porelo-host/inventory.json").unlink()
-    policy(machine, "")
-    code, lines, _unused = ask(entry, machine, ["minimal"])
-    assert not any("channel" in line.get("msg", "") for line in lines), lines
-
-
-# A full that stopped before porelo's install wrote host.yml has kept its settings already: minimal takes it back.
-def test_minimal_takes_back_a_full_that_stopped_before_host_yml(entry, machine):
-    (machine / "etc/porelo-host/host.yml").unlink()
-    keep(machine, {"porelo_host_installation": "local", "porelo_host_person": "alice"})
-    code, lines, errors = ask(entry, machine, ["minimal"])
+# Each step the set-up takes again on a machine set up already could change what the person has set since.
+def test_an_install_on_a_set_up_machine_changes_the_asked_feature_alone(entry, machine):
+    feature(machine, "matrix")
+    code, lines, errors = ask(entry, machine, ["install", "forge"])
     assert code == 0, (lines, errors)
-    assert inventory_vars(machine)["porelo_host_person"] == "alice"
-    assert inventory_vars(machine)["porelo_host_installation"] == "local"
+    assert parts(lines) == ["forge"]
+    child = observed(machine)
+    assert child["inventory_mode"] == 0o600 and child["directory_mode"] == 0o700
+    assert child["args"][:3] == ["-c", "local", "-i"] and child["args"][-1] == "porelo.host.up"
+    assert "--extra-vars" not in child["args"] and "-e" not in child["args"]
+    assert inventory_vars(machine) == {
+        "porelo_host_inventory_version": 3,
+        "porelo_host_installation": "local",
+        "porelo_host_person": "alice",
+        "porelo_host_features": ["matrix", "forge", "filter"],
+        "porelo_host_changing": ["forge"],
+        "porelo_host_set_up": False,
+    }
+    assert apt(machine) == []
+
+
+# Without its first step no playbook could run; without its record the way back would leave it standing.
+def test_the_first_feature_brings_ansible_and_the_set_up_for_the_person(entry, machine):
+    fresh(machine)
+    policy(machine, POLICY.format(suites="releases/main"))
+    code, lines, errors = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 0, (lines, errors)
+    plan = next(line for line in lines if line["state"] == "plan")["steps"]
+    assert plan[0]["task"] == "Install ansible-core" and parts(lines)[:-1] == ["setup"] * (len(plan) - 1)
+    assert parts(lines)[-1] == "matrix" and len({step["task"] for step in plan}) == len(plan)
+    assert [call[0] for call in apt(machine)] == ["update", "--no-install-recommends"]
+    assert (machine / "var/lib/porelo-host/added/packages").read_text() == "ansible-core\npython3-yaml\n"
+    assert {"state": "output", "task": "Install ansible-core", "text": "install ansible-core", "v": 1} in lines
+    assert {"state": "step", "task": "Install ansible-core", "result": "done", "v": 1} in lines
+    assert inventory_vars(machine) == {
+        "porelo_host_inventory_version": 3,
+        "porelo_host_installation": "local",
+        "porelo_host_person": LOGIN,
+        "porelo_host_features": ["matrix", "filter"],
+        "porelo_host_changing": ["matrix"],
+        "porelo_host_set_up": True,
+        "porelo_host_distribution": "releases",
+    }
+
+
+# A plan is asked without rights and before anything stands: it needs no Ansible and leaves nothing behind.
+@pytest.mark.parametrize("identity", [ADMIN, STRANGER, ROOT])
+def test_plan_needs_no_ansible_and_changes_nothing(entry, machine, identity):
+    fresh(machine)
+    code, lines, errors = ask(entry, machine, ["plan", "install", "matrix", "--person", LOGIN], identity)
+    assert code == 0, (lines, errors)
+    assert [line["state"] for line in lines] == ["plan"] and parts(lines)[-1] == "matrix"
+    assert not runs(machine).exists() and not (machine / "run").exists() and not (machine / "apt.log").exists()
+
+
+# A set-up that stopped halfway has the host's file but not its mark: taken for complete, the rest would never come.
+def test_a_set_up_that_stopped_halfway_is_run_again(entry, machine):
+    (machine / "var/lib/porelo-host/set-up").unlink()
+    assert ask(entry, machine, ["install", "matrix"])[0] == 64
+    keep(machine, {"porelo_host_installation": "local", "porelo_host_person": LOGIN})
+    code, lines, errors = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_set_up"] is True and "setup" in parts(lines)
+
+
+# The installation is one person's: another login would put a second one into the gate's group.
+def test_another_person_is_refused_and_a_host_takes_none(entry, machine):
+    code, lines, _unused = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 1 and [line["state"] for line in lines] == ["failed"] and "alice" in lines[0]["msg"]
+    (machine / "etc/porelo-host/host.yml").write_text("installation: host\n")
+    keep(machine, {"porelo_host_installation": "host", "porelo_host_name": "spare"})
+    code, lines, _unused = ask(entry, machine, ["plan", "install", "matrix", "--person", LOGIN])
+    assert code == 64 and [line["state"] for line in lines] == ["refused"]
+    assert not (machine / "observed.json").exists()
+
+
+def test_a_host_without_its_kept_name_is_refused_by_name(entry, machine):
+    (machine / "etc/porelo-host/host.yml").write_text("installation: host\n")
+    keep(machine, {"porelo_host_installation": "host"})
+    code, lines, _unused = ask(entry, machine, ["install", "matrix"])
+    assert code == 1 and "porelo_host_name" in lines[-1]["msg"], lines
+    assert not (machine / "observed.json").exists()
+
+
+def test_the_pool_brings_what_it_needs_and_says_the_size_it_takes(entry, machine):
+    feature(machine, "forge")
+    code, lines, errors = ask(entry, machine, ["install", "vm-pool"])
+    assert code == 0, (lines, errors)
+    assert parts(lines) == ["kvm", "vm-pool"]
+    assert inventory_vars(machine)["porelo_host_vm_pool"] == {"systems": ["ubuntu"], "accounts": 1}
+    assert inventory_vars(machine)["porelo_host_changing"] == ["kvm", "vm-pool"]
+    assert [line for line in lines if line["state"] == "note" and "one Ubuntu virtual machine" in line["msg"]]
+
+
+# A partial vm-pool still has virtual machines on KVM and the forge: what it stands on must not go beneath it.
+@pytest.mark.parametrize("state", ["installed", "installing", "removing"])
+@pytest.mark.parametrize("argv", [["forge"], ["kvm"], ["forge", "--with-setup"], ["--with-setup"]])
+def test_what_another_feature_needs_is_not_taken_out(entry, machine, argv, state):
+    for name in ("forge", "kvm"):
+        feature(machine, name)
+    feature(machine, "vm-pool", state)
+    for call in (["plan", "remove"], ["remove"]):
+        code, lines, _unused = ask(entry, machine, [*call, *argv])
+        assert code == 1 and [line["state"] for line in lines] == ["failed"] and "vm-pool" in lines[0]["msg"]
+    assert not (machine / "observed.json").exists()
+
+
+def test_a_host_s_set_up_never_goes_with_a_feature(entry, machine):
+    (machine / "etc/porelo-host/host.yml").write_text("installation: host\n")
+    keep(machine, {"porelo_host_installation": "host", "porelo_host_name": "spare"})
+    feature(machine, "matrix")
+    added(machine, packages=["podman"])
+    (machine / "spare").write_text("podman")
+    for call in (["plan", "remove"], ["remove"]):
+        code, lines, _unused = ask(entry, machine, [*call, "matrix", "--with-setup"])
+        assert code == 64 and lines == [{"v": 1, "state": "refused", "msg": entry.HOST_SETUP}]
+    code, lines, _unused = ask(entry, machine, ["plan", "remove", "matrix"])
+    assert code == 0 and [line["state"] for line in lines] == ["plan"]
+
+
+# What the person's own packages need meanwhile, and what stood before Porelo, must never be offered or taken out.
+def test_the_last_feature_s_plan_names_only_what_porelo_added_and_nothing_needs(entry, machine, monkeypatch):
+    import types
+
+    feature(machine, "matrix")
+    feature(machine, "kvm")
+    standing(machine, "porelo", "podman", "jq", "ansible-core", "porelo-message-sluice-filter")
+    added(machine, packages=["podman", "jq", "ansible-core", "porelo"], groups=["porelo-people"], members=["alice"])
+    # apt names jq for nobody: a package of the person's needs it. orphan stood unneeded before Porelo came.
+    (machine / "spare").write_text("podman ansible-core orphan")
+    monkeypatch.setattr(entry.grp, "getgrnam", lambda name: types.SimpleNamespace(gr_mem=["alice", "bob"]))
+    code, lines, errors = ask(entry, machine, ["plan", "remove", "matrix"], ADMIN)
+    assert code == 0 and [line["state"] for line in lines] == ["plan"], (lines, errors)
+    code, lines, errors = ask(entry, machine, ["plan", "remove", "matrix", "kvm"], ADMIN)
+    assert code == 0 and [line["state"] for line in lines] == ["plan", "unneeded"], (lines, errors)
+    found = lines[1]
+    assert found.pop("msg") and found == {
+        "v": 1,
+        "state": "unneeded",
+        "packages": ["ansible-core", "podman"],
+        "groups": ["porelo-people"],
+        "people": ["alice"],
+    }
+    states = (machine / "states").read_text()
+    assert re.findall(r"Package: (\S+)\nArchitecture: (\S+)", states) == [
+        ("podman", "amd64"),
+        ("jq", "amd64"),
+        ("ansible-core", "amd64"),
+    ]
+
+
+# The packages go after the playbook, which Ansible, one of them, runs; what is left then is forgotten last.
+def test_the_set_up_goes_after_its_last_feature_and_takes_its_packages_last(entry, machine):
+    feature(machine, "matrix")
+    standing(machine, "porelo", "podman", "ansible-core")
+    added(machine, packages=["podman", "ansible-core"])
+    (machine / "spare").write_text("podman ansible-core")
+    code, lines, errors = ask(entry, machine, ["remove", "matrix", "--with-setup"])
+    assert code == 0, (lines, errors)
+    assert parts(lines) == ["matrix", "matrix", "setup", "setup"]
+    variables = inventory_vars(machine)
+    assert variables["porelo_host_features"] == ["matrix"] and variables["porelo_host_take_set_up"] is True
+    assert apt(machine) == [["-o", "APT::Get::AutomaticRemove=false", "purge", "--", "ansible-core", "podman"]]
+    assert not (machine / "var/lib/porelo-host/added").exists()
+    assert not (machine / "var/lib/porelo-host/set-up").exists()
+
+
+def test_taking_the_packages_out_stops_when_apt_would_take_another_one_too(entry, machine):
+    standing(machine, "porelo", "podman")
+    added(machine, packages=["podman"])
+    (machine / "spare").write_text("podman")
+    (machine / "beyond").write_text("distrobox")
+    code, lines, _unused = ask(entry, machine, ["remove", "--with-setup"])
+    assert code == 1 and "distrobox" in "".join(line.get("msg", "") for line in lines), lines
+    assert apt(machine) == [] and (machine / "var/lib/porelo-host/added/packages").exists()
+
+
+# A set-up cut off after Ansible came has nothing a playbook could take, and names no person yet.
+def test_a_set_up_that_only_brought_ansible_is_taken_back_without_a_playbook(entry, machine):
+    fresh(machine)
+    standing(machine, "porelo", "ansible-core")
+    added(machine, packages=["ansible-core"])
+    (machine / "spare").write_text("ansible-core")
+    code, lines, errors = ask(entry, machine, ["remove", "--with-setup"])
+    assert code == 0 and parts(lines) == ["setup"], (lines, errors)
+    assert apt(machine)[-1][-1] == "ansible-core" and not (machine / "observed.json").exists()
+
+
+# A name read from a record reaches apt as an argument.
+def test_a_record_with_a_name_that_is_no_package_is_refused(entry, machine):
+    added(machine, packages=["--allow-echo-marker"])
+    code, lines, _unused = ask(entry, machine, ["remove", "--with-setup"])
+    assert code == 1 and "no name of one" in "".join(line.get("msg", "") for line in lines), lines
+    assert apt(machine) == []
+
+
+def test_removing_an_absent_feature_says_so_and_runs_nothing(entry, machine):
+    code, lines, errors = ask(entry, machine, ["remove", "kvm"])
+    assert code == 0, (lines, errors)
+    assert [line["state"] for line in lines] == ["run", "note", "plan", "end"] and parts(lines) == []
+    assert not (machine / "observed.json").exists()
+
+
+# The filter needs neither the set-up nor Ansible, and leaves neither behind.
+def test_the_filter_comes_and_goes_on_a_machine_that_is_not_set_up(entry, machine):
+    fresh(machine)
+    standing(machine, "porelo")
+    code, lines, errors = ask(entry, machine, ["install", "filter"])
+    assert code == 0 and parts(lines) == ["filter"], (lines, errors)
+    assert apt(machine) == [
+        ["update", "-o", "APT::Update::Error-Mode=any"],
+        ["install", "porelo-message-sluice-filter"],
+    ]
+    standing(machine, "porelo", "porelo-message-sluice-filter")
+    code, lines, errors = ask(entry, machine, ["remove", "filter", "--unsafe-confirmed"])
+    assert code == 0 and parts(lines) == ["filter"], (lines, errors)
+    assert apt(machine)[-1] == ["remove", "porelo-message-sluice-filter"]
+    assert not (machine / "observed.json").exists() and not (machine / "var/lib/porelo-host/added").exists()
+
+
+# A task's message would pass unchecked the moment its filter goes: nothing at all changes while one holds it.
+def test_a_held_filter_stops_the_removal_before_any_feature_goes(entry, machine):
+    feature(machine, "matrix")
+    (machine / "holders").write_text('[{"holder":"porelod","pid":4242}]')
+    code, lines, _unused = ask(entry, machine, ["remove", "filter", "matrix", "--unsafe-confirmed"])
+    assert code == 75
+    assert lines[-2] == {
+        "v": 1,
+        "state": "held",
+        "feature": "filter",
+        "holders": [{"holder": "porelod", "pid": 4242}],
+    }
+    assert apt(machine) == [] and not (machine / "observed.json").exists()
+
+
+def test_a_filter_whose_hook_cannot_tell_its_holders_is_unchecked(entry, machine):
+    (machine / "apt-fails").write_text("subprocess returned error exit status 69\n")
+    code, lines, _unused = ask(entry, machine, ["remove", "filter", "--unsafe-confirmed"])
+    assert code == 69 and [line["state"] for line in lines][-3:] == ["unchecked", "step", "end"], lines
+    assert lines[-2]["result"] == "failed"
+
+
+# apt's own words are all the person has to go by when the first step fails.
+def test_a_failed_apt_says_why_and_no_playbook_runs(entry, machine):
+    fresh(machine)
+    (machine / "apt-fails").write_text("E: echo marker\n")
+    code, lines, _unused = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 1 and "E: echo marker" in "".join(line.get("msg", "") for line in lines), lines
+    assert not (machine / "observed.json").exists()
+
+
+# The window goes by the plan it was given: a playbook's own plan beside it would name another number of steps.
+@pytest.mark.parametrize("pause", ["0.5", "0"])
+def test_a_run_has_one_plan_and_shows_dpkg_s_work_as_the_running_step_s(entry, machine, pause):
+    log = machine / "var/log/dpkg.log"
+    log.parent.mkdir(mode=0o755)
+    log.write_text("2026-12-18 06:00:00 install before:amd64 <none> 1\n")
+    step = next(step for step in catalogue()["up"] if step["part"] == "matrix")
+    playbook(
+        machine,
+        "    say(state='started', play='p', msg='', task='another part', text='x', seconds=1, part='kvm')\n"
+        "    say(state='step', task='another part', result='skipped')\n"
+        f"    say(state='started', play='p', msg='', **{step!r})\n"
+        f"    open({str(log)!r}, 'a').write('2026-12-18 07:00:00 configure podman:amd64 5 <none>\\n')\n"
+        "    import time\n    time.sleep(" + pause + ")\n"
+        f"    say(state='step', task={step['task']!r}, result='done')",
+    )
+    code, lines, errors = ask(entry, machine, ["install", "matrix"])
+    assert code == 0, (lines, errors)
+    assert [line["state"] for line in lines] == ["run", "plan", "started", "started", "output", "step", "end"], lines
+    # A step of another part, which Ansible only skips, is none of this run's.
+    assert "text" not in lines[2] and lines[3]["text"] == step["text"]
+    assert lines[4] == {"v": 1, "state": "output", "task": step["task"], "text": "configure podman"}
+
+
+# What cannot be checked is never taken out, and neither is anything named beside it.
+def test_a_filter_whose_holders_cannot_be_read_keeps_the_features_named_beside_it(entry, machine):
+    feature(machine, "matrix")
+    (machine / "holders").write_text("")
+    code, lines, _unused = ask(entry, machine, ["remove", "matrix", "filter", "--unsafe-confirmed"])
+    assert code == 69 and "unchecked" in [line["state"] for line in lines], lines
+    assert not (machine / "observed.json").exists() and apt(machine) == []
+
+
+# A package run cut off leaves the filter half there: called absent, it would stay so for ever.
+def test_a_filter_left_half_installed_is_taken_out(entry, machine):
+    standing(machine, "porelo", "porelo-message-sluice-filter=half-configured")
+    code, lines, errors = ask(entry, machine, ["remove", "filter", "--unsafe-confirmed"])
+    assert code == 0, (lines, errors)
+    assert apt(machine)[-1][-2:] == ["remove", "porelo-message-sluice-filter"]
+
+
+# With the features gone and the packages refused, half of the set-up would stand: refused before the first change.
+def test_packages_that_cannot_go_alone_stop_the_way_back_before_its_first_change(entry, machine):
+    feature(machine, "matrix")
+    added(machine, packages=["podman"])
+    (machine / "spare").write_text("podman")
+    standing(machine, "porelo", "podman")
+    (machine / "beyond").write_text("distrobox")
+    code, lines, _unused = ask(entry, machine, ["remove", "matrix", "--with-setup"])
+    assert code == 1 and any("distrobox" in line.get("msg", "") for line in lines)
+    assert not (machine / "observed.json").exists()
+
+
+def test_a_record_whose_writing_was_cut_off_does_not_keep_the_set_up(entry, machine):
+    added(machine, packages=["podman"])
+    (machine / "var/lib/porelo-host/added/.packages-echo").write_text("podman")
+    code, lines, errors = ask(entry, machine, ["remove", "--with-setup"])
+    assert code == 0, (lines, errors)
+    assert not (machine / "var/lib/porelo-host/added").exists()
+
+
+# A host up between two steps of the entry would change what the entry has read: one lock covers the whole run, and the
+# playbook it starts holds the same one.
+def test_a_playbook_inherits_the_lock_its_run_holds(entry, machine):
+    playbook(
+        machine,
+        """    import fcntl
+    held = os.fstat(int(os.environ['PORELO_HOST_LOCK']))
+    path = root / 'run/porelo-host/installation.lock'
+    other = os.open(path, os.O_RDWR)
+    try:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        free = True
+    except BlockingIOError:
+        free = False
+    (root / 'lock.json').write_text(json.dumps([os.path.samestat(held, path.stat()), free]))""",
+    )
+    code, lines, errors = ask(entry, machine, ["install", "matrix"])
+    assert code == 0, (lines, errors)
+    assert json.loads((machine / "lock.json").read_text()) == [True, False]
+    assert inventory_vars(machine)["porelo_host_changing"] == ["matrix"]
+
+
+def test_the_steps_of_one_feature_stand_together_in_the_plan(entry, machine):
+    for name in ("matrix", "forge"):
+        feature(machine, name)
+    _unused, lines, _errors = ask(entry, machine, ["plan", "remove", "matrix", "forge"])
+    assert parts(lines) == ["forge", "forge", "matrix"]

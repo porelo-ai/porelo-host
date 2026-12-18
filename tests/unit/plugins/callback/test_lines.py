@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -35,6 +36,9 @@ def run(play, *, traceback=False, extra_vars=None, inventory="localhost,", lines
     )
     # A refused start leaves stdout with no JSON at all.
     lines = None if raw else [json.loads(line) for line in done.stdout.splitlines()]
+    for line in lines or []:
+        # A moment is no fixed value: every line must carry one, and no other assertion reads it.
+        assert re.fullmatch(r"[0-9-]{10}T[0-9:]{8}\.[0-9]{3}Z", line.pop("at", "")), line
     return done.returncode, lines, done.stdout + done.stderr
 
 
@@ -175,7 +179,8 @@ def test_a_run_with_only_disabled_steps_still_gives_its_empty_plan():
     code, lines, output = run("step-disabled.yml")
     assert code == 0, f"skipping every described step must still complete: {output}"
     assert lines[0] == {"v": 1, "state": "plan", "steps": []}, "the reader must see that no described step will run"
-    assert [line["state"] for line in lines] == ["plan", "started", "skipped"], "a false step must actually be skipped"
+    assert [line["state"] for line in lines] == ["plan", "started", "skipped", "step"]
+    assert lines[-1]["result"] == "skipped", "a false step must actually be skipped"
 
 
 # A condition supplied later cannot be promised absent before its value exists.
@@ -187,7 +192,7 @@ def test_a_step_with_a_condition_supplied_later_is_marked_in_the_plan():
         "state": "plan",
         "steps": [{"task": "Use the later value", "text": "Finishing the host", "seconds": 10, "when": True}],
     }, "the reader must know that the step's condition is unresolved at the start"
-    assert lines[-1]["state"] == "ok", "the unresolved condition must be decided by Ansible when the task runs"
+    assert lines[-1] == {"v": 1, "state": "step", "task": "Use the later value", "result": "done"}
 
 
 def test_every_line_is_json_of_the_contracts_version():
@@ -385,7 +390,8 @@ def test_a_named_lines_file_holds_every_line_of_the_run_for_root_alone(tmp_path)
     named = tmp_path / "runs" / "one.lines"
     code, lines, output = run("steps.yml", lines_file=named)
     assert code != 0 and lines, output
-    assert [json.loads(line) for line in named.read_text().splitlines()] == lines, output
+    kept = [json.loads(line) for line in named.read_text().splitlines()]
+    assert all(line.pop("at") for line in kept) and kept == lines, output
     assert named.stat().st_mode & 0o777 == 0o640, oct(named.stat().st_mode)
     assert named.parent.stat().st_mode & 0o777 == 0o700, oct(named.parent.stat().st_mode)
     assert "planted-secret-value" not in named.read_text(), "the no_log task's message must not reach the file"
@@ -476,6 +482,20 @@ def test_a_second_run_waits_for_the_installation_lock_and_says_so(tmp_path):
             fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
     os.close(taken[0])
     assert lock.parent.stat().st_mode & 0o777 == 0o755 and lock.stat().st_mode & 0o777 == 0o644
+
+
+# The entry holds the lock for its playbook: waiting for it there would never end.
+def test_an_inherited_lock_is_kept_and_any_other_descriptor_is_not_trusted(tmp_path):
+    module = lines_module()
+    lock = tmp_path / "installation.lock"
+    held = module.installation_lock(str(lock), lambda: None)
+    waited = []
+    assert module.installation_lock(str(lock), lambda: waited.append(1), str(held)) == held
+    assert waited == [] and not os.get_inheritable(held)
+    os.close(held)
+    other = os.open(tmp_path / "echo-marker", os.O_RDWR | os.O_CREAT, 0o600)
+    taken = module.installation_lock(str(lock), lambda: None, str(other))
+    assert taken != other and os.path.samestat(os.fstat(taken), lock.stat())
 
 
 def test_a_free_installation_lock_is_taken_without_a_word(tmp_path):

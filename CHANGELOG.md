@@ -21,21 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `installing` until its last step passed and `installed` then, with its lock file and holders' directory made by
   `/etc/tmpfiles.d/porelo-feature-<feature>.conf`; `down` records `removing` and takes all of it away at a removal's
   end, so every account reads what is installed without root (`doc/installation.md`).
-- The playbook `porelo.host.remove` takes the features `porelo_host_features` names out, in the reverse of the
-  install order, and `down` takes out every feature `up` set up the same way: each removal first takes the feature's
-  lock through `porelo feature take` for at most an hour, all of them before any feature changes, and refuses while anybody holds it with one `held` line naming
-  every holder, or with an `unchecked` line when its lock cannot be checked, before anything changes. The forge's
-  removal refuses while any project's work is not at its central forge, KVM's while any libvirt domain exists and stops
-  libvirt, and the filter's only with `porelo_host_filter_unsafe_confirmed`.
+- The playbook `porelo.host.remove` takes the features `porelo_host_features` names out, in the reverse of the install
+  order, and `down` takes out every feature `up` set up the same way: each removal first takes the feature's lock
+  through `porelo feature take` for at most an hour, all of them before any feature changes, and refuses while anybody
+  holds it with one `held` line naming every holder, or with an `unchecked` line when its lock cannot be checked,
+  before anything changes. The forge's removal refuses while any project's work is not at its central forge, KVM's
+  while any libvirt domain exists and stops libvirt.
 - The `lines` callback turns a failed task tagged `porelo_host_held` or `porelo_host_unchecked` into a `held` or
   `unchecked` line.
 - A run as root through the `lines` callback holds `/run/porelo-host/installation.lock` for its whole length, so the
   installation changes one run at a time; a second run says it waits in a `note` line.
-- The full local installation on a person's own Ubuntu 26.04 machine: inventory version 3's
+- The local installation on a person's own Ubuntu 26.04 machine: inventory version 3's
   `porelo_host_installation: local` with `porelo_host_person`, a login of uid 1000 or more. `up` reads the machine's
   own name as one DNS label and never sets it; leaves out the SSH server and policy, the firewall, the rename, the
-  agents, the build reader, the host card and the people's part but, with a local forge, the forge-token sudo rule and
-  the organization's follow; and puts the person into `porelo-people` as a step that says it takes effect at the next
+  agents, the build reader, the host card and the people's part but, with a local forge, the forge-token sudo rule;
+  and puts the person into `porelo-people` as a step that says it takes effect at the next
   login. The check refuses a machine without systemd as PID 1 or without the person's delegated `cpu`, `memory` and
   `pids`, naming WSL's setting, and asks a local machine for no SSH host key.
 - With the Matrix feature, a local installation gives the person a Matrix port from 8448 to 8999, free on
@@ -43,22 +43,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and written to `/etc/porelo-host/local.json` (`{"person":"<login>","matrix_port":<n>}`, `root:root 0644`) once
   both addresses listen; a later `up` keeps it. The filter `porelo.host.local_matrix_port` reads `ss -Hltn`.
 - A local installation records each package, group and `porelo-people` membership in `/var/lib/porelo-host/added/`
-  before it adds it, never the message filter, which stays with Porelo; `down` on it asks apt first, before anything
-  changes, and stops when apt would remove or install a package the record does not name; it then takes the Matrix
-  port away, and last the recorded memberships, the recorded packages that still stand and the recorded groups.
-  `up`, `down` and `remove` stop before anything changes when `/etc/porelo-host/local.json` names another person.
+  before it adds it, never the message filter, which stays with Porelo. The root entry's `remove ... --with-setup`
+  takes the Matrix port away first, then the recorded memberships and groups, and last the recorded packages nothing
+  else on the machine needs. `up` and `remove` stop before anything changes when `/etc/porelo-host/local.json` names
+  another person.
 - `porelo-host-collection` packs the collection with its root entry `/usr/libexec/porelo-host/installation` and a
-  polkit action for that path alone. The entry takes `install`, `remove`, `full --person`, `minimal`, `plan` and
-  `follow`, writes its own version 3 inventory from the recorded features and `host.yml`, and runs `up`, `remove` or
-  `down` with a fixed environment and nothing on standard input. `plan` and `follow` run as the caller's own account;
-  any other action by an account but root, and `follow` outside the group `sudo`, is refused with 77. A run's lines
-  are kept by the lines callback in `/var/lib/porelo-host/runs`, `root:sudo 2750`, and end with an `end` line that
-  carries the exit code; `follow` prints a run whose process is gone without one as `lost`. Its exit code is 75 for a
-  held feature, 69 for one that could not be checked, and removing the filter needs `--unsafe-confirmed`. A plan-only
-  run stops in the lines callback before the first task. One action changes the installation at a time, under a lock
-  the entry holds; `full` on a minimal installation installs from the channel porelo came from and refuses when it
-  cannot read it, and `minimal` also takes back a `full` that stopped before `host.yml` was written. The Build packs it from the collection's tarball, and a
-  release attaches it beside the tarball and its digest.
+  polkit action for that path alone, and depends on porelo and python3. The first feature's `install ... --person`
+  brings `ansible-core` without its recommendations and the set-up; every other `install` and `remove` changes the
+  named features alone, with those they need. `plan` shows a call's steps without Ansible and, for the last features,
+  what nothing needs any more; `remove --with-setup` takes that out. The filter comes and goes without the set-up, and
+  its removal needs `--unsafe-confirmed`. `plan` runs as any account and `follow` as one of the group `sudo`; anything
+  else by an account but root is refused with 77. A run's lines are kept in `/var/lib/porelo-host/runs`, `root:sudo
+  2750`: the call itself, each step's start and end with its time, what dpkg does meanwhile, and an `end` line with the
+  exit code, 75 for a held feature and 69 for one that could not be checked; `follow` prints a run whose process is
+  gone without an end as `lost`. One action changes the installation at a time. The Build packs it from the
+  collection's tarball, and a release attaches it beside the tarball and its digest.
+- Every line of the `lines` callback carries its time (`at`), a described step may name its `part`, and a `step` line
+  says when and how it ended (`doc/lines.md`).
 - `down` holds every admitted person's unattended starts through `porelo-host starts hold` before its last check,
   so a person it keeps, a host admin by default, starts nothing unattended while the host goes down; a refusal or a
   failed hold releases them again and names each person it failed for, and recorded people with no host program

@@ -8,7 +8,7 @@
     base_added_packages: "{{ __base_install_packages }}"
   when: porelo_host_installation == 'local'
 
-- name: install | Install the packages, podman's, and KVM's where asked for
+- name: install | Install the packages and podman's
   ansible.builtin.apt:
     name: "{{ __base_install_packages }}"
     state: present

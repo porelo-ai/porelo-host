@@ -274,14 +274,7 @@
   when: porelo_host_installation == 'host'
 
 - name: install | Install the build reader for the host's forge
-  ansible.builtin.apt:
-    name: porelo-adapter-forgejo
-    state: present
-  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_apt_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_apt_settled
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/forge_reader.yml"
   when:
     - porelo_host_installation == 'host'
     - "'forge' in porelo_host_features | default([])"

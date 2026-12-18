@@ -1,6 +1,6 @@
 ---
-# What the full local installation must leave on the person's machine, then its way back to the minimal one: down
-# takes the person's Matrix port away before anything of the person's login is touched, and leaves only what was there.
+# What the first feature's installation must leave on the person's machine, a second one beside it, and the way back:
+# the person's Matrix port goes before anything of the person's login is touched, and only what was there stays.
 - name: Verify the local installation and its way back
   hosts: all
   gather_facts: false
@@ -48,7 +48,7 @@
           - verify_state.socket == 'active' and verify_state.enabled == 'enabled'
           - ('127.0.0.1:' ~ verify_local.matrix_port) in verify_state.listening.split()
           - ('[::1]:' ~ verify_local.matrix_port) in verify_state.listening.split()
-          - verify_state.records == 'root:root 700'
+          - verify_state.records == 'root:root 755'
         fail_msg: "got {{ verify_text | to_json }} {{ verify_state | to_json }}"
         quiet: true
       vars:
@@ -64,8 +64,60 @@
         verify_port: "{{ (verify_files.results[0].content | b64decode | from_json).matrix_port }}"
         verify_added: "{{ verify_files.results[3].content | b64decode | split }}"
 
-    # The window's actions, through the packaged root entry as root: Matrix out alone, back again, then the minimal
-    # installation. Each prints its lines and ends with the run's own exit code.
+    # Each step the plan promised must have ended, or a window waits for it for ever.
+    - name: Read the first run's lines
+      ansible.builtin.slurp:
+        src: /root/local-install.lines
+      register: verify_install_lines
+
+    - name: Assert every step of the plan ended done and the run ended well
+      ansible.builtin.assert:
+        that:
+          - verify_steps | map(attribute='part') | unique == ['setup', 'matrix']
+          - verify_steps | map(attribute='task') == verify_ended | map(attribute='task')
+          - verify_ended | map(attribute='result') | unique == ['done']
+          - verify_lines | selectattr('state', 'equalto', 'output') | length > 0
+          - verify_lines | rejectattr('at', 'defined') | length == 0
+          - verify_lines[-1].state == 'end' and verify_lines[-1].exit == 0
+        fail_msg: "got {{ verify_steps | to_json }} {{ verify_ended | to_json }} {{ verify_lines[-1] | to_json }}"
+        quiet: true
+      vars:
+        verify_lines: "{{ (verify_install_lines.content | b64decode).splitlines() | map('from_json') | list }}"
+        verify_steps: "{{ (verify_lines | selectattr('state', 'equalto', 'plan') | first).steps }}"
+        verify_ended: "{{ verify_lines | selectattr('state', 'equalto', 'step') | list }}"
+
+    # A second feature on the set-up machine takes its own steps alone, and Porelo stays the version it was.
+    - name: Install the forge beside it through the root entry
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          before=$(dpkg-query -W -f='${Version}' porelo)
+          /usr/libexec/porelo-host/installation install forge
+          [ "$(dpkg-query -W -f='${Version}' porelo)" = "$before" ]
+        executable: /bin/bash
+      register: verify_entry_forge
+      changed_when: true
+
+    - name: Ask as the person what taking Matrix out would do
+      ansible.builtin.command:
+        argv: [runuser, -u, "{{ verify_person }}", --, /usr/libexec/porelo-host/installation, plan, remove, matrix]
+      register: verify_plan_first
+      changed_when: false
+
+    - name: Assert the forge took its own steps alone and Matrix is not the last feature
+      ansible.builtin.assert:
+        that:
+          - verify_forge_steps | map(attribute='part') | unique == ['forge']
+          - verify_plan_first.stdout_lines | map('from_json') | map(attribute='state') == ['plan']
+        fail_msg: "got {{ verify_forge_steps | to_json }} {{ verify_plan_first.stdout }}"
+        quiet: true
+      vars:
+        verify_forge_steps: >-
+          {{ (verify_entry_forge.stdout_lines | map('from_json') | selectattr('state', 'equalto', 'plan')
+              | first).steps }}
+
+    # Through the packaged root entry as root: Matrix out alone, back again, the forge out, then Matrix with the set-up.
+    # Each prints its lines and ends with the run's own exit code.
     - name: Take Matrix out alone through the root entry
       ansible.builtin.command:
         argv: [/usr/libexec/porelo-host/installation, remove, matrix]
@@ -119,14 +171,39 @@
       ansible.builtin.set_fact:
         verify_port: "{{ (verify_port_again.content | b64decode | from_json).matrix_port }}"
 
-    - name: Go back to the minimal installation through the root entry
+    - name: Take the forge out through the root entry
       ansible.builtin.command:
-        argv: [/usr/libexec/porelo-host/installation, minimal]
+        argv: [/usr/libexec/porelo-host/installation, remove, forge]
+      changed_when: true
+
+    - name: Ask as the person what taking the last feature out would do
+      ansible.builtin.command:
+        argv: [runuser, -u, "{{ verify_person }}", --, /usr/libexec/porelo-host/installation, plan, remove, matrix]
+      register: verify_plan_last
+      changed_when: false
+
+    - name: Assert the last feature's plan names what nothing needs any more
+      ansible.builtin.assert:
+        that:
+          - verify_unneeded.state == 'unneeded'
+          - "['ansible-core', 'porelo-matrix-homeserver'] is subset(verify_unneeded.packages)"
+          - "'podman' not in verify_unneeded.packages"
+          - verify_unneeded.packages is subset(verify_added)
+          - verify_unneeded.people == [verify_person]
+          - "'porelo-people' in verify_unneeded.groups"
+        fail_msg: "got {{ verify_plan_last.stdout }}"
+        quiet: true
+      vars:
+        verify_unneeded: "{{ verify_plan_last.stdout_lines | last | from_json }}"
+
+    - name: Take Matrix and the set-up out through the root entry
+      ansible.builtin.command:
+        argv: [/usr/libexec/porelo-host/installation, remove, matrix, --with-setup]
       register: verify_entry_minimal
       changed_when: true
       failed_when: verify_entry_minimal.rc != 0
 
-    - name: Keep the minimal run's lines
+    - name: Keep that run's lines
       ansible.builtin.copy:
         dest: /root/local-down.lines
         content: "{{ verify_entry_minimal.stdout }}\n"
@@ -134,12 +211,12 @@
         group: root
         mode: "0600"
 
-    - name: Read down's steps
+    - name: Read that run's steps
       ansible.builtin.slurp:
         src: /root/local-down.lines
       register: verify_down_lines
 
-    - name: Read the machine state down left
+    - name: Read the machine state it left
       ansible.builtin.shell:
         cmd: |
           set -uo pipefail
@@ -149,19 +226,22 @@
           echo "listening=$(ss -Hltn | awk '{print $4}' | tr '\n' ' ')"
           echo "filter=$(dpkg-query -W -f='${db:Status-Status}' porelo-message-sluice-filter 2>/dev/null || true)"
           for path in /etc/porelo-host/local.json '{{ verify_dropin }}' /var/lib/porelo-host/added \
-              /etc/sudoers.d/porelo-host-person /etc/porelo-host/features/matrix.json; do
+              /etc/sudoers.d/porelo-host-person /etc/porelo-host/features/matrix.json \
+              /etc/porelo-host/host.yml /etc/porelo-host/inventory.json /var/lib/porelo-host/set-up; do
               [ -e "$path" ] && echo "left=$path"
           done
           for package in {{ verify_added | map('quote') | join(' ') }}; do
               status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
-              [ "$status" = installed ] && echo "package=$package"
+              [ "$status" = installed ] && [ "$package" != porelo-message-sluice-filter ] && echo "package=$package"
           done
+          dpkg-query -W -f='${Package} ${db:Status-Status}\n' | sort | diff /root/packages-before - \
+              | sed -n '/porelo-message-sluice-filter/d; s/^[<>]/differs=&/p'
           true
         executable: /bin/bash
       register: verify_down_state
       changed_when: false
 
-    - name: Assert down went back to the minimal installation, the port first
+    - name: Assert only what stood before is left, the port gone first
       ansible.builtin.assert:
         that:
           - verify_down_lines.content | b64decode | length > 0
@@ -173,7 +253,7 @@
           - "'socket=inactive' in verify_down_state.stdout_lines"
           # The message filter stays with Porelo, as on a host given back.
           - "'filter=installed' in verify_down_state.stdout_lines"
-          - verify_down_state.stdout_lines | select('match', '^(left|package)=') | list == []
+          - verify_down_state.stdout_lines | select('match', '^(left|package|differs)=') | list == []
           - (':' ~ verify_port ~ ' ') not in (verify_down_state.stdout_lines | select('match', '^listening=') | first)
         fail_msg: "got {{ verify_down_state.stdout_lines | to_json }} steps {{ verify_started | to_json }}"
         quiet: true

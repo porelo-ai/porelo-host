@@ -8,15 +8,26 @@ import os
 import pwd
 import re
 import secrets
+import select
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
 FEATURES = ("matrix", "forge", "kvm", "vm-pool", "filter")
+# The filter is one package of Porelo's channel: it needs no set-up, has no record and never keeps the set-up standing.
+FILTER, FILTER_PACKAGE = "filter", "porelo-message-sluice-filter"
+# The order the playbooks take them in: an install's, and a removal's.
+UP, DOWN = ("kvm", "forge", "vm-pool", "matrix"), ("vm-pool", "kvm", "forge", "matrix")
+NEEDS = {"vm-pool": ("forge", "kvm")}
+# The pool a machine gets where no up ever named one.
+POOL = {"systems": ["ubuntu"], "accounts": 1}
+# Porelo, its filter and this package stay when the set-up goes, even where its record names them.
+STAYING = {"porelo", "porelo-providers", "porelo-host-collection", FILTER_PACKAGE}
 # The suites of Porelo's apt repository, as the collection names its channels in porelo_host_distribution.
 CHANNELS = {"releases", "snapshots"}
 RECORDED = ("installing", "installed", "removing")
@@ -26,80 +37,138 @@ KEPT = re.compile(
     r"|limits_[a-z_]+)|porelo_version|porelo_local_packages|forge_(runner_capacity|job_cpus|job_memory)"
 )
 UNSAFE = "--unsafe-confirmed"
+WITH_SETUP = "--with-setup"
+PERSON = "--person"
 RUN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 ADMINISTRATORS = "sudo"
 POLL_SECONDS = 0.1
+# How long apt waits for another package run, as up does, and how often a silent package server is asked.
+LOCKED = 300
+INDEX_TRIES = 3
+INDEX_PAUSE = 60
 # A run's last stop line decides its exit code; a run with none ends as ansible-playbook does.
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]+(?::[a-z0-9-]+)?")
+# A person's login as the installation takes one, beside what the account database allows.
+LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\$?")
 STOPS = {"held": 75, "unchecked": 69, "waiting": 1, "failed": 1}
 ENDS = (0, 1, 64, 69, 75)
-PLAYBOOKS = {"install": "up", "full": "up", "remove": "remove", "minimal": "down"}
+# The entry's own steps, which Ansible cannot take: Ansible itself, and the filter, which must need no set-up.
+ANSIBLE_IN = {"task": "Install ansible-core", "text": "Installing Ansible", "seconds": 20, "part": "setup"}
+FILTER_IN = {
+    "task": "Install the message filter's package",
+    "text": "Installing the message filter",
+    "seconds": 10,
+    "part": FILTER,
+}
+FILTER_OUT = {
+    "task": "Remove the message filter's package",
+    "text": "Removing the message filter",
+    "seconds": 10,
+    "part": FILTER,
+}
+PACKAGES_OUT = {
+    "task": "Remove the packages nothing needs any more",
+    "text": "Removing the packages nothing needs any more",
+    "seconds": 30,
+    "part": "setup",
+}
 FILTER_UNSAFE = (
     "Removing the message filter lets every task's messages leave unchecked; "
     "name --unsafe-confirmed to remove it anyway"
 )
+HOST_SETUP = "This machine is a host: its set-up goes with host down, not with a feature"
+
+Call = namedtuple("Call", "action features person setup unsafe plan detach run argv")
+# What a call comes to: the steps it shows, the stages that take them, and what is said beside them.
+Work = namedtuple("Work", "steps stages notes unneeded")
 
 
 class Refusal(Exception):
-    def __init__(self, message, code=1, state="failed"):
+    def __init__(self, message, code=1, state="failed", **fields):
         super().__init__(message)
         self.code = code
         self.state = state
+        self.fields = fields
 
 
 def usage(message):
     return Refusal(message, 64, "refused")
 
 
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def line(**fields):
-    return json.dumps({"v": 1, **fields}, ensure_ascii=False) + "\n"
+    return json.dumps({"v": 1, **fields, "at": fields.get("at") or now()}, ensure_ascii=False) + "\n"
+
+
+def features_of(names):
+    if any(item not in FEATURES for item in names) or len(names) != len(set(names)):
+        raise usage("Unknown, missing or repeated feature or flag")
+    return [feature for feature in FEATURES if feature in names]
+
+
+def login(name):
+    """A person's login as the account database knows it: an ordinary one, never root's or a service's."""
+    if not name or "\0" in name:
+        raise usage("--person takes a login")
+    try:
+        account = pwd.getpwnam(name)
+    except KeyError as error:
+        raise usage("Unknown login") from error
+    if not LOGIN.fullmatch(name):
+        raise usage("The person's login must be lower-case letters, digits, - and _ alone, at most 32")
+    if account.pw_uid < 1000:
+        raise usage("The person's login must have uid 1000 or more")
+    return name
 
 
 def arguments(argv):
     """Validates the whole grammar before any program runs or any file changes."""
     args = list(argv)
-    detach = bool(args and args[0] == "--detach")
+    detach = args[:1] == ["--detach"]
     if detach:
         args.pop(0)
-    plan = bool(args and args[0] == "plan")
+    named = list(args)
+    plan = args[:1] == ["plan"]
     if plan:
         args.pop(0)
+    if detach and plan:
+        raise usage("plan runs nothing to detach")
     if not args:
         raise usage("An action is required")
     action, *rest = args
-    person = None
-    unsafe = False
-    if action in ("install", "remove"):
-        unsafe = action == "remove" and rest[-1:] == [UNSAFE] and "filter" in rest
-        if unsafe:
-            rest.pop()
-        if not rest or any(item not in FEATURES for item in rest) or len(rest) != len(set(rest)):
+    person = run = None
+    setup = unsafe = False
+    if action == "install":
+        if PERSON in rest:
+            at = rest.index(PERSON)
+            if at != len(rest) - 2:
+                raise usage("--person comes last, with a login")
+            person = login(rest[at + 1])
+            rest = rest[:at]
+        if not rest:
+            raise usage("install takes at least one feature")
+    elif action == "remove":
+        while rest[-1:] and rest[-1] in (UNSAFE, WITH_SETUP):
+            flag = rest.pop()
+            if (unsafe and flag == UNSAFE) or (setup and flag == WITH_SETUP):
+                raise usage("Unknown, missing or repeated feature or flag")
+            unsafe, setup = unsafe or flag == UNSAFE, setup or flag == WITH_SETUP
+        if not rest and not setup or unsafe and FILTER not in rest:
             raise usage("Unknown, missing or repeated feature or flag")
-        if action == "remove" and "filter" in rest and not unsafe:
+        if FILTER in rest and not unsafe:
             raise usage(FILTER_UNSAFE)
-        rest = [feature for feature in FEATURES if feature in rest]
-    elif action == "full":
-        if len(rest) != 2 or rest[0] != "--person" or not rest[1] or "\0" in rest[1]:
-            raise usage("full takes --person and a login")
-        person = rest[1]
-        try:
-            account = pwd.getpwnam(person)
-        except KeyError as error:
-            raise usage("Unknown login") from error
-        if account.pw_uid < 1000:
-            raise usage("The person's login must have uid 1000 or more")
-        rest = []
-    elif action == "minimal":
-        if rest:
-            raise usage("minimal takes no arguments")
     elif action == "follow":
         if detach or plan or len(rest) != 1 or not RUN.fullmatch(rest[0]):
             raise usage("follow takes one run name and no flags")
+        run = rest.pop()
     else:
         raise usage("Unknown action or flag")
-    if detach and plan:
-        raise usage("plan runs nothing to detach")
-    return action, rest, person, plan, detach, unsafe
+    return Call(action, features_of(rest), person, setup, unsafe, plan, detach, run, named)
 
 
 def identity():
@@ -121,6 +190,78 @@ def process_start(pid):
         return None
 
 
+class Lines:
+    """A run's lines, each written to the file that keeps them and to the caller while it reads."""
+
+    def __init__(self, kept, output, errors):
+        self.kept, self.output, self.errors = kept, output, errors
+        self.stop = None
+
+    def put(self, text, state):
+        if state in STOPS:
+            self.stop = state
+        if self.kept is not None:
+            try:
+                self.kept.write(text)
+                self.kept.flush()
+            except OSError as error:
+                self.errors.write(f"ERROR: the run's kept lines are incomplete: {error}\n")
+                self.errors.flush()
+                self.kept = None
+        if self.output is not None:
+            try:
+                self.output.write(text)
+                self.output.flush()
+            except BrokenPipeError:
+                self.output = None
+
+    def say(self, **fields):
+        self.put(line(**fields), fields["state"])
+
+
+class PackageLog:
+    """What dpkg writes to its log from now on, as one short text per package it unpacks, sets up or removes."""
+
+    ENTRY = re.compile(
+        r"[0-9-]{10} [0-9:]{8} (install|upgrade|configure|remove|purge) ([a-z0-9][a-z0-9+.-]+)(?::[a-z0-9-]+)? "
+    )
+
+    def __init__(self, path, owner):
+        self.path, self.owner = path, owner
+        self.descriptor = None
+        self.pending = b""
+        if self.open():
+            os.lseek(self.descriptor, 0, os.SEEK_END)
+
+    def open(self):
+        try:
+            descriptor = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        except OSError:
+            return False
+        status = os.fstat(descriptor)
+        if not stat.S_ISREG(status.st_mode) or status.st_uid != self.owner:
+            os.close(descriptor)
+            return False
+        self.descriptor = descriptor
+        return True
+
+    def new(self):
+        if self.descriptor is None and not self.open():
+            return
+        while data := os.read(self.descriptor, 65536):
+            self.pending += data
+        *complete, self.pending = self.pending.split(b"\n")
+        for raw in complete:
+            found = self.ENTRY.match(raw.decode("utf-8", "replace"))
+            if found:
+                yield f"{found[1]} {found[2]}"
+
+    def close(self):
+        if self.descriptor is not None:
+            os.close(self.descriptor)
+            self.descriptor = None
+
+
 class Installation:
     """Every path is the package's own; the prefix is a test seam reached only by importing."""
 
@@ -131,6 +272,9 @@ class Installation:
         self.group = grp.getgrnam(ADMINISTRATORS).gr_gid if real else os.getegid()
         self.collection = self.path("usr/share/porelo-host/collection")
         self.runs = self.path("var/lib/porelo-host/runs")
+        self.added = self.path("var/lib/porelo-host/added")
+        self.marker = self.path("var/lib/porelo-host/set-up")
+        self.lock = None
         self.environment = {
             "PATH": PATH,
             "LANG": "C.UTF-8",
@@ -185,9 +329,14 @@ class Installation:
         The caller closes the descriptor when its run ends; a detached runner it forked keeps its own copy, and the
         lock with it, to the run's end."""
         self.directory(self.path("run/porelo-host"))
+        # The lock every host up and down takes too; the run's playbooks inherit it, so nobody comes in between.
         descriptor = os.open(
-            self.path("run/porelo-host/entry.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600
+            self.path("run/porelo-host/installation.lock"),
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o644,
         )
+        os.fchmod(descriptor, 0o644)
+        self.lock = descriptor
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -228,31 +377,32 @@ class Installation:
             raise Refusal(f"Untrusted owner, permissions or type: {path}")
         return descriptor
 
-    def package(self, name):
-        binary = self.trusted(self.path("usr/bin/dpkg"))
-        done = subprocess.run(
-            [str(binary), "-s", name],
-            env=self.environment,
+    def ask(self, program, *args, **environment):
+        """A program's answer, asked for with a fixed environment and nothing on its standard input."""
+        return subprocess.run(
+            [str(self.trusted(self.path(program))), *args],
+            env=dict(self.environment, LC_ALL="C", **environment),
             cwd=self.root,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,
         )
+
+    def package(self, name):
+        done = self.ask("usr/bin/dpkg", "-s", name)
         return done.returncode == 0 and "Status: install ok installed" in done.stdout.splitlines()
+
+    def remains(self, name):
+        """Whether dpkg still has anything of a package to take out, one that stopped halfway too."""
+        done = self.ask("usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", name)
+        if done.returncode not in (0, 1):
+            raise Refusal(f"Cannot read whether {name} stands: {done.stderr.strip()[-1000:]}")
+        return done.returncode == 0 and done.stdout.strip() not in ("", "not-installed", "config-files")
 
     def channel(self):
         """The channel porelo came from: the one suite of Porelo's channels apt names for its installed version."""
-        binary = self.trusted(self.path("usr/bin/apt-cache"))
-        done = subprocess.run(
-            [str(binary), "policy", "porelo"],
-            env=dict(self.environment, LC_ALL="C"),
-            cwd=self.root,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        done = self.ask("usr/bin/apt-cache", "policy", "porelo")
         suites = set()
         installed = False
         for text in done.stdout.splitlines() if done.returncode == 0 else []:
@@ -290,9 +440,9 @@ class Installation:
             raise Refusal(f"{path} names installation {value!r}, neither local nor host")
         return value
 
-    def installed(self):
-        """The features installed now: each record's state, and the filter's package."""
-        installed = set()
+    def records(self):
+        """Each feature that has a record, with the state it names."""
+        records = {}
         directory = self.path("etc/porelo-host/features")
         if os.path.lexists(directory):
             self.trusted(directory, directory=True)
@@ -310,11 +460,8 @@ class Installation:
                     raise Refusal(f"{path.name} names another feature")
                 if data.get("state") not in RECORDED:
                     raise Refusal(f"{path.name} has an unknown state: {data.get('state')}")
-                if data["state"] == "installed":
-                    installed.add(path.stem)
-        if self.package("porelo-message-sluice-filter"):
-            installed.add("filter")
-        return installed
+                records[path.stem] = data["state"]
+        return records
 
     def settings(self, kind):
         """The settings the last up kept, read as JSON and checked key by key."""
@@ -333,50 +480,210 @@ class Installation:
             raise Refusal(f"{path} names installation {named}, {self.path('etc/porelo-host/host.yml')} {kind}")
         return settings
 
-    def inventory(self, action, features, person, unsafe):
-        kind = self.kind()
-        if action in ("full", "minimal") and kind == "host":
-            raise Refusal(f"{action} is refused on an installation host")
-        if action in ("install", "remove") and kind is None:
-            raise Refusal("The minimal installation has no features: full --person comes first")
-        if action == "full":
-            selected = {"matrix"}
-        elif action == "install":
-            selected = self.installed() | set(features)
-        elif action == "remove":
-            selected = set(features)
-        else:
-            selected = self.installed()
-        if kind is not None:
-            kept = self.settings(kind)
-        elif action == "minimal":
-            # A full that stopped before porelo's install wrote host.yml kept its settings already, as local alone.
-            kept = self.settings("local")
-        else:
-            kept = {}
-        variables = {
+    def setup(self, kind):
+        """Whether the set-up stands: installed only by the mark its last step leaves; a host's is host up's own."""
+        if kind == "host" or kind == "local" and os.path.lexists(self.marker):
+            return "installed"
+        begun = [self.added, self.path("etc/porelo-host/inventory.json")]
+        return "partial" if kind == "local" or any(os.path.lexists(path) for path in begun) else "absent"
+
+    def catalogue(self, playbook):
+        """The playbook's described steps in its order, as the package's build read them from it."""
+        path = self.trusted(self.path("usr/share/porelo-host/steps.json"))
+        return json.loads(path.read_text(encoding="utf-8"))[playbook]
+
+    def inventory(self, kind, kept, **variables):
+        everything = {
             "porelo_host_inventory_version": 3,
             **kept,
             "porelo_host_installation": kind or "local",
+            **variables,
         }
-        if "vm-pool" not in selected:
+        if "vm-pool" not in everything["porelo_host_features"]:
             # up stops on a pool's settings without the pool among the features.
-            variables.pop("porelo_host_vm_pool", None)
-        if person is not None:
-            variables["porelo_host_person"] = person
-        if kind is None and person is not None:
-            # full on a fresh minimal installation, which kept nothing: up installs from the channel porelo came from.
-            variables["porelo_host_distribution"] = self.channel()
-        variables["porelo_host_features"] = [feature for feature in FEATURES if feature in selected]
-        if unsafe:
-            variables["porelo_host_filter_unsafe_confirmed"] = True
-        needed = ["porelo_host_name"] if kind == "host" else ["porelo_host_person"]
-        if "vm-pool" in selected:
-            needed.append("porelo_host_vm_pool")
-        for name in needed:
-            if name not in variables:
-                raise Refusal(f"The last up kept no {name}: run up with the full inventory once")
-        return {"all": {"hosts": {"localhost": {}}, "vars": variables}}
+            everything.pop("porelo_host_vm_pool", None)
+        name = "porelo_host_name" if kind == "host" else "porelo_host_person"
+        if name not in everything:
+            raise Refusal(f"The last up kept no {name}: run up with the full inventory once")
+        return {"all": {"hosts": {"localhost": {}}, "vars": everything}}
+
+    def decide(self, call):
+        """What a call comes to on this machine as it stands; changes nothing."""
+        kind = self.kind()
+        kept = self.settings(kind or "local")
+        return (self.installing if call.action == "install" else self.removing)(call, kind, kept)
+
+    def installing(self, call, kind, kept):
+        if kind == "host" and call.person:
+            raise usage("A host takes no --person: its people come with its organization")
+        installed = {name for name, state in self.records().items() if state == "installed"}
+        asked = {name for name in call.features if name != FILTER}
+        asked |= {need for name in asked for need in NEEDS.get(name, ()) if need not in installed}
+        setup = bool(asked) and self.setup(kind) != "installed"
+        if setup and not call.person:
+            raise usage("This machine is not set up: install takes --person and a login")
+        person = kept.get("porelo_host_person")
+        if kind != "host" and call.person and person not in (None, call.person):
+            raise Refusal(f"This installation is {person}'s, not {call.person}'s")
+        steps, stages, notes = [], [], []
+        if asked:
+            selected = installed | asked | ({FILTER} if self.package(FILTER_PACKAGE) else set())
+            variables = {
+                "porelo_host_features": [name for name in FEATURES if name in selected],
+                "porelo_host_changing": [name for name in FEATURES if name in asked],
+                "porelo_host_set_up": setup,
+            }
+            if setup:
+                variables["porelo_host_person"] = call.person
+            if setup and kind is None and "porelo_host_distribution" not in kept:
+                # A fresh machine kept nothing: up installs from the channel porelo came from.
+                variables["porelo_host_distribution"] = self.channel()
+            if "vm-pool" in selected and "porelo_host_vm_pool" not in kept:
+                variables["porelo_host_vm_pool"] = POOL
+                notes.append("No size was named for the VM pool: it gets one Ubuntu virtual machine")
+            inventory = self.inventory(kind, kept, **variables)
+            if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
+                steps.append(ANSIBLE_IN)
+                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
+            # A host's summary names the ports of its features, so it is written again beside each of them.
+            parts = asked | ({"setup"} if setup else set()) | ({"host"} if kind == "host" else set())
+            own = [
+                (
+                    {**step, "part": next(name for name in reversed(UP) if name in asked)}
+                    if step["part"] == "host"
+                    else step
+                )
+                for step in self.catalogue("up")
+                if step["part"] in parts
+            ]
+            steps += own
+            stages.append(lambda lines: self.play("up", inventory, own, lines))
+        if FILTER in call.features:
+            steps.append(FILTER_IN)
+            stages.append(lambda lines: self.own(FILTER_IN, lines, lambda: self.filter_in(lines)))
+        return Work(steps, stages, notes, None)
+
+    def removing(self, call, kind, kept):
+        if call.setup and kind == "host":
+            raise usage(HOST_SETUP)
+        records = self.records()
+        going = [name for name in call.features if name in records]
+        without = FILTER in call.features and self.remains(FILTER_PACKAGE)
+        notes = [
+            f"{name} is not installed: nothing to take out"
+            for name in call.features
+            if name not in going and not (name == FILTER and without)
+        ]
+        left = [name for name in FEATURES if name in records and name not in going]
+        for name in left:
+            for need in NEEDS.get(name, ()):
+                if need in going:
+                    raise Refusal(f"{need} is needed by {name}, which is installed: take both out")
+        if call.setup and left:
+            raise Refusal(f"The set-up is still needed by {', '.join(left)}")
+        state = self.setup(kind)
+        setup = call.setup and state != "absent"
+        if call.setup and not setup:
+            notes.append("Nothing of the set-up stands: nothing to take out")
+        steps, stages = [], []
+        # After a way back that stopped at its packages, nothing is left that a playbook would take.
+        began = [self.path("etc/porelo-host/inventory.json"), self.added / "members", self.added / "groups"]
+        if going or setup and (kind is not None or any(os.path.lexists(path) for path in began)):
+            variables = {"porelo_host_features": going, "porelo_host_take_set_up": setup}
+            inventory = self.inventory(kind, kept, **variables)
+            if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
+                steps.append(ANSIBLE_IN)
+                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
+            parts = {*going, *(["setup"] if setup else []), *(["locks"] if going else [])}
+            own = [
+                {**step, "part": next(name for name in DOWN if name in going)} if step["part"] == "locks" else step
+                for step in self.catalogue("remove")
+                if step["part"] in parts
+            ]
+            steps += own
+            stages.append(lambda lines: self.play("remove", inventory, own, lines))
+        if without:
+            # Asked before anything changes; the package's own hook refuses a holder that comes later.
+            stages.insert(0, self.filter_free)
+            steps.append(FILTER_OUT)
+            stages.append(lambda lines: self.own(FILTER_OUT, lines, lambda: self.filter_out(lines)))
+        if setup:
+            # Asked before anything changes, and again when it is their turn.
+            stages.insert(0, self.packages_free)
+            steps.append(PACKAGES_OUT)
+            stages.append(lambda lines: self.own(PACKAGES_OUT, lines, lambda: self.packages_out(lines)))
+        unneeded = None
+        if call.plan and going and not left and not call.setup and kind != "host" and state != "absent":
+            unneeded = self.unneeded()
+        return Work(steps, stages, notes, unneeded)
+
+    def recorded(self, kind, form):
+        """The names of one kind the set-up recorded it added: packages, groups or members."""
+        path = self.added / kind
+        if not os.path.lexists(path):
+            return []
+        self.trusted(path)
+        names = path.read_text(encoding="utf-8").split()
+        for name in names:
+            if not form.fullmatch(name):
+                raise Refusal(f"{path} holds {name!r}, which is no name of one")
+        return names
+
+    def spare(self):
+        """The recorded packages nothing outside them needs, by apt's own autoremove, simulated over a state file that
+        marks them alone as installed for others' sake."""
+        recorded = set(self.recorded("packages", PACKAGE)) - STAYING
+        asked = self.ask("usr/bin/dpkg-query", "-W", "-f=${Package} ${Architecture} ${db:Status-Status}\n")
+        native = self.ask("usr/bin/dpkg", "--print-architecture")
+        if asked.returncode != 0 or native.returncode != 0:
+            raise Refusal(f"Cannot read which packages stand: {(asked.stderr + native.stderr).strip()[-1000:]}")
+        marked = []
+        for name, architecture, status in (text.split() for text in asked.stdout.splitlines()):
+            if status == "installed" and {name, f"{name}:{architecture}"} & recorded:
+                # apt keeps a package of every architecture under the machine's own.
+                kept = native.stdout.strip() if architecture == "all" else architecture
+                marked.append(f"Package: {name}\nArchitecture: {kept}\nAuto-Installed: 1\n\n")
+        if not marked:
+            return []
+        with tempfile.TemporaryDirectory(prefix="porelo-host-spare-", dir="/tmp") as temporary:
+            states = Path(temporary, "extended_states")
+            with self.private_file(states) as target:
+                target.write("".join(marked))
+            done = self.ask(
+                "usr/bin/apt-get",
+                "--simulate",
+                "--quiet",
+                "-o",
+                f"Dir::State::extended_states={states}",
+                "-o",
+                "APT::AutoRemove::RecommendsImportant=false",
+                "-o",
+                "APT::AutoRemove::SuggestsImportant=false",
+                "autoremove",
+            )
+        if done.returncode != 0:
+            raise Refusal(f"apt cannot say which packages nothing needs: {done.stderr.strip()[-1000:]}")
+        going = re.findall(r"(?m)^(?:Remv|Purg) (\S+)", done.stdout)
+        return sorted(name for name in going if name in recorded or name.split(":")[0] in recorded)
+
+    def unneeded(self):
+        """What the set-up added and nothing else on the machine needs, or None when that is nothing."""
+        groups = {}
+        for name in {*self.recorded("groups", ACCOUNT), "porelo-people"}:
+            try:
+                groups[name] = grp.getgrnam(name).gr_mem
+            except KeyError:
+                pass
+        fields = {
+            "packages": self.spare(),
+            "groups": sorted(name for name in self.recorded("groups", ACCOUNT) if name in groups),
+            "people": sorted(
+                name for name in self.recorded("members", ACCOUNT) if name in groups.get("porelo-people", ())
+            ),
+        }
+        if not any(fields.values()):
+            return None
+        return line(state="unneeded", **fields, msg="Nothing on this machine needs these parts of the set-up any more")
 
     def programs(self):
         self.tree(self.collection)
@@ -390,13 +697,16 @@ class Installation:
 
     def command(self, binary, private, inventory, playbook):
         path = private / "inventory.json"
+        # The features' locks last as long as this process, which holds the installation lock.
+        everything = inventory["all"]
+        own = {**everything, "vars": {**everything["vars"], "porelo_host_run_pid": os.getpid()}}
         with self.private_file(path) as target:
-            json.dump(inventory, target)
+            json.dump({"all": own}, target)
         config = private / "ansible.cfg"
         with self.private_file(config) as target:
             target.write("[defaults]\nretry_files_enabled = False\n")
         command = [str(binary), "-c", "local", "-i", str(path), f"porelo.host.{playbook}"]
-        return command, dict(self.environment, ANSIBLE_CONFIG=str(config))
+        return command, dict(self.environment, ANSIBLE_CONFIG=str(config), PORELO_HOST_LOCK=str(self.lock))
 
     @staticmethod
     def record(raw):
@@ -408,50 +718,211 @@ class Installation:
             return record
         return None
 
-    def plan(self, binary, inventory, playbook, output):
-        """Runs as the caller's own account and keeps nothing: no run, no lines file."""
-        with tempfile.TemporaryDirectory(prefix="porelo-host-plan-", dir="/tmp") as temporary:
-            private = Path(temporary)
-            command, environment = self.command(binary, private, inventory, playbook)
-            command[-1:-1] = ["--check", "--skip-tags", "all,always"]
-            environment.update(HOME=str(private), PORELO_HOST_PLAN_ONLY="1")
-            planned = False
-            with subprocess.Popen(
-                command,
-                env=environment,
-                cwd=self.collection,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-            ) as child:
-                for raw in child.stdout:
-                    record = self.record(raw)
-                    if record is not None:
-                        planned = planned or record["state"] == "plan"
-                        output.write(raw)
-                        output.flush()
-                code = child.wait()
-        if code != 0 or not planned:
-            raise Refusal(f"ansible-playbook exited {code} and wrote {'a' if planned else 'no'} plan")
+    def plan(self, call, output):
+        """Says what the call would do, as the caller's own account: no run, no lines kept, no Ansible."""
+        work = self.decide(call)
+        for note in work.notes:
+            output.write(line(state="note", msg=note))
+        output.write(line(state="plan", steps=work.steps))
+        if work.unneeded:
+            output.write(work.unneeded)
+        output.flush()
         return 0
 
-    def begin(self, run):
+    def follow_child(self, child, stream, log, task, lines, each):
+        """Hands each line of a child's stream to each, with dpkg's log beside it as the running step's output."""
+        pending = b""
+        try:
+            while True:
+                ready = select.select([stream], [], [], POLL_SECONDS)[0]
+                data = os.read(stream.fileno(), 65536) if ready else None
+                # Read together with a step's end or start, they are the step's that ran before or runs after.
+                texts = self.outputs(list(log.new()), task, lines)
+                *complete, pending = (pending + (data or b"")).split(b"\n")
+                for raw in complete:
+                    each(raw.decode("utf-8", "replace"))
+                self.outputs(texts, task, lines)
+                if data == b"":
+                    break
+            if pending:
+                each(pending.decode("utf-8", "replace"))
+            return child.wait()
+        finally:
+            log.close()
+
+    @staticmethod
+    def outputs(texts, task, lines):
+        """Says the texts as the running step's output; returns them all where no step runs."""
+        if not task():
+            return texts
+        for text in texts:
+            lines.say(state="output", task=task(), text=text)
+        return []
+
+    def package_log(self):
+        """Opened before the program that may write to it starts, so its first line is seen."""
+        return PackageLog(self.path("var/log/dpkg.log"), self.owner)
+
+    def own(self, step, lines, action):
+        """One of the entry's own steps, with the lines a playbook's step has; returns the run's exit code so far."""
+        named = {"play": "Installation", "task": step["task"]}
+        lines.say(**named, state="started", msg="", text=step["text"], seconds=step["seconds"], part=step["part"])
+        try:
+            action()
+        except (Refusal, OSError, ValueError) as error:
+            state = error.state if isinstance(error, Refusal) else "failed"
+            if state == "failed":
+                lines.say(**named, state="failed", msg=str(error))
+            else:
+                lines.say(state=state, **error.fields)
+            lines.say(state="step", task=step["task"], result="failed")
+            return STOPS[state]
+        lines.say(**named, state="changed", msg="")
+        lines.say(state="step", task=step["task"], result="done")
+        return 0
+
+    def apt(self, step, lines, *args):
+        """Runs apt-get as root, its log shown as the step's output, and fails with its own last words."""
+        words = []
+        log = self.package_log()
+        command = [str(self.trusted(self.path("usr/bin/apt-get"))), "-y", "-q", "-o", f"DPkg::Lock::Timeout={LOCKED}"]
+        with subprocess.Popen(
+            [*command, *args],
+            env=dict(self.environment, LC_ALL="C", DEBIAN_FRONTEND="noninteractive"),
+            cwd=self.root,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        ) as child:
+            code = self.follow_child(child, child.stderr, log, lambda: step["task"], lines, words.append)
+        if code != 0:
+            raise Refusal(f"apt-get {args[0]} ended with {code}: " + "\n".join(words).strip()[-1000:])
+
+    def index(self, step, lines):
+        """The package index read anew, tried again while a server does not answer."""
+        for left in range(INDEX_TRIES - 1, -1, -1):
+            try:
+                return self.apt(step, lines, "update", "-o", "APT::Update::Error-Mode=any")
+            except Refusal:
+                if not left:
+                    raise
+                time.sleep(INDEX_PAUSE)
+
+    def ansible(self, kind, lines):
+        """Ubuntu's ansible-core without what it recommends, recorded before it comes, so the way back finds it."""
+        self.index(ANSIBLE_IN, lines)
+        wanted = ["--no-install-recommends", "install", "ansible-core"]
+        if kind != "host":
+            done = self.ask("usr/bin/apt-get", "--simulate", "--quiet", *wanted)
+            if done.returncode != 0:
+                raise Refusal(f"apt cannot install ansible-core: {done.stderr.strip()[-1000:]}")
+            self.record_added(re.findall(r"(?m)^Inst (\S+) \(", done.stdout))
+        self.apt(ANSIBLE_IN, lines, *wanted)
+
+    def record_added(self, packages):
+        self.directory(self.added)
+        names = sorted({*self.recorded("packages", PACKAGE), *packages})
+        path = self.added / "packages"
+        fresh = self.added / f".packages-{secrets.token_hex(4)}"
+        with self.new_file(fresh, 0o644) as target:
+            target.write("".join(f"{name}\n" for name in names))
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(fresh, path)
+
+    def filter_in(self, lines):
+        self.index(FILTER_IN, lines)
+        self.apt(FILTER_IN, lines, "install", FILTER_PACKAGE)
+
+    def filter_holders(self):
+        """Who holds the filter, as Porelo reads them."""
+        done = self.ask("usr/bin/porelo", "feature", "holders", FILTER, "--json")
+        try:
+            if done.returncode == 0:
+                return json.loads(done.stdout)["features"][0]["holders"]
+        except (ValueError, LookupError, TypeError):
+            pass
+        said = (done.stderr or done.stdout).strip()[-1000:]
+        msg = f"porelo feature holders {FILTER} ended with {done.returncode}: {said}"
+        raise Refusal(msg, STOPS["unchecked"], "unchecked", feature=FILTER, msg=msg)
+
+    def filter_free(self, lines):
+        """Stops the run before its first change while anybody holds the filter."""
+        try:
+            holders = self.filter_holders()
+        except Refusal as error:
+            lines.say(state=error.state, **error.fields)
+            return error.code
+        if holders:
+            lines.say(state="held", feature=FILTER, holders=holders)
+            return STOPS["held"]
+        return 0
+
+    def filter_out(self, lines):
+        """The package's own removal hook takes the filter's lock, and ends 75 while it is held, 69 when unsure."""
+        try:
+            self.apt(FILTER_OUT, lines, "remove", FILTER_PACKAGE)
+        except Refusal as error:
+            try:
+                holders = self.filter_holders()
+            except Refusal:
+                # apt's own words below say more than that Porelo cannot answer either.
+                holders = None
+            if holders:
+                raise Refusal(str(error), state="held", holders=holders, feature=FILTER) from error
+            if re.search(r"exit status (69|75)", str(error)):
+                raise Refusal(str(error), state="unchecked", feature=FILTER, msg=str(error)) from error
+            raise
+
+    def purging(self):
+        """apt's arguments that take out what the set-up added and nothing needs, or none; refused where apt would
+        change any other package."""
+        spare = self.spare()
+        if not spare:
+            return []
+        command = ["-o", "APT::Get::AutomaticRemove=false", "purge", "--", *spare]
+        done = self.ask("usr/bin/apt-get", "--simulate", "--quiet", *command)
+        beyond = set(re.findall(r"(?m)^(?:Purg|Remv|Inst) (\S+)", done.stdout)) - set(spare)
+        if done.returncode != 0 or beyond:
+            raise Refusal(
+                f"Taking the set-up's packages out would also change {', '.join(sorted(beyond)) or 'nothing'}: "
+                f"they all stay {done.stderr.strip()[-1000:]}".strip()
+            )
+        return command
+
+    def packages_free(self, _lines):
+        """Stops the run before its first change where the packages could not go alone."""
+        self.purging()
+        return 0
+
+    def packages_out(self, lines):
+        """Takes out what the set-up added and nothing needs, ansible-core among it, then forgets the records."""
+        if command := self.purging():
+            self.apt(PACKAGES_OUT, lines, *command)
+        if os.path.lexists(self.added):
+            # A record whose writing was cut off goes with them.
+            for path in self.added.iterdir():
+                path.unlink()
+            self.added.rmdir()
+        if os.path.lexists(self.marker):
+            self.marker.unlink()
+
+    def begin(self, run, argv):
         """Records the run's own process, so that follow tells a run still going from one cut off."""
         pid = os.getpid()
-        first = line(state="run", run=run, pid=pid, start=process_start(pid))
+        first = line(state="run", run=run, pid=pid, start=process_start(pid), action=argv)
         with self.new_file(self.runs / f"{run}.run", 0o640) as target:
             target.write(first)
         return first
 
-    def start(self, binary, inventory, playbook, detach, output, errors):
+    def start(self, call, work, output, errors):
         self.directory(self.path("run/porelo-host"))
         self.directory(self.runs, 0o2750, self.group)
         run = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
-        if not detach:
-            output.write(self.begin(run))
+        if not call.detach:
+            output.write(self.begin(run, call.argv))
             output.flush()
-            return self.supervise(run, binary, inventory, playbook, output, None, errors)
+            return self.supervise(run, work, output, errors)
         reader, writer = os.pipe()
         if os.fork():
             os.close(writer)
@@ -471,79 +942,81 @@ class Installation:
             os.dup2(null, 1)
             with self.new_file(self.runs / f"{run}.stderr", 0o600) as diagnostics:
                 os.dup2(diagnostics.fileno(), 2)
-            first = self.begin(run)
+            first = self.begin(run, call.argv)
             with os.fdopen(writer, "w", encoding="utf-8") as target:
                 target.write(first)
-            code = self.supervise(run, binary, inventory, playbook, None, 2, sys.stderr)
+            code = self.supervise(run, work, None, sys.stderr)
         finally:
             os._exit(code)
 
-    def supervise(self, run, binary, inventory, playbook, output, stderr, errors):
-        """Runs the playbook, whose callback keeps its lines, then ends the run's lines with its exit code."""
-        kept = self.runs / f"{run}.lines"
-        stop = None
-        closing = []
-        try:
-            with tempfile.TemporaryDirectory(prefix="installation-", dir=self.path("run/porelo-host")) as temporary:
-                command, environment = self.command(binary, Path(temporary), inventory, playbook)
-                environment["PORELO_HOST_LINES_FILE"] = str(kept)
-                with subprocess.Popen(
-                    command,
-                    env=environment,
-                    cwd=self.collection,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE,
-                    stderr=stderr,
-                    text=True,
-                    encoding="utf-8",
-                ) as child:
-                    for raw in child.stdout:
-                        record = self.record(raw)
-                        if record is None:
-                            continue
-                        stop = record["state"] if record["state"] in STOPS else stop
-                        if output is not None:
-                            try:
-                                output.write(raw)
-                                output.flush()
-                            except BrokenPipeError:
-                                output = None
-                    status = child.wait()
-            if stop is not None:
-                code = STOPS[stop]
-            elif status == 0:
-                code = 0
-            else:
-                code = 1
-                closing.append(
-                    line(
-                        state="failed",
-                        play="Installation",
-                        task=playbook,
-                        msg=f"ansible-playbook exited {status} without naming a step",
-                    )
-                )
-        except (Refusal, OSError, ValueError) as error:
-            code = error.code if isinstance(error, Refusal) else 1
-            closing.append(line(state="failed", play="Installation", task=playbook, msg=str(error)))
-        closing.append(line(state="end", run=run, exit=code))
-        # The playbook has ended, so the entry is the file's only writer from here on.
-        try:
-            try:
-                descriptor = self.kept(kept, os.O_WRONLY | os.O_APPEND)
-            except FileNotFoundError:
-                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-                descriptor = os.open(kept, flags, 0o640)
-                os.fchmod(descriptor, 0o640)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as target:
-                target.write("".join(closing))
-        except (Refusal, OSError) as error:
-            errors.write(f"ERROR: the lines of run {run} lack their end: {error}\n")
-            errors.flush()
-        if output is not None:
-            output.write("".join(closing))
-            output.flush()
+    def supervise(self, run, work, output, errors):
+        """Takes the work's stages one after the other, keeps every line, and ends them with the run's exit code."""
+        with self.new_file(self.runs / f"{run}.lines", 0o640) as kept:
+            lines = Lines(kept, output, errors)
+            for note in work.notes:
+                lines.say(state="note", msg=note)
+            lines.say(state="plan", steps=work.steps)
+            code = 0
+            for stage in work.stages:
+                try:
+                    code = stage(lines)
+                except (Refusal, OSError, ValueError) as error:
+                    code = 1
+                    lines.say(state="failed", play="Installation", task="entry", msg=str(error))
+                if code != 0:
+                    break
+            lines.say(state="end", run=run, exit=code)
         return code
+
+    def play(self, playbook, inventory, steps, lines):
+        """Runs a playbook; its callback writes the lines, and its plan is left out, since the run's is said already."""
+        tasks = {step["task"]: step["part"] for step in steps}
+        running = [None]
+
+        def each(raw):
+            record = self.record(raw)
+            if record is None or record["state"] == "plan":
+                return
+            if record["state"] == "step" and record.get("task") not in tasks:
+                return
+            if record["state"] == "started" and "text" in record:
+                if record.get("task") in tasks:
+                    running[0] = record["task"]
+                    # The playbook knows its own part alone, the plan which feature the step stands for in this run.
+                    record["part"] = tasks[record["task"]]
+                else:
+                    # A step Ansible only skips, since this run takes another part: no step of the plan's.
+                    record = {key: value for key, value in record.items() if key not in ("text", "seconds", "part")}
+                raw = json.dumps(record, ensure_ascii=False)
+            lines.put(raw + "\n", record["state"])
+            if record["state"] == "step":
+                running[0] = None
+
+        binary = self.programs()
+        log = self.package_log()
+        lines.stop = None
+        with tempfile.TemporaryDirectory(prefix="installation-", dir=self.path("run/porelo-host")) as temporary:
+            command, environment = self.command(binary, Path(temporary), inventory, playbook)
+            with subprocess.Popen(
+                command,
+                env=environment,
+                cwd=self.collection,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                pass_fds=[self.lock],
+            ) as child:
+                status = self.follow_child(child, child.stdout, log, lambda: running[0], lines, each)
+        if lines.stop is not None:
+            return STOPS[lines.stop]
+        if status != 0:
+            lines.say(
+                state="failed",
+                play="Installation",
+                task=playbook,
+                msg=f"ansible-playbook exited {status} without naming a step",
+            )
+            return 1
+        return 0
 
     def follow(self, run, output):
         """Prints a run's lines from its first, and follows them to its end line or to the loss of its process."""
@@ -557,7 +1030,8 @@ class Installation:
         pid, start = (started or {}).get("pid"), (started or {}).get("start")
         if started is None or started.get("run") != run or not isinstance(pid, int) or not isinstance(start, int):
             raise Refusal(f"The record of run {run} does not name its process")
-        output.write(first)
+        # The machine's own time beside the run's start: a reader's clock may differ.
+        output.write(json.dumps({**started, "now": now()}, ensure_ascii=False) + "\n")
         output.flush()
         source = None
         pending = ""
@@ -600,27 +1074,23 @@ def main(argv, *, root=Path("/"), output=None, errors=None, identity=identity):
     if Path(root) == Path("/"):
         os.environ.clear()
     try:
-        action, rest, person, plan, detach, unsafe = arguments(argv)
+        call = arguments(argv)
         euid, administrator = identity()
-        if action == "follow":
+        if call.action == "follow":
             if euid != 0 and not administrator:
                 raise Refusal(f"follow is for root and the group {ADMINISTRATORS} alone", 77, "refused")
-            return Installation(root).follow(rest[0], output)
-        if not plan and euid != 0:
-            raise Refusal(f"{action} changes the machine and runs as root alone", 77, "refused")
+            return Installation(root).follow(call.run, output)
+        if not call.plan and euid != 0:
+            raise Refusal(f"{call.action} changes the machine and runs as root alone", 77, "refused")
         installation = Installation(root)
         installation.prerequisites()
-        playbook = PLAYBOOKS[action]
-        if plan:
-            inventory = installation.inventory(action, rest, person, unsafe)
-            return installation.plan(
-                binary=installation.programs(), inventory=inventory, playbook=playbook, output=output
-            )
+        # Read whole before anything is said or changed, and again by each playbook's start.
+        installation.tree(installation.collection)
+        if call.plan:
+            return installation.plan(call, output)
         changes = installation.changes(output)
         try:
-            inventory = installation.inventory(action, rest, person, unsafe)
-            binary = installation.programs()
-            return installation.start(binary, inventory, playbook, detach, output, errors)
+            return installation.start(call, installation.decide(call), output, errors)
         finally:
             os.close(changes)
     except (Refusal, OSError, ValueError, KeyError) as error:

@@ -1,8 +1,32 @@
 ---
-# The way back from a local installation to the minimal one, after every feature is out: the person out of the
-# group, then what the installation recorded it added and what still stands of it, nothing else.
-- name: down_local | Check that the way back takes out only what the installation added, before anything goes
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local_check.yml"
+# A local installation's person out of the group, and the groups it made gone, by its own records and nothing else. The
+# packages it added go after Ansible has ended, by the root entry.
+- name: down_local | Read which records stand
+  ansible.builtin.stat:
+    path: "/var/lib/porelo-host/added/{{ item }}"
+  loop: [members, groups]
+  register: __base_down_records
+
+- name: down_local | Read the records
+  ansible.builtin.slurp:
+    src: "/var/lib/porelo-host/added/{{ item.item }}"
+  loop: "{{ __base_down_records.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists
+  register: __base_down_read
+
+# One name a line, and no name holds a blank: split on whitespace, since a '\n' in a folded block reaches Jinja as a
+# backslash and an n.
+- name: down_local | Name what each record holds
+  ansible.builtin.set_fact:
+    __base_down_members: "{{ __base_down_names[0] }}"
+    __base_down_groups: "{{ __base_down_names[1] }}"
+  vars:
+    __base_down_names: >-
+      {{ __base_down_read.results
+         | map(attribute='content', default='')
+         | map('b64decode') | map('split') | map('list') | list }}
 
 - name: down_local | Read who is in porelo-people
   ansible.builtin.getent:
@@ -19,19 +43,6 @@
     - item in ansible_facts['getent_group']['porelo-people'][2].split(',')
   changed_when: true
 
-- name: down_local | Remove the packages the installation added
-  ansible.builtin.apt:
-    name: "{{ __base_down_standing }}"
-    state: absent
-    purge: true
-    autoremove: false
-  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_apt_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_apt_settled
-  when: __base_down_standing | length > 0
-
 - name: down_local | Remove the groups the installation made
   ansible.builtin.group:
     name: "{{ item }}"
@@ -43,7 +54,8 @@
     path: /etc/sudoers.d/porelo-host-person
     state: absent
 
-- name: down_local | Forget the records once all they name is gone
+- name: down_local | Forget the records of what is gone
   ansible.builtin.file:
-    path: /var/lib/porelo-host/added
+    path: "/var/lib/porelo-host/added/{{ item }}"
     state: absent
+  loop: [members, groups]

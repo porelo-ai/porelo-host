@@ -4,7 +4,8 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Porelo maintainers <michael@fuin.org>
-Depends: ansible-core, porelo, python3
+Depends: porelo, python3
 Homepage: https://github.com/porelo-ai/porelo-host
 Description: Porelo host collection and fixed installation entry
- Runs the packaged porelo.host playbooks through a fixed root command.
+ Runs the packaged porelo.host playbooks through a fixed root command, which installs
+ ansible-core without its recommendations when a feature first needs it.

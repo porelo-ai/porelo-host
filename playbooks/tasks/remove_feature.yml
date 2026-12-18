@@ -13,20 +13,15 @@
     - "{{ __base_feature_root | default('') }}/etc/porelo-host/features/{{ __porelo_host_removing }}.json"
     - "{{ __base_feature_root | default('') }}/run/porelo-features/{{ __porelo_host_removing }}.lock"
   register: __porelo_host_removing_paths
-  when: __porelo_host_removing != 'filter'
 
 - name: Read the record of {{ __porelo_host_removing }}
   ansible.builtin.slurp:
     path: "{{ __base_feature_root | default('') }}/etc/porelo-host/features/{{ __porelo_host_removing }}.json"
   register: __porelo_host_removing_record
-  when:
-    - __porelo_host_removing != 'filter'
-    - __porelo_host_removing_paths.results[0].stat.exists
+  when: __porelo_host_removing_paths.results[0].stat.exists
 
 - name: Take out {{ __porelo_host_removing }}
-  when: >-
-    __porelo_host_removing == 'filter'
-    or __porelo_host_removing_paths.results | map(attribute='stat.exists') | select | list | length > 0
+  when: __porelo_host_removing_paths.results | map(attribute='stat.exists') | select | list | length > 0
   vars:
     __porelo_host_root: "{{ __base_feature_root | default('') }}"
     __porelo_host_taking: "{{ __porelo_host_phase | default('both') in ['take', 'both'] }}"
@@ -36,16 +31,17 @@
     __porelo_host_removing_state: >-
       {{ __porelo_host_removing_content.state | default('absent')
          if __porelo_host_removing_record.content is defined else 'absent' }}
-    __porelo_host_removing_locked: >-
-      {{ __porelo_host_removing != 'filter' and __porelo_host_removing_paths.results[1].stat.exists }}
+    __porelo_host_removing_locked: "{{ __porelo_host_removing_paths.results[1].stat.exists }}"
     # Linux's device number split as the kernel's MAJOR and MINOR split it, the way /proc/locks prints them.
     __porelo_host_dev: "{{ __porelo_host_installation_lock.stat.dev | default(0) | int }}"
     __porelo_host_dev_major: >-
       {{ (__porelo_host_dev | int // 256) % 4096 + (__porelo_host_dev | int // 4294967296) // 4096 * 4096 }}
     __porelo_host_dev_minor: >-
       {{ __porelo_host_dev | int % 256 + ((__porelo_host_dev | int // 4096) % 4294967296) // 256 * 256 }}
+    # The entry names its own process, which holds the lock to its end; any other run's is found by the lock.
     __porelo_host_run_pid: >-
-      {{ (__porelo_host_proc_locks.content | b64decode).splitlines()
+      {{ porelo_host_run_pid | string if porelo_host_run_pid is defined else
+         (__porelo_host_proc_locks.content | b64decode).splitlines()
          | select('search', '^[0-9]+: FLOCK +ADVISORY +WRITE +[0-9]+ +'
                   ~ '%02x:%02x:%d' | format(__porelo_host_dev_major | int, __porelo_host_dev_minor | int,
                                               __porelo_host_installation_lock.stat.inode) ~ ' ')

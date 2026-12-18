@@ -37,10 +37,6 @@
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: kvm_down
-  vars:
-    porelo_host_step:
-      text: Stopping KVM
-      seconds: 5
 
 - name: Take the kvm feature's lock file and record away
   ansible.builtin.include_role:

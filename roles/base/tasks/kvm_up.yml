@@ -1,0 +1,40 @@
+---
+# The KVM feature installed on its own, whether the rest of the set-up runs beside it or stands already.
+- name: kvm_up | Load the variables of this system
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/vars.yml"
+
+- name: kvm_up | Check the CPU before anything is installed
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/cpu.yml"
+  vars:
+    base_kvm: true
+
+# Before its packages, so a run that stops among them leaves a record a later removal finds.
+- name: kvm_up | Record that the kvm feature is being installed
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/feature.yml"
+  vars:
+    __base_feature: kvm
+    __base_feature_state: installing
+
+- name: kvm_up | Refresh the package index
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/apt_update.yml"
+
+- name: kvm_up | Record what KVM's packages add to a local installation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
+  vars:
+    base_added_packages: "{{ __base_kvm_packages }}"
+  when: porelo_host_installation == 'local'
+
+- name: kvm_up | Install KVM's packages
+  ansible.builtin.apt:
+    name: "{{ __base_kvm_packages }}"
+    state: present
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+
+- name: kvm_up | Run libvirt
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/kvm.yml"
+  vars:
+    base_kvm: true

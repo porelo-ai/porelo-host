@@ -158,18 +158,26 @@ HOST_ONLY = {
     ],
     "playbooks/up.yml": ["Write and print what the host's card needs"],
 }
-WITH_A_LOCAL_FORGE = {"Configure the organization", "Allow people their own commands"}
+WITH_A_LOCAL_FORGE = {"Allow people their own commands"}
 
 
 def probes(tmp_path):
     tasks = []
     for source, prefixes in HOST_ONLY.items():
         loaded = yaml.safe_load((ROOT / source).read_text())
+        shared = loaded[-1].get("vars", {}) if source.startswith("playbooks/") else {}
         found = [task for play in loaded for task in play["tasks"]] if source.startswith("playbooks/") else loaded
         for prefix in prefixes:
             (task,) = [task for task in found if prefix in task.get("name", "")]
             assert "when" in task, f"{source}: {task['name']} runs on every installation"
-            tasks.append({"name": prefix, "ansible.builtin.debug": {"msg": f"ran: {prefix}"}, "when": task["when"]})
+            tasks.append(
+                {
+                    "name": prefix,
+                    "ansible.builtin.debug": {"msg": f"ran: {prefix}"},
+                    "when": task["when"],
+                    "vars": shared,
+                }
+            )
     play = tmp_path / "probes.yml"
     play.write_text(yaml.safe_dump([{"name": "Probes", "hosts": "localhost", "gather_facts": False, "tasks": tasks}]))
     return play

@@ -22,7 +22,7 @@ def test_a_task_reading_one_kinds_names_runs_only_for_that_kind(task):
     assert not read or "__base_added_kind ==" in condition(task) + body, f"{task['name']} reads {read} for every kind"
 
 
-# The root entry refuses a state directory of any other mode, and the file module would give it the record's 0700.
+# The root entry refuses a state directory of any other mode, and its plan reads the records as the caller's account.
 def test_the_state_directory_is_made_readable_before_the_records_own():
     made = [
         (item["path"], item["mode"])
@@ -30,4 +30,4 @@ def test_the_state_directory_is_made_readable_before_the_records_own():
         if task.get("ansible.builtin.file", {}).get("state") == "directory"
         for item in task.get("loop", [])
     ]
-    assert made[:2] == [("/var/lib/porelo-host", "0755"), ("/var/lib/porelo-host/added", "0700")], made
+    assert made[:2] == [("/var/lib/porelo-host", "0755"), ("/var/lib/porelo-host/added", "0755")], made

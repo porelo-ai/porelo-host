@@ -26,6 +26,12 @@ def archive(tmp_path, extra=None):
         "meta/runtime.yml": "requires_ansible: '>=2.19.0'\n",
         "plugins/callback/lines.py": "# callback\n",
     }
+    files.update(
+        {
+            f"playbooks/{name}.yml": (BUILD.parent.parent / f"playbooks/{name}.yml").read_text()
+            for name in ("up", "remove")
+        }
+    )
     files.update(extra or {})
     with tarfile.open(source, "w:gz") as tar:
         for name, content in files.items():
@@ -78,7 +84,8 @@ def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path
     assert "Package: porelo-host-collection\n" in control
     assert f"Version: {version}\n" in control
     depends = next(line for line in control.splitlines() if line.startswith("Depends:"))
-    assert {"ansible-core", "porelo", "python3"} <= {value.strip() for value in depends.split(":", 1)[1].split(",")}
+    # porelo's package brings this one onto every machine, so ansible-core must not come with it.
+    assert {value.strip() for value in depends.split(":", 1)[1].split(",")} == {"porelo", "python3"}
     with tarfile.open(fileobj=io.BytesIO(members["data.tar.gz"])) as payload:
         members = payload.getmembers()
         assert all(member.uid == 0 and member.gid == 0 and not member.mode & 0o022 for member in members)
@@ -86,6 +93,12 @@ def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path
         assert executable.mode == 0o755
         assert payload.extractfile(executable).read().startswith(b"#!/usr/bin/python3 -I\n")
         assert payload.getmember("./usr/share/porelo-host/collection/ansible_collections/porelo/host/MANIFEST.json")
+        steps = json.loads(payload.extractfile("./usr/share/porelo-host/steps.json").read())
+        for playbook in ("up", "remove"):
+            tasks = [step["task"] for step in steps[playbook]]
+            assert tasks and len(tasks) == len(set(tasks)), tasks
+        assert {step["part"] for step in steps["up"]} == {"setup", "matrix", "forge", "kvm", "vm-pool", "host"}
+        assert {step["part"] for step in steps["remove"]} == {"locks", "matrix", "forge", "kvm", "vm-pool", "setup"}
         actions_path = "./usr/share/polkit-1/actions/org.porelo.host.installation.policy"
         policy = ET.fromstring(payload.extractfile(actions_path).read())
         actions = policy.findall("action")

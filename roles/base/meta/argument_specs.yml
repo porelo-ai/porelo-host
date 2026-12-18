@@ -1,18 +1,18 @@
 ---
 argument_specs:
   main:
-    short_description: The host's packages and podman, and KVM where asked for, machine-wide.
+    short_description: The host's packages and podman, machine-wide.
     description:
       - With KVM asked for, stops before it installs anything on a CPU without virtualization.
     options:
       base_kvm:
         type: bool
         default: false
-        description: Whether this host gets KVM and libvirt; whether the inventory's porelo_host_features lists kvm.
+        description: Whether kvm_up follows, so the CPU is checked first; whether porelo_host_features lists kvm.
       base_packages:
         type: list
         elements: str
-        description: Packages every host gets beside podman's and any KVM's.
+        description: Packages every host gets beside podman's.
         default: [acl, ca-certificates, curl, git, nftables, openssh-server]
       base_host_admin_key_file:
         type: path
@@ -71,12 +71,15 @@ argument_specs:
         required: true
         choices: [installing, installed, removing, absent]
         description: Where its install or removal stands; absent at a removal's end takes everything of it away.
+  kvm_up:
+    short_description: Check the CPU, install KVM and libvirt and record the kvm feature, also after the set-up.
+    options: {}
   kvm_down:
     short_description: Stop libvirt and keep it off at boot, as KVM's removal does; its packages stay.
   added:
     short_description: Record, on a local installation, what is about to be added and does not stand yet.
     description:
-      - Writes the names into /var/lib/porelo-host/added/packages, groups or members (root's alone), before the
+      - Writes the names into /var/lib/porelo-host/added/packages, groups or members (readable by all), before the
         caller adds them, so the way back finds them also after a run that stopped halfway.
       - Packages are read as apt's simulated install names them, dependencies included.
     options:
@@ -104,15 +107,10 @@ argument_specs:
   local_person:
     short_description: Put a local installation's person into porelo-people, recording the group and membership first.
     options: {}
-  down_local_check:
-    short_description: >-
-      Read what a local installation recorded it added and refuse, changing nothing, when apt would take out or put
-      in anything beyond it.
-    options: {}
   down:
     short_description: >-
       Remove the host summary, with optional account key cleanup on a host; on a local installation, take the person
-      out of porelo-people and remove what the installation recorded it added.
+      out of porelo-people and remove the groups it recorded it added. Its packages are the root entry's.
     options:
       base_account:
         type: str

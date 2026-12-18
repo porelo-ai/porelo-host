@@ -28,8 +28,8 @@ description: porelo-host's programs and build: the files that are not Java, the 
   the Molecule VM's loopback, 503 first, with no registry to install;
   `build/measure-tables.py`, Python, since it reads the result files without running the measured machine;
   `build/check-snapshot.py`, Python, since it reads the snapshot's `latest.json` where the Build runs, before Java;
-  `build/build-collection-deb.py`, Python's standard library, since it packs the collection's tarball with the
-  runner's `dpkg-deb`, installing nothing;
+  `build/build-collection-deb.py`, Python in the tools image, since it reads the playbooks' steps with PyYAML and packs
+  the collection's tarball as a Debian archive, installing nothing;
   `packages/porelo-host-collection/installation`, Python's standard library, since it is the root entry the package
   `porelo-host-collection` puts at `/usr/libexec/porelo-host/installation`, run by `pkexec`, `sudo` or `wsl.exe`
   before any Java of Porelo's may be on the machine;

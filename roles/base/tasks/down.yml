@@ -17,13 +17,10 @@
     - base_authorized_key | length > 0
     - ansible_facts['getent_passwd'][base_account] is not none
 
-- name: down | Remove the host summary and the settings kept for the installation's root entry
+- name: down | Remove the host summary
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: /etc/porelo-host/host.json
     state: absent
-  loop:
-    - /etc/porelo-host/host.json
-    - /etc/porelo-host/inventory.json
 
 - name: down | Read whether the firewall is here
   ansible.builtin.stat:
@@ -37,3 +34,9 @@
 - name: down | Take a local installation back to the minimal one
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local.yml"
   when: porelo_host_installation == 'local'
+
+# Last: a way back that stopped before its end is run again from them.
+- name: down | Remove the settings kept for the installation's root entry
+  ansible.builtin.file:
+    path: /etc/porelo-host/inventory.json
+    state: absent
