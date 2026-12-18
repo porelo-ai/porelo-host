@@ -142,7 +142,7 @@ def test_machines_limits_follow_their_factor():
         if item.get("register") == "__matrix_administrator" and "until" in item
     ]
     assert len(homeserver) == 1 and (field(homeserver[0]["retries"]), homeserver[0]["delay"]) == ("60", 3)
-    down = (ROOT / "roles/matrix/tasks/down.yml").read_text()
+    down = (ROOT / "roles/matrix/tasks/down_account.yml").read_text()
     assert (
         "for _ in $(seq 1 {{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}); do"
         in down

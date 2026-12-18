@@ -115,6 +115,7 @@ collection with `-c local`.
 | `install <feature>... [--person <login>]` | sets up what the features need where it is missing, then the features and those they need; nothing else runs again |
 | `remove <feature>... [--unsafe-confirmed] [--with-setup]` | takes the features out, and with `--with-setup` the set-up after them |
 | `remove --with-setup` | takes out a set-up no feature needs any more |
+| `features` | prints each feature's state in one line and runs nothing |
 | `plan <install or remove as above>` | prints what the call would do and runs nothing |
 | `follow <run>` | prints a run's lines from its first and follows it to its end |
 
@@ -141,10 +142,10 @@ collection with `-c local`.
   them. Porelo, the filter and `porelo-host-collection` stay.
 - **A set-up left standing is taken out by hand** with `remove --with-setup`.
 
-- **`plan` and `follow` need no root**: `plan` runs as any account, `follow` as an administrator's own, so the password
-  is asked once, for the action itself. An account the run's file or the action is not for is refused with 77 and one
-  line `{"v": 1, "state": "refused", "msg": "<why>"}`: every action but these two run by anyone but root, and `follow`
-  by an account outside the group `sudo`.
+- **`plan`, `features` and `follow` need no root**: `plan` and `features` run as any account, `follow` as an
+  administrator's own, so the password is asked once, for the action itself. An account the run's file or the action is
+  not for is refused with 77 and one line `{"v": 1, "state": "refused", "msg": "<why>"}`: every other action run by
+  anyone but root, and `follow` by an account outside the group `sudo`.
 - **`--detach`** before the action starts it in the background and prints only its first line, which names the run.
 - **Its standard output is the lines of [What a program reads](lines.md)**, UTF-8, one JSON object per line. The first
   line names the run, its process and its call, `{"v": 1, "state": "run", "run": "<run>", "pid": <pid>, "start":
@@ -180,6 +181,47 @@ collection with `-c local`.
 | 69 | a lock could not be checked; nothing was removed |
 | 75 | a feature is held; nothing was removed, and the lines name every holder and why |
 | 77 | refused to this account; nothing ran |
+
+## What `features` says
+
+`features` prints one line and exits 0. It runs no Ansible, so a program may ask it every few seconds.
+
+    {"v": 1, "state": "features", "kind": "local", "setup": "installed", "features": [{"feature": "kvm", "state": "installed", "before": true, "missing": []}, ...]}
+
+`kind` is `minimal`, `local` or `host`, `setup` is `installed`, `partial` or `absent`, and all five features stand in
+the order `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
+
+| `state` | When |
+|---|---|
+| `installed` | its record says so, or all of it stood here before Porelo |
+| `installing`, `removing` | its record says so and a run holds the installation lock |
+| `partial` with `stopped` | its record says `installing` or `removing`, which `stopped` names, and no run holds the lock |
+| `partial` without `stopped` | it has no record, and some of it stands; `missing` names what does not, in words for a person |
+| `absent` | it has no record, and nothing of its own stands |
+| `unread` | its state cannot be known; `msg` says why |
+
+- **`before`** is true when every part of the feature stood here before Porelo. Only `kvm` can read so: the other
+  features have parts only Porelo makes, and the filter's package is Porelo's own.
+- **Parts several features share**, such as podman, do not make a feature `partial` on their own, and neither do
+  packages the set-up added.
+- **Only a homeserver of the package `porelo-matrix-homeserver` in the person's account counts** as a part of `matrix`.
+  Any other homeserver is neither reported nor touched.
+
+## What stood before Porelo
+
+Before an install changes a feature, the entry keeps what stands of it in `/var/lib/porelo-host/before/<feature>.json`,
+which no other program reads. A removal leaves that and says so in a `note` line.
+
+| | `install` | `remove` |
+|---|---|---|
+| **KVM, whole** | changes nothing; under `vm-pool` it gets a record and a lock, and `before` stays true | changes nothing; with `vm-pool` its record and lock go, and libvirt runs on |
+| **KVM, in part** | adds the missing parts | takes out what was added |
+| **the person's own homeserver** | puts the gate, its group and the settings over it, and keeps its accounts, rooms and messages | takes the gate and its settings off and starts it as it was |
+
+- **A person's homeserver stays in the person's account**: no account `porelo-matrix` is made, and its own port stays
+  open on loopback beside the gate. The gate then admits that person alone.
+- **This needs a Matrix transport whose `gate --prepare` knows `--adopt`.** With an older one the install stops before
+  it changes the homeserver and names the package to update.
 
 ## The inventory, version 3
 

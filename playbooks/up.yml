@@ -224,6 +224,8 @@
       vars:
         __base_feature: matrix
         __base_feature_state: installing
+        # A person's own homeserver is in use while its gate comes, and the adapter asks for the lock from then on.
+        __base_feature_lock_first: "{{ matrix_standing | default(false) | bool }}"
       when: "'matrix' in __porelo_host_changing"
 
     - name: Run the host's Matrix homeserver

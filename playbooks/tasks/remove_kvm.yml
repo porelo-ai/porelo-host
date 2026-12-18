@@ -1,29 +1,36 @@
 ---
 # KVM taken out: libvirt stopped and disabled, refused while any libvirt domain exists, the pool's included.
 # A removal that stopped halfway left libvirt off; it is started again to be asked, and stopped below.
-- name: Start libvirt to ask it for its domains
-  ansible.builtin.systemd_service:
-    name: libvirtd
-    state: started
-  register: __porelo_host_kvm_started
-  failed_when: >-
-    __porelo_host_kvm_started.failed and 'Could not find the requested service' not in __porelo_host_kvm_started.msg
-  changed_when: false
+# One that ran before Porelo keeps running, with every domain of the person's.
+- name: Read whether libvirt ran here before Porelo
+  ansible.builtin.include_tasks: standing_kvm.yml
 
-- name: Read which libvirt domains exist
-  ansible.builtin.command:
-    argv: [virsh, -c, "qemu:///system", list, --all, --name]
-    removes: /usr/sbin/libvirtd
-  register: __porelo_host_kvm_domains
-  changed_when: false
+- name: Ask libvirt for its domains, unless it stays
+  when: not __porelo_host_kvm_stays
+  block:
+    - name: Start libvirt to ask it for its domains
+      ansible.builtin.systemd_service:
+        name: libvirtd
+        state: started
+      register: __porelo_host_kvm_started
+      failed_when: >-
+        __porelo_host_kvm_started.failed and 'Could not find the requested service' not in __porelo_host_kvm_started.msg
+      changed_when: false
 
-- name: Stop while any libvirt domain exists
-  ansible.builtin.assert:
-    that: __porelo_host_kvm_domains.stdout_lines | default([]) | select | list | length == 0
-    fail_msg: >-
-      KVM is not taken out while libvirt domains exist:
-      {{ __porelo_host_kvm_domains.stdout_lines | select | join(', ') }}; take the VM pool out first
-    quiet: true
+    - name: Read which libvirt domains exist
+      ansible.builtin.command:
+        argv: [virsh, -c, "qemu:///system", list, --all, --name]
+        removes: /usr/sbin/libvirtd
+      register: __porelo_host_kvm_domains
+      changed_when: false
+
+    - name: Stop while any libvirt domain exists
+      ansible.builtin.assert:
+        that: __porelo_host_kvm_domains.stdout_lines | default([]) | select | list | length == 0
+        fail_msg: >-
+          KVM is not taken out while libvirt domains exist:
+          {{ __porelo_host_kvm_domains.stdout_lines | select | join(', ') }}; take the VM pool out first
+        quiet: true
 
 - name: Record that the kvm feature is being taken out
   ansible.builtin.include_role:
@@ -37,6 +44,7 @@
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: kvm_down
+  when: not __porelo_host_kvm_stays
 
 - name: Take the kvm feature's lock file and record away
   ansible.builtin.include_role:

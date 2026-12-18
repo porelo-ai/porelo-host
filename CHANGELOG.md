@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   takes the Matrix port away first, then the recorded memberships and groups, and last the recorded packages nothing
   else on the machine needs. `up` and `remove` stop before anything changes when `/etc/porelo-host/local.json` names
   another person.
+- The root entry's `features` says without root and without Ansible how each feature stands: installed, partial with
+  what is missing, stopped halfway, or there before Porelo. An install leaves a KVM that already stood as it is and
+  puts the Matrix gate over a homeserver the person already runs from `porelo-matrix-homeserver`, keeping its rooms; a
+  removal takes out only what the install added (`doc/installation.md`).
 - `porelo-host-collection` packs the collection with its root entry `/usr/libexec/porelo-host/installation` and a
   polkit action for that path alone, and depends on porelo and python3. The first feature's `install ... --person`
   brings `ansible-core` without its recommendations and the set-up; every other `install` and `remove` changes the

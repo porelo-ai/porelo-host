@@ -10,10 +10,37 @@ ROOT = Path(__file__).resolve().parents[3]
 ROLE = ROOT / "roles/matrix"
 
 
+def included(part):
+    """The tasks of a part, each further part in place of its include."""
+    for item in yaml.safe_load((ROLE / "tasks" / part).read_text()):
+        further = item.get("ansible.builtin.include_tasks")
+        yield from included(further.rsplit("/", 1)[1]) if further else [item]
+
+
 def tasks():
     """Every task of the role's up, in the order main.yml includes its parts."""
-    parts = [item["ansible.builtin.include_tasks"] for item in yaml.safe_load((ROLE / "tasks/main.yml").read_text())]
-    return [task for part in parts for task in yaml.safe_load((ROLE / "tasks" / part.rsplit("/", 1)[1]).read_text())]
+    return list(included("main.yml"))
+
+
+def prepare_command(standing):
+    """The gate's preparation as the role calls it, over a homeserver of its own or a person's standing one."""
+    text = yaml.safe_load((ROLE / "vars/main.yml").read_text())["__matrix_prepare_command"]
+    expression = text.strip().removeprefix("{{").removesuffix("}}")
+    return jinja2.Environment().compile_expression(expression)(matrix_transport_command="a", matrix_standing=standing)
+
+
+# Without --adopt the adapter refuses a server with accounts; with it a server of its own would open a port.
+def test_only_a_standing_homeserver_is_adopted():
+    assert prepare_command(False) == ["a", "gate", "--prepare"]
+    assert prepare_command(True) == ["a", "gate", "--prepare", "--adopt"]
+
+
+# In a person's own home nothing is written with root's rights: a link there would lead them anywhere.
+def test_a_standing_homeserver_is_given_back_as_its_person():
+    item = next(item for item in yaml.safe_load((ROLE / "tasks/down_standing.yml").read_text()) if "block" in item)
+    assert item["become"] is True and item["become_user"] == "{{ matrix_account }}"
+    text = (ROLE / "tasks/down_standing.yml").read_text()
+    assert "podman" not in text and "ansible.builtin.user" not in text
 
 
 def test_gate_socket_and_service_keep_the_peer_boundary():
@@ -52,7 +79,7 @@ def test_prepare_precedes_start_and_socket_units_are_installed():
     prepare_index, prepare = next(
         (i, t)
         for i, t in enumerate(entries)
-        if t.get("ansible.builtin.command", {}).get("argv") == ["{{ matrix_transport_command }}", "gate", "--prepare"]
+        if t.get("ansible.builtin.command", {}).get("argv") == "{{ __matrix_prepare_command }}"
     )
     start_index = next(
         i
@@ -139,7 +166,7 @@ def test_gate_gets_its_administrator_once_the_homeserver_answers():
     admin = next(i for i, t in enumerate(entries) if "admin-token" in str(t.get("ansible.builtin.command", {})))
     assert admin > started
     task = entries[admin]
-    assert task["ansible.builtin.command"]["argv"][1:] == ["gate", "--prepare"]
+    assert task["ansible.builtin.command"]["argv"] == "{{ __matrix_prepare_command }}"
     assert task["ansible.builtin.command"]["creates"] == "{{ __matrix_dir }}/gate/admin-token"
     retries = jinja2.Environment().from_string(task["retries"]).render(__porelo_host_limits={"machines": "1.0"})
     assert "administrator" in task["until"] and int(retries) >= 10

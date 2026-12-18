@@ -42,14 +42,14 @@
     owner: "{{ __base_feature_owner | default(omit, true) }}"
     group: "{{ __base_feature_owner | default(omit, true) }}"
     mode: "0644"
-  when: __base_feature_state == 'installed'
+  when: __base_feature_state == 'installed' or __base_feature_lock_first | default(false)
 
 - name: feature | Make the feature's lock file and its holders' directory now
   ansible.builtin.command:
     argv: [systemd-tmpfiles, --create, "{{ __base_feature_tmpfiles }}"]
   changed_when: false
   when:
-    - __base_feature_state == 'installed'
+    - __base_feature_state == 'installed' or __base_feature_lock_first | default(false)
     - __base_feature_tmpfiles_create | bool
 
 - name: feature | Record the feature's state

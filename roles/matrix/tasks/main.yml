@@ -5,9 +5,11 @@
 
 - name: Remove the homeserver's old TCP and registration settings
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/legacy.yml"
+  when: not matrix_standing
 
 - name: Give the host and the homeserver their names
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/names.yml"
+  when: not matrix_standing
 
 - name: Set up and start the homeserver
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/homeserver.yml"

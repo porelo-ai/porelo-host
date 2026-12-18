@@ -196,6 +196,26 @@
       vars:
         verify_unneeded: "{{ verify_plan_last.stdout_lines | last | from_json }}"
 
+    # The channel goes with the set-up; the side effect installs them as a person of their own accord would have.
+    - name: Make the folder for the Matrix packages
+      ansible.builtin.file:
+        path: /root/matrix-packages
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Keep the Matrix packages for a homeserver of the person's own
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          exec </dev/null
+          . /usr/local/lib/porelo-fetch/pinned.sh
+          pinned_retry "apt-get download" apt-get download -qq porelo-matrix-homeserver porelo-message-transport-matrix
+        chdir: /root/matrix-packages
+        executable: /bin/bash
+      changed_when: true
+
     - name: Take Matrix and the set-up out through the root entry
       ansible.builtin.command:
         argv: [/usr/libexec/porelo-host/installation, remove, matrix, --with-setup]

@@ -1,53 +1,8 @@
 ---
-- name: Make the homeserver's configuration directories
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: directory
-    owner: "{{ matrix_account }}"
-    group: "{{ matrix_account }}"
-    mode: "0700"
-  loop:
-    - "{{ __matrix_home }}/.config"
-    - "{{ __matrix_home }}/.config/porelo"
-    - "{{ __matrix_dir }}"
-
-- name: Remove the homeserver's TCP and TLS settings
-  ansible.builtin.lineinfile:
-    path: "{{ __matrix_conf }}"
-    regexp: '^(PORELO_MATRIX_PUBLISH|port|address|tls_.*)\s*='
-    state: absent
-  become: true
-  become_user: "{{ matrix_account }}"
-  notify: Restart the Matrix homeserver
-
-# In gate mode the transport starts Tuwunel on its own socket and drops the TCP port; the host sets the mode alone.
-- name: Set the homeserver's gate mode and server name
-  ansible.builtin.lineinfile:
-    path: "{{ __matrix_conf }}"
-    regexp: '^{{ item.key }}\s*='
-    line: "{{ item.key }}={{ item.value }}"
-    create: true
-    owner: "{{ matrix_account }}"
-    group: "{{ matrix_account }}"
-    mode: "0600"
-  loop:
-    - {key: PORELO_MATRIX_GATE, value: 1}
-    - {key: PORELO_MATRIX_SERVER_NAME, value: "{{ matrix_name }}"}
-  loop_control:
-    label: "{{ item.key }}"
-  become: true
-  become_user: "{{ matrix_account }}"
-  notify: Restart the Matrix homeserver
-
-- name: Remove the homeserver's old TLS files
-  ansible.builtin.file:
-    path: "{{ item }}"
-    state: absent
-  become: true
-  become_user: "{{ matrix_account }}"
-  loop:
-    - "{{ __matrix_dir }}/tls"
-    - "{{ __matrix_dir }}/ca.crt"
+# A standing homeserver has its settings, and the adapter adds the gate's two lines alone.
+- name: Configure a homeserver of its own account
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/settings.yml"
+  when: not matrix_standing
 
 - name: Remove the host admin's old Matrix token
   ansible.builtin.file:
@@ -56,12 +11,23 @@
 
 - name: Prepare the Matrix gate once after the homeserver unit is installed
   ansible.builtin.command:
-    argv: ["{{ matrix_transport_command }}", gate, --prepare]
+    argv: "{{ __matrix_prepare_command }}"
     creates: "{{ __matrix_dir }}/gate.prepared"
   become: true
   become_user: "{{ matrix_account }}"
   environment: "{{ __matrix_environment }}"
   register: __matrix_prepare
+  failed_when: __matrix_prepare is failed and __matrix_prepare.rc | default(1) != 64
+  # One that runs already takes the gate's settings at its next start.
+  notify: Restart the Matrix homeserver
+
+# It refuses a call it does not know before it changes anything.
+- name: Stop on a Matrix transport too old for this installation
+  ansible.builtin.fail:
+    msg: >-
+      the installed porelo-message-transport-matrix does not know {{ __matrix_prepare_command[1:] | join(' ') }}:
+      update it with apt, then install again; {{ __matrix_prepare.stderr | default('') | trim }}
+  when: __matrix_prepare.rc | default(0) == 64
 
 - name: Enable and start the Matrix homeserver
   ansible.builtin.systemd_service:

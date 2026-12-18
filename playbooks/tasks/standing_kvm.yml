@@ -1,0 +1,13 @@
+---
+# What the installation's root entry kept of KVM before it installed the rest (doc/installation.md).
+- name: Read what stood of KVM before Porelo
+  ansible.builtin.slurp:
+    src: "{{ __base_feature_root | default('') }}/var/lib/porelo-host/before/kvm.json"
+  register: __porelo_host_kvm_before
+  failed_when: __porelo_host_kvm_before.failed and 'not found' not in __porelo_host_kvm_before.msg
+
+- name: Keep whether libvirt ran at every boot before Porelo
+  ansible.builtin.set_fact:
+    __porelo_host_kvm_stays: >-
+      {{ __porelo_host_kvm_before.content is defined
+         and (__porelo_host_kvm_before.content | b64decode | from_json).libvirt }}

@@ -31,6 +31,10 @@ it, and after the gate gives the person's login (`porelo_host_person`) its Matri
 Matrix feature is removed alone. The transport's package must ship the template pair `porelo-matrix-client@.socket`
 and `porelo-matrix-client@.service`.
 
+With `matrix_standing` the role puts the gate over a homeserver that already runs in the person's account, named by
+`matrix_account`: it makes no account, calls `gate --prepare --adopt` before and after the restart into gate mode, and
+`tasks_from: down` takes the gate off again and leaves the homeserver, its data and the account.
+
 ## Requirements
 
 Ubuntu 26.04, run as root on the host itself (`-c local`), after Porelo's apt repository is configured. The installed
@@ -45,6 +49,10 @@ the host's summary forwards to.
 | `matrix_name` | `matrix.{{ porelo_host_name }}.porelo.internal` | The homeserver's server name. |
 | `matrix_transport_command` | `/usr/libexec/porelo/adapters/matrix/adapter` | The transport command used for gate preparation and for its `describe`, whose socket the host's summary names. The gate unit runs the adapter at its package's fixed path. |
 | `matrix_client_port` | `8448` | The port a person's machine forwards to the gate's socket, named in the host's summary. |
+| `matrix_standing` | `false` | Whether the homeserver stood in `matrix_account` before Porelo. |
+| `matrix_standing_enabled` | `true` | Whether its unit was enabled before; a removal restores that. |
+| `matrix_standing_running` | `true` | Whether it ran before; a removal restores that. |
+| `matrix_standing_linger` | `true` | Whether the account had linger before; a removal restores that. |
 
 ## License
 

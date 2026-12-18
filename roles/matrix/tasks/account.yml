@@ -2,8 +2,9 @@
 - name: Make the homeserver's account
   ansible.builtin.user:
     name: "{{ matrix_account }}"
-    shell: /usr/sbin/nologin
-    create_home: true
+    # A person's own account is read here and never changed.
+    shell: "{{ omit if matrix_standing else '/usr/sbin/nologin' }}"
+    create_home: "{{ not matrix_standing }}"
   register: __matrix_user
 
 - name: Give the homeserver's account its linger

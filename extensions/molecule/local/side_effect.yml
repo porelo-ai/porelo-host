@@ -1,0 +1,20 @@
+---
+# Installs once more on the same machine, now with KVM and a homeserver of the person's own on it.
+- name: Install over what the person already runs
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Install over the person's own KVM and homeserver, and take the installation out again
+      ansible.builtin.script:
+        cmd: files/standing.sh molperson /root/matrix-packages
+        executable: /bin/bash
+      register: side_effect_standing
+      changed_when: true
+      failed_when: false
+
+    - name: Assert that nothing of the person's own was changed
+      ansible.builtin.assert:
+        that: side_effect_standing.rc == 0
+        fail_msg: "{{ side_effect_standing.stdout_lines }} {{ side_effect_standing.stderr }}"
+        success_msg: "{{ side_effect_standing.stdout_lines }}"

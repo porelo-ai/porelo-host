@@ -1,5 +1,6 @@
 """Guard the fixed root command against caller input, code injection and lost run output."""
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -300,6 +301,9 @@ def inventory_vars(machine):
         ["follow", "echo marker"],
         ["follow", "a", "extra"],
         ["remove", "matrix", "--detach"],
+        ["features", "matrix"],
+        ["plan", "features"],
+        ["--detach", "features"],
     ],
 )
 def test_invalid_argv_runs_nothing(entry, machine, argv):
@@ -696,7 +700,9 @@ def test_kept_settings_another_account_may_write_are_refused(entry, machine):
 def test_a_login_the_playbooks_refuse_is_refused_before_anything_changes(entry, machine, monkeypatch):
     import types
 
-    monkeypatch.setattr(entry.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000))
+    monkeypatch.setattr(
+        entry.pwd, "getpwnam", lambda name: types.SimpleNamespace(pw_uid=1000, pw_dir="/home/echo-marker")
+    )
     fresh(machine)
     code, lines, _unused = ask(entry, machine, ["install", "matrix", "--person", "Example.Person"])
     assert code == 64 and [line["state"] for line in lines] == ["refused"]
@@ -1103,3 +1109,258 @@ def test_the_steps_of_one_feature_stand_together_in_the_plan(entry, machine):
         feature(machine, name)
     _unused, lines, _errors = ask(entry, machine, ["plan", "remove", "matrix", "forge"])
     assert parts(lines) == ["forge", "forge", "matrix"]
+
+
+KVM = ("qemu-system-x86", "libvirt-daemon-system", "libvirt-clients")
+
+
+def kvm(machine, *packages):
+    """KVM's packages as a person installed them, with libvirt on at every boot and the processor's virtualization."""
+    standing(machine, "porelo", "porelo-message-sluice-filter", *packages)
+    put(machine, "etc/systemd/system/multi-user.target.wants/libvirtd.service")
+    put(machine, "dev/kvm")
+
+
+def put(machine, name, text=""):
+    path = machine / name
+    for directory in reversed([path.parent, *path.parent.parents]):
+        if machine in directory.parents and not directory.exists():
+            directory.mkdir(mode=0o755)
+    path.write_text(text)
+    return path
+
+
+def person(machine):
+    """The installation is the login's that runs the tests, whose home lies under the machine's root."""
+    (machine / "etc/porelo-host/inventory.json").write_text(
+        json.dumps({"porelo_host_installation": "local", "porelo_host_person": LOGIN})
+    )
+    return machine / pwd.getpwnam(LOGIN).pw_dir.lstrip("/")
+
+
+def server(machine):
+    """A homeserver of Porelo's package in the person's own account, with its database."""
+    home = person(machine).relative_to(machine)
+    put(machine, f"{home}/.config/systemd/user/default.target.wants/porelo-matrix-homeserver.service")
+    put(machine, f"{home}/.local/share/containers/storage/volumes/porelo-matrix-homeserver/_data/echo-marker")
+    uid = pwd.getpwnam(LOGIN).pw_uid
+    units = f"sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
+    put(machine, f"{units}/porelo-matrix-homeserver.service/cgroup.procs")
+
+
+def state(entry, machine, name):
+    code, lines, errors = ask(entry, machine, ["features"], STRANGER)
+    assert code == 0 and len(lines) == 1, (lines, errors)
+    assert [item["feature"] for item in lines[0]["features"]] == ["matrix", "forge", "kvm", "vm-pool", "filter"]
+    return next(item for item in lines[0]["features"] if item["feature"] == name)
+
+
+def notes(lines):
+    return [line["msg"] for line in lines if line["state"] == "note"]
+
+
+def stood(machine, name):
+    path = machine / f"var/lib/porelo-host/before/{name}.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+# A window that offers to install what stands, or to take out what Porelo did not bring, harms the person's machine.
+def test_kvm_that_stands_without_porelo_reads_installed_and_before(entry, machine):
+    assert state(entry, machine, "kvm") == {"feature": "kvm", "state": "absent", "before": False, "missing": []}
+    kvm(machine, *KVM)
+    assert state(entry, machine, "kvm") == {"feature": "kvm", "state": "installed", "before": True, "missing": []}
+
+
+def test_kvm_in_part_names_what_is_missing(entry, machine):
+    standing(machine, "porelo", "qemu-system-x86")
+    item = state(entry, machine, "kvm")
+    assert item["state"] == "partial" and item["before"] is False and "stopped" not in item
+    assert len(item["missing"]) == 4 and not any("qemu" in words for words in item["missing"])
+
+
+# The processor's virtualization is on nearly every machine: alone it is no KVM.
+def test_the_kvm_device_alone_is_no_feature(entry, machine):
+    put(machine, "dev/kvm")
+    assert state(entry, machine, "kvm")["state"] == "absent"
+
+
+# KVM taken out leaves its packages until the set-up goes: the set-up's own are no part that stood before.
+def test_packages_the_set_up_added_are_no_sign_of_a_feature(entry, machine):
+    standing(machine, "porelo", *KVM)
+    added(machine, packages=KVM)
+    assert state(entry, machine, "kvm")["state"] == "absent"
+
+
+def test_features_needs_no_set_up_and_no_ansible(entry, machine):
+    fresh(machine)
+    code, lines, _unused = ask(entry, machine, ["features"], STRANGER)
+    assert code == 0 and lines[0]["kind"] == "minimal" and lines[0]["setup"] == "absent"
+    assert [item["state"] for item in lines[0]["features"]] == ["absent"] * 4 + ["installed"]
+    assert not (machine / "observed.json").exists() and not runs(machine).exists()
+
+
+# An absent feature is installed over; one that cannot be read must never look absent.
+def test_a_record_that_cannot_be_read_gives_unread_for_its_feature_alone(entry, machine):
+    feature(machine, "forge")
+    (machine / "etc/porelo-host/features/matrix.json").write_text("echo marker")
+    item = state(entry, machine, "matrix")
+    assert item["state"] == "unread" and item["msg"]
+    assert state(entry, machine, "forge")["state"] == "installed"
+
+
+@pytest.mark.parametrize("record", ["installing", "removing"])
+def test_a_begun_change_reads_running_under_the_lock_and_stopped_without_it(entry, machine, record):
+    feature(machine, "matrix", record)
+    item = state(entry, machine, "matrix")
+    assert item["state"] == "partial" and item["stopped"] == record
+    with put(machine, "run/porelo-host/installation.lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert state(entry, machine, "matrix")["state"] == record
+
+
+def test_installing_and_removing_kvm_that_stood_before_changes_nothing(entry, machine):
+    kvm(machine, *KVM)
+    for action in ("install", "remove"):
+        code, lines, errors = ask(entry, machine, [action, "kvm"])
+        assert code == 0, (lines, errors)
+        assert len(notes(lines)) == 1 and "before Porelo" in notes(lines)[0]
+        assert parts(lines) == [] and lines[-1]["state"] == "end"
+    assert not (machine / "observed.json").exists() and apt(machine) == []
+
+
+# The VM pool needs KVM's lock: it gets a record for that time alone, and KVM stays when the pool goes.
+def test_the_pool_takes_kvm_that_stood_before_and_leaves_it(entry, machine):
+    kvm(machine, *KVM)
+    feature(machine, "forge")
+    code, lines, errors = ask(entry, machine, ["install", "vm-pool"])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_changing"] == ["kvm", "vm-pool"]
+    assert stood(machine, "kvm")["whole"] is True
+    feature(machine, "kvm")
+    feature(machine, "vm-pool")
+    assert state(entry, machine, "kvm") == {"feature": "kvm", "state": "installed", "before": True, "missing": []}
+    code, lines, errors = ask(entry, machine, ["remove", "kvm"])
+    assert code == 0 and parts(lines) == [] and "before Porelo" in notes(lines)[0], (lines, errors)
+    code, lines, errors = ask(entry, machine, ["remove", "vm-pool"])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_features"] == ["kvm", "vm-pool"]
+    assert set(parts(lines)) == {"vm-pool"}
+    assert stood(machine, "kvm") is None
+
+
+def test_the_forge_removed_beside_the_pool_is_still_refused(entry, machine):
+    for name in ("forge", "kvm", "vm-pool"):
+        feature(machine, name)
+    code, lines, _unused = ask(entry, machine, ["remove", "forge"])
+    assert code == 1 and "vm-pool" in lines[-1]["msg"]
+
+
+# A run that stopped halfway brought parts itself: read again, they would look as if they had stood before.
+def test_what_stood_is_kept_once_and_not_read_again_by_a_second_try(entry, machine):
+    standing(machine, "porelo", "qemu-system-x86")
+    playbook(machine, "    raise SystemExit(2)")
+    assert ask(entry, machine, ["install", "kvm"])[0] == 1
+    first = stood(machine, "kvm")
+    assert first["whole"] is False and first["parts"] == ["the package qemu-system-x86"]
+    feature(machine, "kvm", "installing")
+    kvm(machine, *KVM)
+    playbook(machine)
+    assert ask(entry, machine, ["install", "kvm"])[0] == 0
+    assert stood(machine, "kvm") == first
+
+
+def test_a_removal_names_what_stays_and_forgets_it(entry, machine):
+    standing(machine, "porelo", "qemu-system-x86")
+    assert ask(entry, machine, ["install", "kvm"])[0] == 0
+    feature(machine, "kvm")
+    code, lines, _unused = ask(entry, machine, ["remove", "kvm"])
+    assert code == 0 and "qemu-system-x86" in notes(lines)[0]
+    assert stood(machine, "kvm") is None
+
+
+# The person's rooms lie in that homeserver: an install beside it, or a removal that deletes it, loses them.
+def test_a_persons_own_homeserver_is_taken_over_and_given_back(entry, machine):
+    server(machine)
+    item = state(entry, machine, "matrix")
+    assert item["state"] == "partial" and item["before"] is False and "stopped" not in item and item["missing"]
+    code, lines, errors = ask(entry, machine, ["install", "matrix"])
+    assert code == 0, (lines, errors)
+    given = inventory_vars(machine)
+    assert given["matrix_account"] == LOGIN and given["matrix_standing"] is True
+    kept = stood(machine, "matrix")
+    assert kept["account"] == LOGIN and kept["enabled"] is True and kept["linger"] is False
+    assert kept["running"] is True and kept["parts"] == ["a Matrix homeserver of Porelo's package"]
+    feature(machine, "matrix")
+    for argv in (["install", "matrix"], ["remove", "matrix"]):
+        (machine / "observed.json").unlink()
+        code, lines, errors = ask(entry, machine, argv)
+        assert code == 0, (lines, errors)
+        assert inventory_vars(machine)["matrix_account"] == LOGIN
+        assert inventory_vars(machine)["matrix_standing"] is True
+    assert "homeserver" in notes(lines)[0]
+    plan = next(line for line in lines if line["state"] == "plan")["steps"]
+    assert "Stopping" not in next(step for step in plan if step["part"] == "matrix")["text"]
+
+
+# Started by hand and not at every boot, it ran all the same: stopped by the removal, the person's rooms are away.
+def test_a_homeserver_started_by_hand_is_given_back_running(entry, machine):
+    server(machine)
+    home = person(machine)
+    (home / ".config/systemd/user/default.target.wants/porelo-matrix-homeserver.service").unlink()
+    assert ask(entry, machine, ["install", "matrix"])[0] == 0
+    feature(machine, "matrix")
+    assert ask(entry, machine, ["remove", "matrix"])[0] == 0
+    given = inventory_vars(machine)
+    assert given["matrix_standing_enabled"] is False and given["matrix_standing_running"] is True
+
+
+# What an earlier forge left is Porelo's own: said to stay, the person would take the removal for failed.
+def test_a_rest_of_porelos_own_is_not_kept_as_the_persons(entry, machine):
+    put(machine, "etc/systemd/system/porelo-forge-web.socket")
+    assert ask(entry, machine, ["install", "forge"])[0] == 0
+    assert stood(machine, "forge") is None
+
+
+# porelo's reader asks every few seconds: settings it cannot read must not look like a machine with no feature.
+def test_settings_that_cannot_be_read_give_unread_for_every_feature(entry, machine):
+    (machine / "etc/porelo-host/inventory.json").write_text('{"echo marker": 1}')
+    code, lines, errors = ask(entry, machine, ["features"], STRANGER)
+    assert code == 0, (lines, errors)
+    assert {item["state"] for item in lines[0]["features"]} == {"unread"}
+    assert all("echo marker" in item["msg"] for item in lines[0]["features"])
+
+
+def test_a_filter_left_half_installed_reads_partial(entry, machine):
+    standing(machine, "porelo", "porelo-message-sluice-filter=half-configured")
+    item = state(entry, machine, "filter")
+    assert item["state"] == "partial" and item["missing"]
+
+
+def test_a_homeserver_only_partly_there_is_not_taken_out(entry, machine):
+    server(machine)
+    code, lines, _unused = ask(entry, machine, ["remove", "matrix"])
+    assert code == 0 and "stays" in notes(lines)[0]
+    assert not (machine / "observed.json").exists()
+
+
+# A host's homeserver is its own account's: a person's private one there is never taken over.
+def test_a_host_leaves_a_persons_homeserver_alone(entry, machine):
+    server(machine)
+    (machine / "etc/porelo-host/host.yml").write_text("installation: host\n")
+    (machine / "etc/porelo-host/inventory.json").write_text(
+        '{"porelo_host_installation":"host","porelo_host_name":"echo-marker"}'
+    )
+    assert state(entry, machine, "matrix")["state"] == "absent"
+    assert ask(entry, machine, ["install", "matrix"])[0] == 0
+    assert "matrix_account" not in inventory_vars(machine)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_home_that_cannot_be_read_gives_unread_and_never_absent(entry, machine):
+    server(machine)
+    home = machine / pwd.getpwnam(LOGIN).pw_dir.lstrip("/")
+    home.chmod(0)
+    try:
+        assert state(entry, machine, "matrix")["state"] == "unread"
+    finally:
+        home.chmod(0o755)

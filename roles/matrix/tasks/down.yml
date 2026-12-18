@@ -15,6 +15,13 @@
     enabled: false
   when: __matrix_down_gate.stat.exists
 
+# The socket's stop does not wait for them, and one left running would outlast the gate's settings.
+- name: down | Stop the gate's running connections
+  ansible.builtin.command:
+    argv: [systemctl, stop, "porelo-matrix-gate@*.service"]
+  changed_when: false
+  when: __matrix_down_gate.stat.exists
+
 - name: down | Remove the Matrix gate units and admins files
   ansible.builtin.file:
     path: "{{ item }}"
@@ -32,89 +39,10 @@
     marker: "# {mark} porelo-host matrix name"
     state: absent
 
-- name: down | Read whether up made the homeserver's account
-  ansible.builtin.getent:
-    database: passwd
-    key: "{{ matrix_account }}"
-    fail_key: false
+- name: down | Remove the homeserver's own account with all it holds
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_account.yml"
+  when: not matrix_standing
 
-# Its user manager answers only on its bus; a runtime directory without one has no manager to stop the unit.
-- name: down | Read whether the homeserver account's user manager is up
-  ansible.builtin.stat:
-    path: "/run/user/{{ ansible_facts['getent_passwd'][matrix_account][1] }}/bus"
-  register: __matrix_down_runtime
-  when: ansible_facts['getent_passwd'][matrix_account] is not none
-
-- name: down | Read whether the homeserver's user unit is installed
-  ansible.builtin.stat:
-    path: /usr/lib/systemd/user/porelo-matrix-homeserver.service
-  register: __matrix_down_unit
-  when: ansible_facts['getent_passwd'][matrix_account] is not none
-
-- name: down | Stop and disable the Matrix homeserver
-  ansible.builtin.systemd_service:
-    name: porelo-matrix-homeserver.service
-    scope: user
-    state: stopped
-    enabled: false
-  become: true
-  become_user: "{{ matrix_account }}"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][matrix_account][1] }}"
-    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts['getent_passwd'][matrix_account][1] }}/bus"
-  when:
-    - ansible_facts['getent_passwd'][matrix_account] is not none
-    - __matrix_down_runtime.stat.issock | default(false)
-    - __matrix_down_unit.stat.exists | default(false)
-
-# Rootless podman's containers, database volume and user manager must exit before userdel removes the account and home.
-- name: down | Stop the homeserver account's containers, volume, linger and user manager
-  ansible.builtin.shell:
-    cmd: |
-      set -euo pipefail
-      cd /
-      account={{ matrix_account | quote }}
-      uid=$(id -u "$account")
-      [ "$uid" != 0 ]
-      as() { runuser -u "$account" -- env XDG_RUNTIME_DIR=/run/user/$uid \
-                 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"; }
-      changed=
-      if [ -d "/run/user/$uid" ]; then
-          as systemctl --user stop porelo-matrix-homeserver.service \
-              podman.socket 2>/dev/null || true
-          if [ -n "$(as podman ps -aq 2>/dev/null || true)" ]; then
-              as podman rm --all --force > /dev/null
-              changed=yes
-          fi
-          if as podman volume exists porelo-matrix-homeserver 2>/dev/null; then
-              as podman volume rm porelo-matrix-homeserver > /dev/null
-              changed=yes
-          fi
-      fi
-      if [ -e "/var/lib/systemd/linger/$account" ]; then
-          loginctl disable-linger "$account"
-          changed=yes
-      fi
-      systemctl stop "user@$uid.service" 2>/dev/null || true
-      loginctl terminate-user "$account" 2>/dev/null || true
-      for _ in $(seq 1 {{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}); do
-          ps -u "$uid" > /dev/null 2>&1 || break
-          sleep 0.2
-      done
-      echo "${changed:-unchanged}"
-    executable: /bin/bash
-  when: ansible_facts['getent_passwd'][matrix_account] is not none
-  register: __matrix_down_cleanup
-  changed_when: __matrix_down_cleanup.stdout == 'yes'
-
-- name: down | Remove the homeserver's account and its home
-  ansible.builtin.user:
-    name: "{{ matrix_account }}"
-    state: absent
-    remove: true
-  when: ansible_facts['getent_passwd'][matrix_account] is not none
-
-- name: down | Remove any leftover linger file of the homeserver's account
-  ansible.builtin.file:
-    path: "/var/lib/systemd/linger/{{ matrix_account }}"
-    state: absent
+- name: down | Give a homeserver that stood before back as it was
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_standing.yml"
+  when: matrix_standing

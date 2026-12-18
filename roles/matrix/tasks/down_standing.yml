@@ -1,0 +1,43 @@
+---
+# The gate taken off a homeserver that stood in a person's own account before. Everything in that home is changed as the
+# person, so a link there leads no further than their own rights. Its database, accounts, port and name stay.
+- name: down_standing | Read the account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ matrix_account }}"
+    fail_key: false
+
+- name: down_standing | Give the homeserver back
+  when: ansible_facts['getent_passwd'][matrix_account] is not none
+  become: true
+  become_user: "{{ matrix_account }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['getent_passwd'][matrix_account][1] }}"
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts['getent_passwd'][matrix_account][1] }}/bus"
+  vars:
+    __matrix_down_dir: "{{ ansible_facts['getent_passwd'][matrix_account][4] }}/.config/porelo/matrix"
+  block:
+    - name: down_standing | Take the gate's settings out of the homeserver's
+      ansible.builtin.lineinfile:
+        path: "{{ __matrix_down_dir }}/homeserver.conf"
+        regexp: '^\s*(PORELO_MATRIX_GATE|PORELO_MATRIX_INNER_PORT)\s*='
+        state: absent
+
+    - name: down_standing | Start the homeserver again without its gate, as it ran before
+      ansible.builtin.systemd_service:
+        name: porelo-matrix-homeserver.service
+        scope: user
+        state: "{{ 'restarted' if matrix_standing_running else 'stopped' }}"
+        enabled: "{{ matrix_standing_enabled }}"
+
+    - name: down_standing | Remove the gate's own files
+      ansible.builtin.file:
+        path: "{{ __matrix_down_dir }}/{{ item }}"
+        state: absent
+      loop: [gate, gate.prepared]
+
+- name: down_standing | Take the linger back the installation gave
+  ansible.builtin.command:
+    argv: [loginctl, disable-linger, "{{ matrix_account }}"]
+    removes: "/var/lib/systemd/linger/{{ matrix_account }}"
+  when: not matrix_standing_linger

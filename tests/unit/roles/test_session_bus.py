@@ -27,7 +27,8 @@ def test_every_runtime_the_roles_set_names_its_session_bus_beside_it():
         "forge/tasks/down.yml",
         "forge/tasks/register.yml",
         "forge/vars/main.yml",
-        "matrix/tasks/down.yml",
+        "matrix/tasks/down_account.yml",
+        "matrix/tasks/down_standing.yml",
         "matrix/vars/main.yml",
         "measure/files/porelo_host_measure/developers.py",
         "porelo/vars/main.yml",
@@ -63,7 +64,7 @@ def test_the_roles_wait_for_each_service_accounts_bus_before_its_containers():
 
 def test_matrix_down_stops_the_homeserver_unit_only_through_a_running_manager():
     """Prevent down from failing at systemctl --user where a runtime directory has no user manager behind it."""
-    tasks = yaml.safe_load((ROLES / "matrix/tasks/down.yml").read_text())
+    tasks = yaml.safe_load((ROLES / "matrix/tasks/down_account.yml").read_text())
     probe = next(item for item in tasks if item.get("register") == "__matrix_down_runtime")
     assert probe["ansible.builtin.stat"]["path"].endswith("/bus")
     stop = next(item for item in tasks if "__matrix_down_runtime.stat.issock | default(false)" in item.get("when", []))

@@ -3,7 +3,7 @@
 # administrator: until the gate has its admin token, it refuses every sign-in and registration.
 - name: Prepare the Matrix gate again for its administrator once the homeserver answers
   ansible.builtin.command:
-    argv: ["{{ matrix_transport_command }}", gate, --prepare]
+    argv: "{{ __matrix_prepare_command }}"
     creates: "{{ __matrix_dir }}/gate/admin-token"
   become: true
   become_user: "{{ matrix_account }}"
@@ -23,7 +23,6 @@
     dest: "{{ __matrix_dir }}/gate.prepared"
     content: "prepared\n"
     owner: "{{ matrix_account }}"
-    group: "{{ matrix_account }}"
     mode: "0600"
   become: true
   become_user: "{{ matrix_account }}"

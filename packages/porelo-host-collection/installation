@@ -54,6 +54,41 @@ LOGIN = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\$?")
 STOPS = {"held": 75, "unchecked": 69, "waiting": 1, "failed": 1}
 ENDS = (0, 1, 64, 69, 75)
+LIBVIRT_WANTED = "etc/systemd/system/multi-user.target.wants/libvirtd.service"
+# What each feature consists of: how a part is looked for, and the words a person reads for it. Only KVM can stand whole
+# before Porelo; every other feature's parts are Porelo's own, and a homeserver is a person's own one of its package.
+PARTS = {
+    "matrix": (
+        ("homeserver", "", "a Matrix homeserver of Porelo's package"),
+        ("file", "etc/systemd/system/porelo-matrix-gate.socket", "the gate in front of the homeserver"),
+        ("group", "porelo-people", "the group porelo-people"),
+        ("file", "etc/porelo-host/local.json", "your port to the gate"),
+    ),
+    "forge": (
+        ("account", "porelo-forge", "the forge's account"),
+        ("account", "porelo-runner", "the account of the forge's runner"),
+        ("file", "etc/systemd/system/porelo-forge-web.socket", "the gate in front of the forge"),
+    ),
+    "kvm": (
+        ("package", "qemu-system-x86", "the package qemu-system-x86"),
+        ("package", "libvirt-daemon-system", "the package libvirt-daemon-system"),
+        ("package", "libvirt-clients", "the package libvirt-clients"),
+        ("file", LIBVIRT_WANTED, "libvirt running at every boot"),
+        ("device", "dev/kvm", "the processor's virtualization, /dev/kvm"),
+    ),
+    "vm-pool": (
+        ("file", "etc/porelo-host/pool/pool.json", "the pool's virtual machines"),
+        ("file", "etc/systemd/system/porelo-pool-revert.service", "the pool's revert at every boot"),
+    ),
+    FILTER: (("package", FILTER_PACKAGE, "the message filter's package"),),
+}
+# Parts every machine may have without the feature: alone they are no sign of it.
+SHARED = {"group", "device"}
+WHOLE = {"kvm"}
+WORDS = {"matrix": "Matrix", "forge": "The forge", "kvm": "KVM", "vm-pool": "The VM pool", FILTER: "The message filter"}
+VOLUME = ".local/share/containers/storage/volumes/porelo-matrix-homeserver"
+SERVER_UNIT = "porelo-matrix-homeserver.service"
+SERVER_WANTED = ".config/systemd/user/default.target.wants/" + SERVER_UNIT
 # The entry's own steps, which Ansible cannot take: Ansible itself, and the filter, which must need no set-up.
 ANSIBLE_IN = {"task": "Install ansible-core", "text": "Installing Ansible", "seconds": 20, "part": "setup"}
 FILTER_IN = {
@@ -83,6 +118,9 @@ HOST_SETUP = "This machine is a host: its set-up goes with host down, not with a
 Call = namedtuple("Call", "action features person setup unsafe plan detach run argv")
 # What a call comes to: the steps it shows, the stages that take them, and what is said beside them.
 Work = namedtuple("Work", "steps stages notes unneeded")
+# What stands of a feature that the set-up did not add: the words of its parts and of those missing, and of a person's
+# own homeserver its account and how it ran.
+Found = namedtuple("Found", "parts missing account", defaults=(None,))
 
 
 class Refusal(Exception):
@@ -162,6 +200,9 @@ def arguments(argv):
             raise usage("Unknown, missing or repeated feature or flag")
         if FILTER in rest and not unsafe:
             raise usage(FILTER_UNSAFE)
+    elif action == "features":
+        if detach or plan or rest:
+            raise usage("features takes nothing beside it")
     elif action == "follow":
         if detach or plan or len(rest) != 1 or not RUN.fullmatch(rest[0]):
             raise usage("follow takes one run name and no flags")
@@ -273,6 +314,7 @@ class Installation:
         self.collection = self.path("usr/share/porelo-host/collection")
         self.runs = self.path("var/lib/porelo-host/runs")
         self.added = self.path("var/lib/porelo-host/added")
+        self.before = self.path("var/lib/porelo-host/before")
         self.marker = self.path("var/lib/porelo-host/set-up")
         self.lock = None
         self.environment = {
@@ -440,28 +482,222 @@ class Installation:
             raise Refusal(f"{path} names installation {value!r}, neither local nor host")
         return value
 
+    def recorded_state(self, name):
+        """The state a feature's record names, None without one."""
+        path = self.path(f"etc/porelo-host/features/{name}.json")
+        if not os.path.lexists(path):
+            return None
+        self.trusted(path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise Refusal(f"{path.name} holds no object")
+        unknown = sorted(set(data) - {"feature", "state"})
+        if unknown:
+            raise Refusal(f"{path.name} has an unknown key: {unknown[0]}")
+        if data.get("feature") != name:
+            raise Refusal(f"{path.name} names another feature")
+        if data.get("state") not in RECORDED:
+            raise Refusal(f"{path.name} has an unknown state: {data.get('state')}")
+        return data["state"]
+
     def records(self):
         """Each feature that has a record, with the state it names."""
-        records = {}
         directory = self.path("etc/porelo-host/features")
-        if os.path.lexists(directory):
-            self.trusted(directory, directory=True)
-            for path in sorted(directory.iterdir()):
-                self.trusted(path)
-                if path.suffix != ".json" or path.stem not in FEATURES[:-1]:
-                    raise Refusal(f"Unknown feature record: {path.name}")
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(data, dict):
-                    raise Refusal(f"{path.name} holds no object")
-                unknown = sorted(set(data) - {"feature", "state"})
-                if unknown:
-                    raise Refusal(f"{path.name} has an unknown key: {unknown[0]}")
-                if data.get("feature") != path.stem:
-                    raise Refusal(f"{path.name} names another feature")
-                if data.get("state") not in RECORDED:
-                    raise Refusal(f"{path.name} has an unknown state: {data.get('state')}")
-                records[path.stem] = data["state"]
-        return records
+        if not os.path.lexists(directory):
+            return {}
+        self.trusted(directory, directory=True)
+        names = []
+        for path in sorted(directory.iterdir()):
+            if path.suffix != ".json" or path.stem not in FEATURES[:-1]:
+                raise Refusal(f"Unknown feature record: {path.name}")
+            names.append(path.stem)
+        return {name: self.recorded_state(name) for name in names}
+
+    def stood(self, name):
+        """What the entry kept of a feature that stood here in part or whole before its install; None without any."""
+        path = self.before / f"{name}.json"
+        if not os.path.lexists(path):
+            return None
+        self.trusted(path)
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        account = kept.get("account") if isinstance(kept, dict) else None
+        if (
+            not isinstance(kept, dict)
+            or not isinstance(kept.get("whole"), bool)
+            or not isinstance(kept.get("parts"), list)
+            or not all(isinstance(part, str) for part in kept["parts"])
+            or (account is not None and not (isinstance(account, str) and ACCOUNT.fullmatch(account)))
+        ):
+            raise Refusal(f"{path} does not say what stood before")
+        return kept
+
+    @staticmethod
+    def there(path):
+        """Whether a path exists; one that may not be looked at is an error, never a no."""
+        try:
+            os.stat(path, follow_symlinks=False)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        return True
+
+    def home(self, login):
+        return self.path(pwd.getpwnam(login).pw_dir.lstrip("/"))
+
+    def server(self, person):
+        """The account whose own homeserver of Porelo's package holds a database: the installation's person's, the
+        caller's, or for root, who names nobody, any ordinary account's."""
+        if person is None:
+            caller = os.geteuid() if self.root == Path("/") else None
+            people = [
+                account.pw_name
+                for account in pwd.getpwall()
+                if account.pw_uid == caller or caller == 0 and 1000 <= account.pw_uid < 60000
+            ]
+        else:
+            people = [person]
+        known = {account.pw_name for account in pwd.getpwall()}
+        return next((login for login in people if login in known and self.there(self.home(login) / VOLUME)), None)
+
+    def installed_packages(self, names):
+        """Which of the named packages stand."""
+        done = self.ask("usr/bin/dpkg-query", "-W", "-f=${Package} ${Architecture} ${db:Status-Status}\n", *names)
+        # dpkg-query answers 1 for a name it does not know, 2 when it cannot read its database.
+        if done.returncode not in (0, 1):
+            raise Refusal(f"Cannot read which packages stand: {done.stderr.strip()[-1000:]}")
+        answers = (text.split() for text in done.stdout.splitlines())
+        return {name for name, _unused, status in answers if status == "installed" and name in names}
+
+    def found(self, name, kind, person):
+        """What stands of a feature that has no record; what the set-up itself added counts as not there."""
+        packages = [what for how, what, _unused in PARTS[name] if how == "package"]
+        standing = self.installed_packages(packages) if packages else set()
+        if name != FILTER:
+            standing -= {text.split(":")[0] for text in self.recorded("packages", PACKAGE)}
+        account, parts, missing, sign = None, [], [], False
+        for how, what, words in PARTS[name]:
+            if how == "package":
+                here = what in standing
+            elif how == "homeserver":
+                # A host's homeserver is its own account's, never a person's.
+                account = None if kind == "host" else self.server(person)
+                here = account is not None
+            elif how == "group":
+                here = any(group.gr_name == what for group in grp.getgrall())
+            elif how == "account":
+                here = any(entry.pw_name == what for entry in pwd.getpwall())
+            else:
+                here = self.there(self.path(what))
+            (parts if here else missing).append(words)
+            sign = sign or here and how not in SHARED
+        if kind == "host" and name == "kvm" and not self.there(self.path(PARTS["kvm"][3][1])):
+            # A host records no package it adds; with libvirt off they are what a KVM taken out left.
+            sign = False
+        return Found(parts if sign else [], missing, account if sign else None)
+
+    def before_whole(self, name, record, kind, person):
+        """Whether every part of a feature stood here before Porelo."""
+        if name not in WHOLE:
+            return False
+        if record is not None:
+            return (self.stood(name) or {}).get("whole", False)
+        found = self.found(name, kind, person)
+        return bool(found.parts) and not found.missing
+
+    def remember(self, names, kind, person):
+        """Keeps what stands of each feature before its install changes anything, so its removal leaves that."""
+        for name in names:
+            # An install that goes on: what stood was kept when it began.
+            if self.recorded_state(name) is not None:
+                continue
+            found = self.found(name, kind, person)
+            if name == "kvm" and found.parts:
+                wanted = self.path(LIBVIRT_WANTED)
+                kept = {"whole": not found.missing, "parts": found.parts, "libvirt": self.there(wanted)}
+            elif found.account:
+                kept = {"whole": False, "parts": [PARTS[name][0][2]], **self.server_stood(found.account)}
+            else:
+                # Any other part is Porelo's own, left by an earlier installation.
+                self.forget([name])
+                continue
+            self.directory(self.before)
+            self.replace(self.before / f"{name}.json", json.dumps(kept, ensure_ascii=False) + "\n")
+        return 0
+
+    def server_stood(self, account):
+        """How a person's own homeserver runs, as its removal gives it back."""
+        uid = pwd.getpwnam(account).pw_uid
+        units = self.path(f"sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice")
+        return {
+            "account": account,
+            "linger": self.there(self.path(f"var/lib/systemd/linger/{account}")),
+            "enabled": self.there(self.home(account) / SERVER_WANTED),
+            "running": self.there(units / SERVER_UNIT),
+        }
+
+    def replace(self, path, text):
+        """Writes a file of the entry's own whole, or leaves the one that stands."""
+        fresh = path.parent / f".{path.name}-{secrets.token_hex(4)}"
+        with self.new_file(fresh, 0o644) as target:
+            target.write(text)
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(fresh, path)
+
+    def forget(self, names):
+        for name in names:
+            path = self.before / f"{name}.json"
+            if os.path.lexists(path):
+                path.unlink()
+        if os.path.lexists(self.before) and not any(self.before.iterdir()):
+            self.before.rmdir()
+        return 0
+
+    def changing(self):
+        """Whether a run changes the installation now: the kernel's own list names the locks, which needs no root."""
+        locks = re.findall(r"(?m)^\d+: FLOCK +ADVISORY +WRITE +\d+ +(\S+) ", Path("/proc/locks").read_text("ascii"))
+        try:
+            status = os.stat(self.path("run/porelo-host/installation.lock"), follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return f"{os.major(status.st_dev):02x}:{os.minor(status.st_dev):02x}:{status.st_ino}" in locks
+
+    def feature(self, name, kind, person):
+        """One feature's state as doc/installation.md defines it."""
+        answer = {"feature": name, "state": "absent", "before": False, "missing": []}
+        if name == FILTER:
+            if self.package(FILTER_PACKAGE):
+                return {**answer, "state": "installed"}
+            if self.remains(FILTER_PACKAGE):
+                return {**answer, "state": "partial", "missing": ["the rest of the message filter's package"]}
+            return answer
+        record = self.recorded_state(name)
+        answer["before"] = self.before_whole(name, record, kind, person)
+        if record == "installed" or record is None and answer["before"]:
+            return {**answer, "state": "installed"}
+        if record is not None:
+            return {**answer, "state": record} if self.changing() else {**answer, "state": "partial", "stopped": record}
+        found = self.found(name, kind, person)
+        return {**answer, "state": "partial", "missing": found.missing} if found.parts else answer
+
+    def features(self, output):
+        """Says each feature's state, as the caller's own account: it runs nothing and asks no Ansible."""
+        kind = self.kind()
+        person = unread = None
+        try:
+            person = self.settings(kind or "local").get("porelo_host_person")
+        except (Refusal, OSError, ValueError) as error:
+            unread = error
+        answers = []
+        for name in FEATURES:
+            try:
+                if unread:
+                    raise unread
+                answers.append(self.feature(name, kind, person))
+            except (Refusal, OSError, ValueError, KeyError) as error:
+                answers.append({"feature": name, "state": "unread", "before": False, "missing": [], "msg": str(error)})
+        output.write(line(state="features", kind=kind or "minimal", setup=self.setup(kind), features=answers))
+        output.flush()
+        return 0
 
     def settings(self, kind):
         """The settings the last up kept, read as JSON and checked key by key."""
@@ -516,16 +752,23 @@ class Installation:
     def installing(self, call, kind, kept):
         if kind == "host" and call.person:
             raise usage("A host takes no --person: its people come with its organization")
-        installed = {name for name, state in self.records().items() if state == "installed"}
+        records = self.records()
+        installed = {name for name, state in records.items() if state == "installed"}
+        person = call.person or kept.get("porelo_host_person")
         asked = {name for name in call.features if name != FILTER}
+        standing = [
+            name for name in FEATURES if name in asked and self.before_whole(name, records.get(name), kind, person)
+        ]
+        notes = [f"{WORDS[name]} stood on this machine before Porelo: nothing to install" for name in standing]
+        asked -= set(standing)
         asked |= {need for name in asked for need in NEEDS.get(name, ()) if need not in installed}
         setup = bool(asked) and self.setup(kind) != "installed"
         if setup and not call.person:
             raise usage("This machine is not set up: install takes --person and a login")
-        person = kept.get("porelo_host_person")
-        if kind != "host" and call.person and person not in (None, call.person):
-            raise Refusal(f"This installation is {person}'s, not {call.person}'s")
-        steps, stages, notes = [], [], []
+        owner = kept.get("porelo_host_person")
+        if kind != "host" and call.person and owner not in (None, call.person):
+            raise Refusal(f"This installation is {owner}'s, not {call.person}'s")
+        steps, stages = [], []
         if asked:
             selected = installed | asked | ({FILTER} if self.package(FILTER_PACKAGE) else set())
             variables = {
@@ -541,7 +784,10 @@ class Installation:
             if "vm-pool" in selected and "porelo_host_vm_pool" not in kept:
                 variables["porelo_host_vm_pool"] = POOL
                 notes.append("No size was named for the VM pool: it gets one Ubuntu virtual machine")
+            if "matrix" in asked:
+                variables.update(self.standing_server(records.get("matrix"), kind, person))
             inventory = self.inventory(kind, kept, **variables)
+            stages.append(lambda _unused: self.remember(sorted(asked), kind, person))
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
                 steps.append(ANSIBLE_IN)
                 stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
@@ -556,6 +802,9 @@ class Installation:
                 for step in self.catalogue("up")
                 if step["part"] in parts
             ]
+            # KVM that stood whole gets only its record and lock, for the feature that needs it.
+            whole = [name for name in asked if self.before_whole(name, records.get(name), kind, person)]
+            own = [self.worded(step, f"Using {step['part'].upper()} as it stands", whole) for step in own]
             steps += own
             stages.append(lambda lines: self.play("up", inventory, own, lines))
         if FILTER in call.features:
@@ -563,18 +812,63 @@ class Installation:
             stages.append(lambda lines: self.own(FILTER_IN, lines, lambda: self.filter_in(lines)))
         return Work(steps, stages, notes, None)
 
+    @staticmethod
+    def worded(step, text, names):
+        """The step under other words where its feature is one of the names."""
+        return {**step, "text": text} if step["part"] in names else step
+
+    def standing_server(self, record, kind, person):
+        """The variables that put the gate before a person's own homeserver, or take it off again."""
+        if record is None:
+            account = self.found("matrix", kind, person).account
+            return {"matrix_account": account, "matrix_standing": True} if account else {}
+        stood = self.stood("matrix") or {}
+        if "account" not in stood:
+            return {}
+        return {
+            "matrix_account": stood["account"],
+            "matrix_standing": True,
+            "matrix_standing_enabled": stood.get("enabled") is True,
+            "matrix_standing_running": stood.get("running") is True,
+            "matrix_standing_linger": stood.get("linger") is True,
+        }
+
+    def staying(self, call, records, kind, person):
+        """What is said of each asked feature that has nothing of Porelo's to take out."""
+        for name in call.features:
+            if name == FILTER:
+                if not self.remains(FILTER_PACKAGE):
+                    yield f"{WORDS[name]} is not installed: nothing to take out"
+            elif self.before_whole(name, records.get(name), kind, person):
+                yield f"{WORDS[name]} stood on this machine before Porelo and stays"
+            elif name not in records:
+                found = self.found(name, kind, person)
+                yield (
+                    f"Porelo set up nothing of {name} here; what stands of it stays: {', '.join(found.parts)}"
+                    if found.parts
+                    else f"{WORDS[name]} is not installed: nothing to take out"
+                )
+            elif kept := self.stood(name):
+                yield f"What stood here of {name} before Porelo stays: {', '.join(kept['parts'])}"
+
     def removing(self, call, kind, kept):
         if call.setup and kind == "host":
             raise usage(HOST_SETUP)
         records = self.records()
-        going = [name for name in call.features if name in records]
+        person = kept.get("porelo_host_person")
+        whole = [name for name in records if self.before_whole(name, records[name], kind, person)]
+        going = [name for name in call.features if name in records and name not in whole]
         without = FILTER in call.features and self.remains(FILTER_PACKAGE)
-        notes = [
-            f"{name} is not installed: nothing to take out"
-            for name in call.features
-            if name not in going and not (name == FILTER and without)
-        ]
-        left = [name for name in FEATURES if name in records and name not in going]
+        notes = list(self.staying(call, records, kind, person))
+        # What stood here before has a record only for the features that need it, and loses it with the last of them.
+        needing = [name for name in records if name not in going and name not in whole]
+        released = {
+            name: next((user for user in going if name in NEEDS.get(user, ())), None)
+            for name in whole
+            if not any(name in NEEDS.get(user, ()) for user in needing)
+        }
+        released = {name: user for name, user in released.items() if user}
+        left = [name for name in FEATURES if name in records and name not in going and name not in released]
         for name in left:
             for need in NEEDS.get(name, ()):
                 if need in going:
@@ -589,19 +883,28 @@ class Installation:
         # After a way back that stopped at its packages, nothing is left that a playbook would take.
         began = [self.path("etc/porelo-host/inventory.json"), self.added / "members", self.added / "groups"]
         if going or setup and (kind is not None or any(os.path.lexists(path) for path in began)):
-            variables = {"porelo_host_features": going, "porelo_host_take_set_up": setup}
+            taken = [name for name in FEATURES if name in going or name in released]
+            variables = {"porelo_host_features": taken, "porelo_host_take_set_up": setup}
+            if "matrix" in going:
+                variables.update(self.standing_server(records["matrix"], kind, person))
             inventory = self.inventory(kind, kept, **variables)
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
                 steps.append(ANSIBLE_IN)
                 stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
-            parts = {*going, *(["setup"] if setup else []), *(["locks"] if going else [])}
-            own = [
-                {**step, "part": next(name for name in DOWN if name in going)} if step["part"] == "locks" else step
-                for step in self.catalogue("remove")
-                if step["part"] in parts
-            ]
+            parts = {*taken, *(["setup"] if setup else []), *(["locks"] if going else [])}
+            own = []
+            for step in self.catalogue("remove"):
+                if step["part"] == "locks" and going:
+                    own.append({**step, "part": next(name for name in DOWN if name in going)})
+                elif step["part"] in released:
+                    words = f"Leaving {step['part'].upper()} as it stood before"
+                    own.append({**step, "text": words, "part": released[step["part"]]})
+                elif step["part"] in parts:
+                    given_back = ["matrix"] if variables.get("matrix_standing") else []
+                    own.append(self.worded(step, "Taking the gate off your Matrix homeserver", given_back))
             steps += own
             stages.append(lambda lines: self.play("remove", inventory, own, lines))
+            stages.append(lambda _unused: self.forget(taken))
         if without:
             # Asked before anything changes; the package's own hook refuses a holder that comes later.
             stages.insert(0, self.filter_free)
@@ -822,13 +1125,7 @@ class Installation:
     def record_added(self, packages):
         self.directory(self.added)
         names = sorted({*self.recorded("packages", PACKAGE), *packages})
-        path = self.added / "packages"
-        fresh = self.added / f".packages-{secrets.token_hex(4)}"
-        with self.new_file(fresh, 0o644) as target:
-            target.write("".join(f"{name}\n" for name in names))
-            target.flush()
-            os.fsync(target.fileno())
-        os.replace(fresh, path)
+        self.replace(self.added / "packages", "".join(f"{name}\n" for name in names))
 
     def filter_in(self, lines):
         self.index(FILTER_IN, lines)
@@ -970,7 +1267,7 @@ class Installation:
 
     def play(self, playbook, inventory, steps, lines):
         """Runs a playbook; its callback writes the lines, and its plan is left out, since the run's is said already."""
-        tasks = {step["task"]: step["part"] for step in steps}
+        tasks = {step["task"]: step for step in steps}
         running = [None]
 
         def each(raw):
@@ -982,8 +1279,8 @@ class Installation:
             if record["state"] == "started" and "text" in record:
                 if record.get("task") in tasks:
                     running[0] = record["task"]
-                    # The playbook knows its own part alone, the plan which feature the step stands for in this run.
-                    record["part"] = tasks[record["task"]]
+                    # The playbook knows its own step alone, the plan what it stands for in this run.
+                    record |= {key: tasks[record["task"]][key] for key in ("text", "seconds", "part")}
                 else:
                     # A step Ansible only skips, since this run takes another part: no step of the plan's.
                     record = {key: value for key, value in record.items() if key not in ("text", "seconds", "part")}
@@ -1080,10 +1377,12 @@ def main(argv, *, root=Path("/"), output=None, errors=None, identity=identity):
             if euid != 0 and not administrator:
                 raise Refusal(f"follow is for root and the group {ADMINISTRATORS} alone", 77, "refused")
             return Installation(root).follow(call.run, output)
-        if not call.plan and euid != 0:
+        if not call.plan and call.action != "features" and euid != 0:
             raise Refusal(f"{call.action} changes the machine and runs as root alone", 77, "refused")
         installation = Installation(root)
         installation.prerequisites()
+        if call.action == "features":
+            return installation.features(output)
         # Read whole before anything is said or changed, and again by each playbook's start.
         installation.tree(installation.collection)
         if call.plan:
