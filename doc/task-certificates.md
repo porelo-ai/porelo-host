@@ -39,8 +39,29 @@ its principal, owned by root with mode 0600 inside mode 0700 directories.
   The certificate comment is discarded.
 - Another certificate cannot replace the record, and a fingerprint cannot name two tasks.
 - Retrying the same certificate replaces the token for that task.
+- When the forge's token cannot be made, the record this start wrote is taken away again; one that was there before
+  stays.
 - A record of the older layout, `tasks/<login>/<task>.json` with the token `porelo-task-<task>`, is still listed,
   shown, swept and ended, and never moved.
+
+## The branch a task goes on in
+
+`porelo-host task start <task> --goes-on-in porelo/<name>` starts a task that goes on in the branch of an ended one, as
+when its pull request is still open. The option is given at most once. The record keeps the branch in `goes_on_in`, also
+once the task has ended, and `task show` answers it. Until the task ends, its person's account may push that branch, and
+none of the new task's own name.
+
+The start is refused with exit 65 and one line on stderr, before anything is recorded, unless:
+
+- an ended task of the same person in the same project had that name, and every recorded task of that name in the
+  project, ended or live, is that person's;
+- no live task of the project has that name, whoever's it is, since the branch names no person. A task whose certificate
+  expired is live until `task end` ended it, and one started without a certificate stays live after it;
+- no other live record of the project names that branch.
+
+While a live record names `porelo/<name>`, no task called `<name>` starts in the project. The same certificate sent
+again is refused when the branch differs: another one, one where it had none, or none where it had one. Both exit 65.
+An option that is no `porelo/<name>`, names the new task's own branch or is given twice exits 64.
 
 ## The task's token
 
@@ -58,8 +79,8 @@ its principal, owned by root with mode 0600 inside mode 0700 directories.
 
 | Command | Does |
 | --- | --- |
-| `sudo porelo-host task start <task>` | checks, records and answers the task's token, as above |
-| `sudo porelo-host task end <project> <task>` | deletes only that project's task token and leaves the certificate record |
+| `sudo porelo-host task start <task> [--goes-on-in porelo/<name>]` | checks, records and answers the task's token, as above |
+| `sudo porelo-host task end <project> <task>` | deletes only that project's task token and keeps the certificate record, marked ended |
 | `sudo porelo-host task show <fingerprint>` | answers the JSON record to any unlocked admitted person, or root; missing records are refused |
 | `porelo-host task sweep` | root's daily deletion of tokens whose recorded certificates have expired |
 | `sudo porelo-host forge issue-token` | answers the person's own token, replacing the ones before |

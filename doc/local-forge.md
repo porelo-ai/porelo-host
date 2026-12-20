@@ -47,7 +47,8 @@ refuses anything that would make a new password or a lasting token.
 
 You want to see what a task did.
 
-1. The task pushes its work to `porelo/<task>` on the local forge. Each task may push only its own branch.
+1. The task pushes its work to `porelo/<task>` on the local forge. Each task may push only its own branch. A new task
+   that goes on with an ended task's work pushes to that task's branch.
 2. Porelo opens a pull request from that branch.
 3. The forge's runner builds it, if the repository's workflow runs on task-branch pushes or pull requests.
 4. Porelo reads the build's result and the logs of failed jobs and hands them to the task, in `/porelo/files`.

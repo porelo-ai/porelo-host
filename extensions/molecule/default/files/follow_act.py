@@ -400,6 +400,24 @@ if FORGE_ON:
     read = package("GET", reader)
     check(read == "200", "the read token to read the package", read)
 
+    going = []
+
+    def start_task(login, name, *options):
+        with tempfile.TemporaryDirectory(prefix="task-act-") as task_keys:
+            made = run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", f"{task_keys}/task")
+            check(made.returncode == 0, f"a task key for {name}", made.stderr)
+            signed = run(
+                "ssh-keygen", "-q", "-s", str(KEYS / login), "-I", f"porelo task {name} by {login}",
+                "-n", f"task:{PROJECT}:{name}", "-V", "-5m:+1h", f"{task_keys}/task.pub",
+            )  # fmt: skip
+            check(signed.returncode == 0, f"{login}'s certificate for {name}", signed.stderr)
+            issued = Path(f"{task_keys}/task-cert.pub")
+            certificate = issued.read_text(encoding="utf-8") if issued.exists() else ""
+        going.append((login, name))
+        return run(
+            "runuser", "-u", login, "--", "sudo", "-n", HELPER, "task", "start", name, *options, given=certificate
+        )  # fmt: skip
+
     # A task's token, made by a real task start of fb's: it reads its project's snapshots, writes none, and reads no
     # organization fb is not in. Everything it makes goes again, also when a step fails.
     other = "follow-other"
@@ -411,17 +429,7 @@ if FORGE_ON:
         check(placed.startswith("2"), "a package in the second organization", placed)
         there = package("GET", forge_token, "porelo-admin", other)
         check(there == "200", "the second organization's package to be readable", there)
-        with tempfile.TemporaryDirectory(prefix="task-act-") as task_keys:
-            made = run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", f"{task_keys}/task")
-            check(made.returncode == 0, "a task key", made.stderr)
-            signed = run(
-                "ssh-keygen", "-q", "-s", str(KEYS / "fb"), "-I", "porelo task pkgread by fb",
-                "-n", f"task:{PROJECT}:pkgread", "-V", "-5m:+1h", f"{task_keys}/task.pub",
-            )  # fmt: skip
-            check(signed.returncode == 0, "fb's certificate for the task", signed.stderr)
-            issued = Path(f"{task_keys}/task-cert.pub")
-            certificate = issued.read_text(encoding="utf-8") if issued.exists() else ""
-        started = run("runuser", "-u", "fb", "--", "sudo", "-n", HELPER, "task", "start", "pkgread", given=certificate)
+        started = start_task("fb", "pkgread")
         # Its stdout is the token alone, so only stderr is ever shown.
         task_token = started.stdout.strip()
         check(started.returncode == 0 and task_token, "fb's task start to answer a token", started.stderr)
@@ -640,17 +648,7 @@ if FORGE_ON:
     # project of one member merges under a required review. Its task goes again, also when a step fails.
     record = Path(f"/var/lib/porelo-host/tasks/fb/{PROJECT}/prown.json")
     try:
-        with tempfile.TemporaryDirectory(prefix="task-act-") as task_keys:
-            made = run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", f"{task_keys}/task")
-            check(made.returncode == 0, "a task key for the pull request", made.stderr)
-            signed = run(
-                "ssh-keygen", "-q", "-s", str(KEYS / "fb"), "-I", "porelo task prown by fb",
-                "-n", f"task:{PROJECT}:prown", "-V", "-5m:+1h", f"{task_keys}/task.pub",
-            )  # fmt: skip
-            check(signed.returncode == 0, "fb's certificate for the pull request's task", signed.stderr)
-            issued = Path(f"{task_keys}/task-cert.pub")
-            certificate = issued.read_text(encoding="utf-8") if issued.exists() else ""
-        started = run("runuser", "-u", "fb", "--", "sudo", "-n", HELPER, "task", "start", "prown", given=certificate)
+        started = start_task("fb", "prown")
         task_token = started.stdout.strip()
         check(started.returncode == 0 and task_token, "fb's task start to answer a token", started.stderr)
         if task_token:
@@ -706,6 +704,82 @@ if FORGE_ON:
         for directory in (record.parent, record.parent.parent):
             if directory.exists() and not any(directory.iterdir()):
                 directory.rmdir()
+    # A new task that goes on in an ended task's branch: its person's account pushes that branch, and none of the new
+    # task's name. While it runs no second task gets the branch, by that name or by going on in it, of either person.
+    NO_TASK = "pushes only porelo/<task> of fb's own tasks"
+
+    def task_record(login, name):
+        return Path(f"/var/lib/porelo-host/tasks/{login}/{PROJECT}/{name}.json")
+
+    def started_task(login, name, *options):
+        started = start_task(login, name, *options)
+        token = started.stdout.strip()
+        check(started.returncode == 0 and token, f"{login}'s task {name} to start", started.stderr)
+        return token
+
+    def end_task(login, name):
+        ended = run("runuser", "-u", login, "--", "sudo", "-n", HELPER, "task", "end", PROJECT, name)
+        check(ended.returncode == 0, f"{login}'s task {name} to end", ended.stderr)
+
+    def refused_start(login, name, branch, *options):
+        # Its stdout would be a token, so only its length is ever shown.
+        started = start_task(login, name, *options)
+        check(
+            started.returncode == 65 and not started.stdout.strip() and branch in started.stderr,
+            f"the host to refuse {login} a task {name} {' '.join(options)}, naming {branch}",
+            [started.returncode, len(started.stdout), started.stderr],
+        )
+        check(not task_record(login, name).exists(), f"no record of {login}'s refused task {name}")
+
+    def on_forge(branch):
+        code, state = forge("GET", f"{repository}/branches/{branch.replace('/', '%2F')}")
+        return (state or {}).get("commit", {}).get("id") if code == 200 else None
+
+    try:
+        for login, name in (("fb", "goesold"), ("fb", "goesother"), ("fa", "goesfa")):
+            token = started_task(login, name)
+            commit_on_main(f"porelo/{name}")
+            pushed = git("push", "-q", "origin", f"porelo/{name}", token=token or "none")
+            check(pushed.returncode == 0, f"{login}'s task {name} to push its branch", pushed.stderr)
+        end_task("fb", "goesold")
+        end_task("fb", "goesother")
+        refused_start("fb", "goeslive", "porelo/goesfa", "--goes-on-in", "porelo/goesfa")
+        token = started_task("fb", "goesnew", "--goes-on-in", "porelo/goesold") or "none"
+        record = task_record("fb", "goesnew")
+        entry = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        check(entry.get("goes_on_in") == "porelo/goesold", "the record to name the branch", sorted(entry))
+        check(git("checkout", "-q", "porelo/goesold").returncode == 0, "the ended task's branch to check out")
+        for step, words in (("add to", ("-m", "goes on")), ("amend", ("--amend", "-m", "amended"))):
+            made = git("commit", "-q", "--allow-empty", *words)
+            check(made.returncode == 0, f"a signed commit to {step} the ended task's branch", made.stderr)
+            pushed = git("push", "-q", "--force-with-lease", "origin", "porelo/goesold", token=token)
+            check(pushed.returncode == 0, f"the new task to {step} the ended task's branch", pushed.stderr)
+            tip = git("rev-parse", "HEAD").stdout.strip()
+            held = on_forge("porelo/goesold")
+            check(held == tip, f"the forge to hold what the new task pushed to {step} it", [held, tip])
+        for branch in ("porelo/goesnew", "porelo/goesother", "porelo/goesfa", "main"):
+            before = on_forge(branch)
+            foreign = git("push", "-q", "--force", "origin", f"HEAD:refs/heads/{branch}", token=token)
+            # Forgejo's own rule on main answers before the host's judge, in words of its own.
+            check(
+                foreign.returncode != 0 and (branch == "main" or NO_TASK in foreign.stderr),
+                f"the host to refuse the new task {branch}",
+                [foreign.returncode, foreign.stderr],
+            )
+            check((before is None) == (branch == "porelo/goesnew"), f"{branch} on the forge or not, as made", before)
+            check(on_forge(branch) == before, f"{branch} to stand as before", [before, on_forge(branch)])
+        refused_start("fb", "goessecond", "porelo/goesold", "--goes-on-in", "porelo/goesold")
+        for login in ("fb", "fa"):
+            refused_start(login, "goesold", "porelo/goesold")
+        end_task("fb", "goesnew")
+        started_task("fb", "goesold")
+        # An ended task's branch stays its own person's: fa's is refused to fb also once fa's task has ended.
+        end_task("fa", "goesfa")
+        refused_start("fb", "goesforeign", "porelo/goesfa", "--goes-on-in", "porelo/goesfa")
+    finally:
+        for login, name in dict.fromkeys(going):
+            if task_record(login, name).exists():
+                end_task(login, name)
     # Every person's running user manager holds porelo-people, which opens the host's Matrix gate to their porelod.
     people = run("getent", "group", "porelo-people").stdout.split(":")
     for login in ("fa", "fb"):

@@ -150,7 +150,12 @@ task pushes.
 - The task's account, `porelo-<login>`, may push and force-push only `porelo/<task>` of its person's own tasks: an
   amend replaces its own branch, and the host refuses any other ref from that account, the branch of another task or
   person, `main` or a tag.
-- Within one person's tasks, Porelo's task gate holds a task to its own branch.
+- **A new task can go on in an ended task's branch.** Its live record then names that one branch, and the task's
+  account may push and force-push it, and no branch of the new task's own name, until the new task ends. Every other
+  ref stays refused. [The branch a task goes on in](task-certificates.md#the-branch-a-task-goes-on-in) says when the
+  host refuses such a start.
+- The host sees the account that pushes, not the task. Within one person's tasks, Porelo's task gate holds a task to
+  its own branch, or to the one it goes on in.
 
 ### The local build
 
