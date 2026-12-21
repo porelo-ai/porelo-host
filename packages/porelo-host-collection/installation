@@ -88,7 +88,6 @@ WHOLE = {"kvm"}
 WORDS = {"matrix": "Matrix", "forge": "The forge", "kvm": "KVM", "vm-pool": "The VM pool", FILTER: "The message filter"}
 VOLUME = ".local/share/containers/storage/volumes/porelo-matrix-homeserver"
 SERVER_UNIT = "porelo-matrix-homeserver.service"
-SERVER_WANTED = ".config/systemd/user/default.target.wants/" + SERVER_UNIT
 # The entry's own steps, which Ansible cannot take: Ansible itself, and the filter, which must need no set-up.
 ANSIBLE_IN = {"task": "Install ansible-core", "text": "Installing Ansible", "seconds": 20, "part": "setup"}
 FILTER_IN = {
@@ -118,8 +117,8 @@ HOST_SETUP = "This machine is a host: its set-up goes with host down, not with a
 Call = namedtuple("Call", "action features person setup unsafe plan detach run argv")
 # What a call comes to: the steps it shows, the stages that take them, and what is said beside them.
 Work = namedtuple("Work", "steps stages notes unneeded")
-# What stands of a feature that the set-up did not add: the words of its parts and of those missing, and of a person's
-# own homeserver its account and how it ran.
+# What stands of a feature that the set-up did not add: the words of its parts and of those missing, and the account
+# of a person's own homeserver, which an install of Matrix refuses.
 Found = namedtuple("Found", "parts missing account", defaults=(None,))
 
 
@@ -527,13 +526,11 @@ class Installation:
             return None
         self.trusted(path)
         kept = json.loads(path.read_text(encoding="utf-8"))
-        account = kept.get("account") if isinstance(kept, dict) else None
         if (
             not isinstance(kept, dict)
             or not isinstance(kept.get("whole"), bool)
             or not isinstance(kept.get("parts"), list)
             or not all(isinstance(part, str) for part in kept["parts"])
-            or (account is not None and not (isinstance(account, str) and ACCOUNT.fullmatch(account)))
         ):
             raise Refusal(f"{path} does not say what stood before")
         return kept
@@ -620,8 +617,6 @@ class Installation:
             if name == "kvm" and found.parts:
                 wanted = self.path(LIBVIRT_WANTED)
                 kept = {"whole": not found.missing, "parts": found.parts, "libvirt": self.there(wanted)}
-            elif found.account:
-                kept = {"whole": False, "parts": [PARTS[name][0][2]], **self.server_stood(found.account)}
             else:
                 # Any other part is Porelo's own, left by an earlier installation.
                 self.forget([name])
@@ -629,17 +624,6 @@ class Installation:
             self.directory(self.before)
             self.replace(self.before / f"{name}.json", json.dumps(kept, ensure_ascii=False) + "\n")
         return 0
-
-    def server_stood(self, account):
-        """How a person's own homeserver runs, as its removal gives it back."""
-        uid = pwd.getpwnam(account).pw_uid
-        units = self.path(f"sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice")
-        return {
-            "account": account,
-            "linger": self.there(self.path(f"var/lib/systemd/linger/{account}")),
-            "enabled": self.there(self.home(account) / SERVER_WANTED),
-            "running": self.there(units / SERVER_UNIT),
-        }
 
     def replace(self, path, text):
         """Writes a file of the entry's own whole, or leaves the one that stands."""
@@ -772,6 +756,13 @@ class Installation:
         setup = bool(asked) and self.setup(kind) != "installed"
         if setup and not call.person:
             raise usage("This machine is not set up: install takes --person and a login")
+        if "matrix" in asked and records.get("matrix") is None:
+            account = self.found("matrix", kind, person).account
+            if account:
+                raise Refusal(
+                    f"A Matrix homeserver of Porelo's package stands in the account {account}: stop its user unit"
+                    f" {SERVER_UNIT} there and remove its volume porelo-matrix-homeserver, then install Matrix again"
+                )
         owner = kept.get("porelo_host_person")
         if kind != "host" and call.person and owner not in (None, call.person):
             raise Refusal(f"This installation is {owner}'s, not {call.person}'s")
@@ -791,8 +782,6 @@ class Installation:
             if "vm-pool" in selected and "porelo_host_vm_pool" not in kept:
                 variables["porelo_host_vm_pool"] = POOL
                 notes.append("No size was named for the VM pool: it gets one Ubuntu virtual machine")
-            if "matrix" in asked:
-                variables.update(self.standing_server(records.get("matrix"), kind, person))
             inventory = self.inventory(kind, kept, **variables)
             stages.append(lambda _unused: self.remember(sorted(asked), kind, person))
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
@@ -823,22 +812,6 @@ class Installation:
     def worded(step, text, names):
         """The step under other words where its feature is one of the names."""
         return {**step, "text": text} if step["part"] in names else step
-
-    def standing_server(self, record, kind, person):
-        """The variables that put the gate before a person's own homeserver, or take it off again."""
-        if record is None:
-            account = self.found("matrix", kind, person).account
-            return {"matrix_account": account, "matrix_standing": True} if account else {}
-        stood = self.stood("matrix") or {}
-        if "account" not in stood:
-            return {}
-        return {
-            "matrix_account": stood["account"],
-            "matrix_standing": True,
-            "matrix_standing_enabled": stood.get("enabled") is True,
-            "matrix_standing_running": stood.get("running") is True,
-            "matrix_standing_linger": stood.get("linger") is True,
-        }
 
     def staying(self, call, records, kind, person):
         """What is said of each asked feature that has nothing of Porelo's to take out."""
@@ -892,8 +865,6 @@ class Installation:
         if going or setup and (kind is not None or any(os.path.lexists(path) for path in began)):
             taken = [name for name in FEATURES if name in going or name in released]
             variables = {"porelo_host_features": taken, "porelo_host_take_set_up": setup}
-            if "matrix" in going:
-                variables.update(self.standing_server(records["matrix"], kind, person))
             inventory = self.inventory(kind, kept, **variables)
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
                 steps.append(ANSIBLE_IN)
@@ -907,8 +878,7 @@ class Installation:
                     words = f"Leaving {step['part'].upper()} as it stood before"
                     own.append({**step, "text": words, "part": released[step["part"]]})
                 elif step["part"] in parts:
-                    given_back = ["matrix"] if variables.get("matrix_standing") else []
-                    own.append(self.worded(step, "Taking the gate off your Matrix homeserver", given_back))
+                    own.append(step)
             steps += own
             stages.append(lambda lines: self.play("remove", inventory, own, lines))
             stages.append(lambda _unused: self.forget(taken))

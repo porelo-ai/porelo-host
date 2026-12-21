@@ -39,10 +39,6 @@
     - name: Stop on a local installation that is another person's
       ansible.builtin.include_tasks: tasks/local_owner.yml
 
-    - name: Stop the holder of a Matrix homeserver that stood before
-      ansible.builtin.include_tasks: tasks/release_standing_matrix.yml
-      when: "'matrix' in porelo_host_features and matrix_standing | default(false) | bool"
-
     # Every named feature's lock is this run's before any of them changes, so one held feature stops the run whole.
     - name: Take the lock of each named feature, refused while held
       ansible.builtin.include_tasks: tasks/remove_feature.yml

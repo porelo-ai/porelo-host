@@ -5,9 +5,9 @@
   gather_facts: false
   become: true
   tasks:
-    - name: Install over the person's own KVM and homeserver, and take the installation out again
+    - name: Install over the person's own KVM and take it out again, and be refused over their homeserver
       ansible.builtin.script:
-        cmd: files/standing.sh molperson /root/matrix-packages
+        cmd: files/standing.sh molperson
         executable: /bin/bash
       register: side_effect_standing
       changed_when: true

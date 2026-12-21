@@ -132,6 +132,10 @@ collection with `-c local`.
   Ubuntu VM and says so in a `note` line.
 - **What another feature stands on stays**: `remove forge` or `remove kvm` beside an unnamed `vm-pool`, and
   `--with-setup` beside any unnamed feature, end with a `failed` line and exit 1, nothing changed.
+- **`install matrix` over a person's own homeserver is refused**: where a homeserver of the package
+  `porelo-matrix-homeserver` stands in a person's account, the install ends with a `failed` line and exit 1, nothing
+  changed. The line names the account and says to stop its user unit `porelo-matrix-homeserver.service` and remove its
+  volume `porelo-matrix-homeserver` before installing Matrix again; `plan install matrix` says the same.
 - **The filter's removal needs `--unsafe-confirmed`**, since a task's messages then pass unscreened; without it the
   call is refused and says so.
 - **`plan remove` of the last features names what nothing needs any more**, in one line after the plan:
@@ -205,24 +209,19 @@ the order `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
   features have parts only Porelo makes, and the filter's package is Porelo's own.
 - **Parts several features share**, such as podman, do not make a feature `partial` on their own, and neither do
   packages the set-up added.
-- **Only a homeserver of the package `porelo-matrix-homeserver` in the person's account counts** as a part of `matrix`.
-  Any other homeserver is neither reported nor touched.
+- **Only a homeserver of the package `porelo-matrix-homeserver` in the person's account counts** as a part of `matrix`,
+  and an install of `matrix` refuses it. Any other homeserver is neither reported nor touched.
 
 ## What stood before Porelo
 
-Before an install changes a feature, the entry keeps what stands of it in `/var/lib/porelo-host/before/<feature>.json`,
-which no other program reads. A removal leaves that and says so in a `note` line.
+Before an install changes KVM, the entry keeps what stands of it in `/var/lib/porelo-host/before/kvm.json`, which no
+other program reads. A removal leaves that and says so in a `note` line.
 
 | | `install` | `remove` |
 |---|---|---|
 | **KVM, whole** | changes nothing; under `vm-pool` it gets a record and a lock, and `before` stays true | changes nothing; with `vm-pool` its record and lock go, and libvirt runs on |
 | **KVM, in part** | adds the missing parts | takes out what was added |
-| **the person's own homeserver** | puts the gate, its group and the settings over it, and keeps its accounts, rooms and messages | takes the gate and its settings off and starts it as it was |
-
-- **A person's homeserver stays in the person's account**: no account `porelo-matrix` is made, and its own port stays
-  open on loopback beside the gate. The gate then admits that person alone.
-- **This needs a Matrix transport whose `gate --prepare` knows `--adopt`.** With an older one the install stops before
-  it changes the homeserver and names the package to update.
+| **the person's own homeserver** | refused before anything changes, as [the root entry](#the-root-entry) says | changes nothing and says it stays |
 
 ## The inventory, version 3
 

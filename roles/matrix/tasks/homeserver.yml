@@ -1,8 +1,6 @@
 ---
-# A standing homeserver has its settings, and the adapter adds the gate's two lines alone.
 - name: Configure a homeserver of its own account
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/settings.yml"
-  when: not matrix_standing
 
 - name: Remove the host admin's old Matrix token
   ansible.builtin.file:

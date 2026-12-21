@@ -22,25 +22,17 @@ def tasks():
     return list(included("main.yml"))
 
 
-def prepare_command(standing):
-    """The gate's preparation as the role calls it, over a homeserver of its own or a person's standing one."""
+def prepare_command():
+    """The gate's preparation as the role calls it."""
     text = yaml.safe_load((ROLE / "vars/main.yml").read_text())["__matrix_prepare_command"]
     expression = text.strip().removeprefix("{{").removesuffix("}}")
-    return jinja2.Environment().compile_expression(expression)(matrix_transport_command="a", matrix_standing=standing)
+    return jinja2.Environment().compile_expression(expression)(matrix_transport_command="a")
 
 
-# Without --adopt the adapter refuses a server with accounts; with it a server of its own would open a port.
-def test_only_a_standing_homeserver_is_adopted():
-    assert prepare_command(False) == ["a", "gate", "--prepare"]
-    assert prepare_command(True) == ["a", "gate", "--prepare", "--adopt"]
-
-
-# In a person's own home nothing is written with root's rights: a link there would lead them anywhere.
-def test_a_standing_homeserver_is_given_back_as_its_person():
-    item = next(item for item in yaml.safe_load((ROLE / "tasks/down_standing.yml").read_text()) if "block" in item)
-    assert item["become"] is True and item["become_user"] == "{{ matrix_account }}"
-    text = (ROLE / "tasks/down_standing.yml").read_text()
-    assert "podman" not in text and "ansible.builtin.user" not in text
+# The gate is put over the host's own homeserver alone: there is no adopting of a person's standing one.
+def test_the_gate_is_prepared_without_adopting():
+    assert prepare_command() == ["a", "gate", "--prepare"]
+    assert not (ROLE / "tasks/down_standing.yml").exists()
 
 
 def test_gate_socket_and_service_keep_the_peer_boundary():

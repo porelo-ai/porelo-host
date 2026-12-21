@@ -1,13 +1,6 @@
 ---
 # The shared homeserver and gate run as the same service account.
 matrix_account: porelo-matrix
-# A homeserver of Porelo's package that stood in a person's own account before: the gate is put before it and taken off
-# again, and its accounts, rooms, name, port and settings stay.
-matrix_standing: false
-# How that homeserver and its account stood: started at every boot, running, and lingering.
-matrix_standing_enabled: true
-matrix_standing_running: true
-matrix_standing_linger: true
 matrix_name: "matrix.{{ porelo_host_name }}.porelo.internal"
 matrix_transport_command: /usr/libexec/porelo/adapters/matrix/adapter
 # The port a person's machine forwards to the gate's socket, named in the host's summary.

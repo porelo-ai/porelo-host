@@ -41,8 +41,3 @@
 
 - name: down | Remove the homeserver's own account with all it holds
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_account.yml"
-  when: not matrix_standing
-
-- name: down | Give a homeserver that stood before back as it was
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_standing.yml"
-  when: matrix_standing

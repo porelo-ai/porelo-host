@@ -9,10 +9,6 @@ argument_specs:
         type: str
         default: porelo-matrix
         description: The account the homeserver and gate run as.
-      matrix_standing:
-        type: bool
-        default: false
-        description: The account is a person's own, whose standing homeserver keeps all it holds.
       matrix_name:
         type: str
         description: The homeserver's server name, matrix.<porelo_host_name>.porelo.internal by default.
@@ -31,19 +27,3 @@ argument_specs:
         type: str
         default: porelo-matrix
         description: The account the homeserver and gate run as.
-      matrix_standing:
-        type: bool
-        default: false
-        description: The account is a person's own, whose standing homeserver keeps all it holds.
-      matrix_standing_enabled:
-        type: bool
-        default: true
-        description: Whether the standing homeserver started at every boot before its gate came.
-      matrix_standing_running:
-        type: bool
-        default: true
-        description: Whether the standing homeserver ran before its gate came.
-      matrix_standing_linger:
-        type: bool
-        default: true
-        description: Whether the standing homeserver's account lingered before its gate came.

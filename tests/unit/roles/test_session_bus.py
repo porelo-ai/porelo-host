@@ -28,7 +28,6 @@ def test_every_runtime_the_roles_set_names_its_session_bus_beside_it():
         "forge/tasks/register.yml",
         "forge/vars/main.yml",
         "matrix/tasks/down_account.yml",
-        "matrix/tasks/down_standing.yml",
         "matrix/vars/main.yml",
         "measure/files/porelo_host_measure/developers.py",
         "porelo/vars/main.yml",

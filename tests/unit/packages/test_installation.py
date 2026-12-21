@@ -1167,11 +1167,7 @@ def person(machine):
 def server(machine):
     """A homeserver of Porelo's package in the person's own account, with its database."""
     home = person(machine).relative_to(machine)
-    put(machine, f"{home}/.config/systemd/user/default.target.wants/porelo-matrix-homeserver.service")
     put(machine, f"{home}/.local/share/containers/storage/volumes/porelo-matrix-homeserver/_data/echo-marker")
-    uid = pwd.getpwnam(LOGIN).pw_uid
-    units = f"sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
-    put(machine, f"{units}/porelo-matrix-homeserver.service/cgroup.procs")
 
 
 def state(entry, machine, name):
@@ -1304,40 +1300,36 @@ def test_a_removal_names_what_stays_and_forgets_it(entry, machine):
     assert stood(machine, "kvm") is None
 
 
-# The person's rooms lie in that homeserver: an install beside it, or a removal that deletes it, loses them.
-def test_a_persons_own_homeserver_is_taken_over_and_given_back(entry, machine):
+# The host's one homeserver behind its gate takes no person's own: an install over one refuses before anything changes,
+# and says which account holds it and what to take out there.
+def test_an_install_over_a_persons_own_homeserver_refuses_before_anything_changes(entry, machine):
     server(machine)
-    item = state(entry, machine, "matrix")
-    assert item["state"] == "partial" and item["before"] is False and "stopped" not in item and item["missing"]
+    code, lines, errors = ask(entry, machine, ["install", "matrix"])
+    assert code == 1 and [line["state"] for line in lines] == ["failed"], (lines, errors)
+    said = lines[-1]["msg"]
+    assert LOGIN in said and "porelo-matrix-homeserver.service" in said and "volume porelo-matrix-homeserver" in said
+    assert "\n" not in said, "one line"
+    assert not (machine / "observed.json").exists(), "no playbook ran"
+    assert stood(machine, "matrix") is None, "nothing kept of it"
+    assert not (machine / "etc/porelo-host/features/matrix.json").exists()
+    code, lines, errors = ask(entry, machine, ["plan", "install", "matrix"])
+    assert code == 1 and lines[-1]["msg"] == said, (lines, errors)
+
+
+# A Matrix of Porelo's own goes on: a homeserver that came in the person's account later is no reason to stop its install.
+def test_a_matrix_with_its_record_is_not_refused_over_a_later_homeserver(entry, machine):
+    feature(machine, "matrix", "installing")
+    server(machine)
     code, lines, errors = ask(entry, machine, ["install", "matrix"])
     assert code == 0, (lines, errors)
-    given = inventory_vars(machine)
-    assert given["matrix_account"] == LOGIN and given["matrix_standing"] is True
-    kept = stood(machine, "matrix")
-    assert kept["account"] == LOGIN and kept["enabled"] is True and kept["linger"] is False
-    assert kept["running"] is True and kept["parts"] == ["a Matrix homeserver of Porelo's package"]
-    feature(machine, "matrix")
-    for argv in (["install", "matrix"], ["remove", "matrix"]):
-        (machine / "observed.json").unlink()
-        code, lines, errors = ask(entry, machine, argv)
-        assert code == 0, (lines, errors)
-        assert inventory_vars(machine)["matrix_account"] == LOGIN
-        assert inventory_vars(machine)["matrix_standing"] is True
-    assert "homeserver" in notes(lines)[0]
-    plan = next(line for line in lines if line["state"] == "plan")["steps"]
-    assert "Stopping" not in next(step for step in plan if step["part"] == "matrix")["text"]
 
 
-# Started by hand and not at every boot, it ran all the same: stopped by the removal, the person's rooms are away.
-def test_a_homeserver_started_by_hand_is_given_back_running(entry, machine):
+# A feature beside it is no install over it: the refusal is Matrix's alone.
+def test_a_persons_own_homeserver_refuses_only_matrix(entry, machine):
     server(machine)
-    home = person(machine)
-    (home / ".config/systemd/user/default.target.wants/porelo-matrix-homeserver.service").unlink()
-    assert ask(entry, machine, ["install", "matrix"])[0] == 0
-    feature(machine, "matrix")
-    assert ask(entry, machine, ["remove", "matrix"])[0] == 0
-    given = inventory_vars(machine)
-    assert given["matrix_standing_enabled"] is False and given["matrix_standing_running"] is True
+    code, lines, errors = ask(entry, machine, ["install", "forge"])
+    assert code == 0, (lines, errors)
+    assert not any(name.startswith("matrix_") for name in inventory_vars(machine))
 
 
 # What an earlier forge left is Porelo's own: said to stay, the person would take the removal for failed.

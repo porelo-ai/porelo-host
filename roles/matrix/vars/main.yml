@@ -3,9 +3,7 @@ __matrix_packages:
   - porelo-matrix-homeserver
   - porelo-message-transport-matrix
 
-# Over a standing homeserver the adapter takes its administrator back and leaves the person's own port open.
-__matrix_prepare_command: >-
-  {{ [matrix_transport_command, 'gate', '--prepare'] + (['--adopt'] if matrix_standing else []) }}
+__matrix_prepare_command: "{{ [matrix_transport_command, 'gate', '--prepare'] }}"
 
 __matrix_environment:
   XDG_RUNTIME_DIR: "/run/user/{{ __matrix_uid }}"
