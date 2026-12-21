@@ -23,8 +23,11 @@ Before anything is recorded, Porelo judges the same certificate by its own rules
 - **Where it runs:** in a throwaway systemd unit with a dynamic user, no network and no home.
 - **Its only files:** the person's key in force and the host's KRL, staged under `/run/porelo-host/sync` and removed
   afterwards.
-- **What it checks:** the key id `porelo task <task> by <login>`, the one principal, the five default extensions and
+- **What it checks:** the key id `porelo task <task> by <login>`, the one principal, the five default extensions,
   no critical option, and the validity bound of the start.
+- **The release field:** beside the five default extensions a certificate may carry the field `release@porelo`, which
+  names what a key certified ahead was released for; a certificate without it is accepted as before, one whose field
+  cannot be read is refused, and so is any other extension. The field's form is Porelo's.
 - **A refusal** is shown on stderr and refuses the task.
 - **An answer for another task key, signer or project** than the host read is refused with exit 69.
 
