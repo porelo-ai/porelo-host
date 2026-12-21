@@ -266,6 +266,7 @@ It is given, in the environment alone and nothing secret:
 | `REHEARSAL_ORG` | the program running `porelo` here as the test identity |
 | `REHEARSAL_CENTRAL_TOKEN` | the path of the program that prints the central token, never the token: a step runs it into a pipe only |
 | `REHEARSAL_PROJECT`, `REHEARSAL_REPOSITORY` | the project and its repository |
+| `REHEARSAL_CONVERSATION` | `rehearsal`, the project's one conversation `tasks` starts its pi tasks in and `busy-room` rehearses the room of |
 | `REHEARSAL_PROVIDER_KEYS` | the directory of the providers' test keys, read into a pipe only |
 | `REHEARSAL_REPORT` | the report directory, where it writes only `<name>.*` |
 | `REHEARSAL_DEADLINE` | the hard stop in Unix seconds |
@@ -278,7 +279,8 @@ It is given, in the environment alone and nothing secret:
 - **`$REHEARSAL_REPORT/org-status.json`** holds the host's last `porelo-host org status --json` answer, written by the
   `project` step when the follow admitted the person: who is an active person of the project, read by `busy-room` to
   tell the project's own people from strangers.
-- **`busy-room`** is kept in porelo-message-matrix and copied here as it is. It clones that repository's main into its
+- **`busy-room`** rehearses the room of the conversation `REHEARSAL_CONVERSATION`, which `tasks` started its pi
+  tasks in. It is kept in porelo-message-matrix and copied here as it is. It clones that repository's main into its
   own scratch directory from `REHEARSAL_MATRIX_SOURCE` (a URL, path or bundle; by default its GitHub address), so no
   checkout on the machine is written, and a main that cannot be cloned fails the step.
 

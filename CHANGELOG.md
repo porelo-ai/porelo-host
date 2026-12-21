@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The move rehearsal's `tasks` step starts its three pi tasks in the project's conversation `rehearsal`, and
+  `busy-room` rehearses that conversation's room, since a project has no room of its own on the host.
 - The measuring report no longer carries the reading "developer's own homeserver", and its task step and raising no
   longer read or stop a homeserver in a developer's account: a plan's chat is on the host's one homeserver behind its
   gate.

@@ -2367,3 +2367,25 @@ def test_rented_busy_room_gets_the_matrix_source_the_run_names_and_the_hosts_ans
     assert any(line.startswith("OK busy-room ") for line in steps), steps
     assert (report / "busy-room.source").read_text().strip() == str(source)
     assert (report / "busy-room.status").read_text().strip() == "yes"
+
+
+def test_rented_tasks_and_busy_room_share_the_runs_one_conversation(rented):
+    """Prevent the busy room looking for a room other than the one conversation the tasks step started its tasks in."""
+    server = rented()
+    for name in ("tasks", "busy-room"):
+        step_stub(server, name, f'printf "%s\\n" "$REHEARSAL_CONVERSATION" > "$REHEARSAL_REPORT/{name}.conversation"\n')
+    done = phase_two(server)
+    assert done.returncode == 0, done.stderr
+    report, steps = server.report()
+    for name in ("tasks", "busy-room"):
+        assert (report / f"{name}.conversation").read_text().strip() == "rehearsal", steps
+
+
+def test_each_start_of_the_tasks_step_on_the_host_names_the_runs_conversation():
+    """Prevent a pi task of the tasks step starting outside the conversation whose room busy-room rehearses."""
+    text = (ROOT / "build/rehearse-steps/tasks").read_text()
+    starts = [part for part in text.split("task start")[1:] if part.lstrip(" \\\n").startswith("--host")]
+    assert len(starts) == 2, "the pair's start and host_start"
+    for part in starts:
+        command = part.split("< /dev/null")[0]
+        assert '--conversation="$REHEARSAL_CONVERSATION"' in command, command
