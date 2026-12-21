@@ -382,11 +382,7 @@ The follow reconciles each project's persons with the [state it took](#the-hosts
    fields. `porelo-people` contains exactly the admitted logins that the host has not locked.
 2. A project's lock, revocation, expired card or removal takes the person out of that project's memberships,
    forge teams and signers. Other memberships, the account, sessions and tokens stay.
-    - Where the host runs the gate and the project has no homeserver of its own, follow calls the gate's `keep-room`
-      with exactly the unlocked members.
-    - Taking the project off drops the room after the project's forge removal succeeds; 75 retries on the next follow
-      and 78 is named and left alone. While forge removal is held, the gate keeps the room with no members, retaining
-      its conversation until removal succeeds.
+    - Follow keeps no Matrix room for a project: a plan's chat is on the host's one homeserver behind its gate.
     - An unlocked membership restores that project's access.
     - A host lock, the current key in the host KRL, organization revocation or removal of the last membership locks the
       account, ends sessions and deletes forge tokens. A project cannot undo a host lock.

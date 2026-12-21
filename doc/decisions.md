@@ -9,7 +9,7 @@ says why.
 | Where the collection ships | A tarball attached to the repository's GitHub releases; Ansible Galaxy later. | [Why](#where-the-collection-ships) |
 | The systems | Ubuntu 26.04 at first; another system is an issue of its own. | [Why](#the-systems) |
 | Where the playbook runs | On the host itself, with Ubuntu's own `ansible-core` and `-c local`. | [Why](#where-the-playbook-runs) |
-| The order of `up` and `down` | Every need of the stop is known in the first play, around one stop for the person; the store's last copy is to come before `vault clear`. | [Why](#the-order-of-up-and-down) |
+| The order of `up` and `down` | Every need of the stop is known in the first play, around one stop for the person. | [Why](#the-order-of-up-and-down) |
 | How the stop's secrets reach the host | Through `porelo host stop-secrets --stdin` as the person, every line checked before any is used; the drive holds none. | [Why](#how-the-stops-secrets-reach-the-host) |
 | Whether a host has KVM | Only where its `porelo_host_features` lists `kvm`; only then is its CPU asked. | [Why](#whether-a-host-has-kvm) |
 | Where the VM test runs | On a libvirt VM per run everywhere: here, in the GitHub Build and in the Forgejo build. | [Why](#where-the-vm-test-runs) |
@@ -57,10 +57,7 @@ be assumed. The `ansible-core` the host's Ubuntu carries is therefore the versio
 ## The order of `up` and `down`
 
 Every need of the stop, the vault with its keys, is known in the first play, so the person has one stop for all of
-them; the host is reached over its ssh alone. At `down`, `porelo vault clear` on an account with its own homeserver
-also runs the transport's `clear`, which removes the homeserver's database volume, its port, its registration token
-and its poll positions. So the store, which no role keeps yet, is to take its last copy before `vault clear`, and at
-`up` to be restored before the first `porelo task start`, which would otherwise make a fresh homeserver.
+them; the host is reached over its ssh alone.
 
 ## Where the VM test runs
 

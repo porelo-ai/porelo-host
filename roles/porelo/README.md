@@ -102,12 +102,9 @@ becomes a variable, an output or a command line. Without the file, `up` makes a 
 the identity in the vault and removes nothing at the central forge; giving a host up for good is Porelo's
 `porelo host give-up`.
 
-Where the host has its Matrix gate installed, follow runs `keep-room --project <project> --persons <logins>` as
-`porelo-matrix`, with only unlocked members, on every follow, and names who left the room in its journal. The project
-file then names the gate as `homeserver` and the room `keep-room` answered; on a host with no gate both are null, and
-Porelo decides at start whether a project's own homeserver goes first. A departing project's room first loses its
-members, even if unpushed work holds the forge. Its conversation stays until forge removal succeeds, then the room is
-dropped. Exit 75 is retried at the next follow; exit 78 is named in status and the room is left alone. No Matrix admins file is written.
+Follow makes no Matrix room for a project, and no account runs a homeserver of its own. A plan's chat is on the host's
+one homeserver behind its gate, in the rooms Porelo and the Matrix transport keep for its conversations. No Matrix
+admins file is written.
 
 Matrix admission stores no machine or registration token. Purge runs `porelo-message-transport-matrix expel <login>`
 as `porelo-matrix`, including after a prior lock, with the homeserver administrator's token from

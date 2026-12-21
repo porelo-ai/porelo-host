@@ -35,18 +35,12 @@ identified as its person's connection. The collection adds no mount for this soc
    gate holds its admin token.
 3. Only then is the preparation recorded in a private `gate.prepared` file.
 
-## Rooms at each follow
+## Rooms
 
-- **Keeping a room.** Each follow runs `keep-room --project <project> --persons <logins>` as `porelo-matrix` with the
-  unlocked members. It publishes the answered room in the project's member-readable file.
-- **A project leaving.** `keep-room` first removes its members; after forge removal succeeds,
-  `drop-room --project <project>` drops the room.
+- **No room per project.** Follow makes, keeps and drops no Matrix room for a project.
+- **A plan's chat** is on the host's one homeserver behind the gate, in the rooms Porelo and the Matrix transport keep
+  for its conversations. No account runs a homeserver of its own.
 - **No admins file** is written.
-
-| Exit | Effect |
-|---|---|
-| 75 | retried at the next follow |
-| 78 | the room is left alone and named in status |
 
 ## Admission and purge
 

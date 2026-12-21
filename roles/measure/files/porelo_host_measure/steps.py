@@ -11,7 +11,6 @@ from .developers import (
     developer_gone,
     developer_tasks,
     make_developer,
-    own_homeserver,
     pressure,
     start_task,
     stub_agent,
@@ -128,8 +127,6 @@ def raise_step(machine, report, inventory, tasks):
                             if said is not None:
                                 why = f"task {number} of developer {len(made)} did not start{said}"
                                 break
-                        if not why:
-                            own_homeserver(machine, uid, name)
                     why = why or settled(machine) or pressure(machine)
                     if why:
                         break

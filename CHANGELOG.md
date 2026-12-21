@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The measuring report no longer carries the reading "developer's own homeserver", and its task step and raising no
+  longer read or stop a homeserver in a developer's account: a plan's chat is on the host's one homeserver behind its
+  gate.
 - Inventory version 3 lists the features `up` installs in `porelo_host_features` (`matrix`, `forge`, `kvm`,
   `vm-pool`, `filter`), in place of `porelo_host_forge`, `porelo_host_kvm` and `porelo_host_room`, which stop the run
   by name; the message filter is installed only where the list names it.
