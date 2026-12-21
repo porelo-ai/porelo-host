@@ -487,8 +487,13 @@ The first accepted push of a commit to the host's forge is its arrival, and ther
 - It runs `porelo commit verify --json` in a throwaway unit as the forge account, with no network and no home but that
   repository read-only.
 - Porelo gets the project's keys, each with its validity period (`--signers`), their `cert-authority` lines for the
-  project's own tasks (`--certifiers`), the KRL and each task certificate the host recorded for the project and valid
-  now, as `porelo-host task show` answers it (`--certificates`).
+  project's own tasks (`--certifiers`) and the KRL. A push whose commits carry their certificates is judged with
+  these alone.
+- Only a commit signed with a task's key alone, without its certificate, needs the certificate the host recorded for
+  it. The check first runs with none; where it refuses a commit for the lack of one, it runs a second time, within the
+  same time limit, with only the certificates the host recorded for the project, valid now, of the keys that refusal
+  named (`--certificates`), never each valid one of the project, so the number of the project's certificates does not
+  stop a push.
 - Pushes are judged side by side, each with its own staging directory; a follow waits for them and they for it.
 - Every new commit, merges too, must be signed so that it holds now: by a person's key, by a task certificate valid
   now, or by a task key whose recorded certificate holds now.
