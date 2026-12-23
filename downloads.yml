@@ -70,6 +70,10 @@ hosts:
       pins:
           - file: roles/forge/vars/main.yml
             key: __forge_runner_proxy_image
+    - host: docker.io
+      kind: image
+      mechanism: none
+      reason: The daily package job installs its list in a fresh container, by digest; a day without it moves no list.
 
     # The Ubuntu mirrors of .github/actions/porelo-fetch/mirrors/ubuntu.list, which every package call of a runner,
     # and the Molecule VM goes through.

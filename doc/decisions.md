@@ -69,8 +69,9 @@ and on the project's own pull requests, never on a fork's, whose code would run 
 packages are listed by version in `packages/ubuntu-26.04.list`, with everything apt installs with them, and those the
 runner lacks are installed at those versions, so the image's own packages stay as it ships them; a version the archive
 no longer carries stops the Build. The package job every Porelo repository shares (`packages.yml`) proposes the
-versions the archive offers now, once a day, as one pull request of the organization's own app, so that its Build runs,
-and GitHub merges it when the Build is green. The packages it starts from are in `packages/ubuntu-26.04.roots`.
+versions the archive offers now, once a day, after it has installed them in a fresh container, as one pull request of
+the organization's own app, so that its Build runs, and GitHub squashes it onto main when the Build is green. The
+packages it starts from are in `packages/ubuntu-26.04.roots`.
 
 ## `ansible-test sanity`
 

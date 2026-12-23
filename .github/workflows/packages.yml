@@ -1,7 +1,8 @@
 # Proposes, once a day, the versions the archive offers now for each packages/<distribution>.list, resolved from the
-# root packages packages/<distribution>.roots names with everything apt installs with them. A moved list becomes one
-# pull request, opened as the GitHub App porelo-update so that its Build runs, and GitHub merges it once the checks
-# main's ruleset requires are green. A red one stays open for the repository's agent.
+# root packages packages/<distribution>.roots names with everything apt installs with them. A moved list that
+# installs in a fresh container becomes one pull request, opened as the GitHub App porelo-update so that its Build
+# runs, and GitHub squashes it onto main once the checks main's ruleset requires are green. A red one stays open for
+# the repository's agent.
 #
 # This file and .github/scripts/package-list.sh are porelo-buildtools' own, copied byte for byte and held to it by
 # check-shared: they are changed there, in .github/shared/packages, never in a copy.
@@ -106,7 +107,8 @@ jobs:
                       *) exit "$moved" ;;
                   esac
 
-            # A branch somebody worked on, and a red request, belong to the repository's agent until merged or closed.
+            # A red request, and a branch somebody worked on, belong to the repository's agent: the request until it is
+            # merged or closed, the branch until it is merged or deleted.
             - name: What stands on the branch
               id: branch
               if: steps.list.outputs.moved == 'yes'
@@ -124,7 +126,10 @@ jobs:
                   others="$(gh api "$repository/compare/main...$head" --jq "[.commits[].commit
                       | .author.email, .committer.email
                       | select(endswith(\"+${APP}[bot]@users.noreply.github.com\") | not)] | length")"
-                  if [ "$others" -gt 0 ]; then
+                  # A squash leaves the merged branch ahead of main, whoever worked on it.
+                  merged="$(gh pr list --head "$BRANCH" --base main --state merged --json headRefOid,isCrossRepository \
+                      --jq "any(.[]; (.isCrossRepository | not) and .headRefOid == \"$head\")")"
+                  if [ "$others" -gt 0 ] && [ "$merged" != true ]; then
                       echo "::notice::$BRANCH holds commits that are not the app's and is left as it is"
                       exit 0
                   fi
@@ -138,6 +143,26 @@ jobs:
                       fi
                   fi
                   { echo 'write=yes'; echo "head=$head"; echo "request=$request"; } >> "$GITHUB_OUTPUT"
+
+            # In a container that has none of them yet: the runner has some already, in versions of its own, so neither it
+            # nor a Build that installs only what is missing shows that the list holds together.
+            - name: The new versions install in a fresh container
+              if: steps.branch.outputs.write == 'yes'
+              run: |
+                  set -euo pipefail
+                  . .github/actions/porelo-fetch/pinned.sh
+                  case $DISTRIBUTION in
+                      ubuntu-24.04) image=docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 ;;
+                      ubuntu-26.04) image=docker.io/library/ubuntu:26.04@sha256:c098726dd9b9733f3e885f8de0ef375206a311b0a317eadc40d347b1115fb944 ;;
+                      *) echo "::error::packages.yml names no image of $DISTRIBUTION to install the list in"; exit 1 ;;
+                  esac
+                  pinned_retry "the image of $DISTRIBUTION" docker pull --quiet "$image"
+                  mapfile -t pins < "packages/$DISTRIBUTION.list"
+                  docker run --rm --volume "$PWD/.github/actions/porelo-fetch:/porelo-fetch:ro" "$image" \
+                      bash /porelo-fetch/porelo-packages.sh install "$DISTRIBUTION" "${pins[@]}" || {
+                      echo "::error::packages/$DISTRIBUTION.list does not install in a fresh container; no request is opened"
+                      exit 1
+                  }
 
             # For this repository alone, since neither owner nor repositories is named; it lives one hour.
             - name: The app's token
@@ -194,7 +219,7 @@ jobs:
                   # shellcheck disable=SC2016
                   gh api graphql --silent -f id="$(gh pr view "$url" --json id --jq .id)" -f query='
                       mutation($id: ID!) {
-                          enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: MERGE}) {
+                          enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
                               clientMutationId
                           }
                       }'
