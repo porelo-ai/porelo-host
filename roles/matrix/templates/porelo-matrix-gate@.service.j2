@@ -11,4 +11,6 @@ Environment=XDG_RUNTIME_DIR=/run/user/{{ __matrix_uid }}
 ExecStart=/usr/libexec/porelo/adapters/matrix/adapter --limits {{ __porelo_host_limits_line }} gate
 StandardInput=socket
 StandardOutput=socket
+# Without it a log line goes into the connection, between two answers.
+StandardError=journal
 NoNewPrivileges=yes

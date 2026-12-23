@@ -1,0 +1,46 @@
+---
+# The gate's log lines go to the journal, never into a person's connection, where the client would read one as the next
+# answer; and no line holds a credential.
+- name: gate_log | Send two requests the gate refuses over one connection
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import http.client, re, socket
+        gate = http.client.HTTPConnection("localhost", timeout=60)
+        gate.sock = socket.socket(socket.AF_UNIX)
+        gate.sock.settimeout(60)
+        gate.sock.connect("/run/porelo-matrix/client.sock")
+        # One token each: a request with both ends its connection before its path is read.
+        for turn, query, headers in (("first", "?access_token=planted-in-query", {}),
+                                     ("second", "", {"Authorization": "Bearer planted-in-header"})):
+            gate.request("GET", f"/_synapse/admin/{turn}{query}", headers=headers)
+            answer = gate.getresponse()
+            answer.read()
+            print(turn, answer.status, answer.will_close)
+  register: verify_gate_answers
+  changed_when: false
+  failed_when: false
+
+- name: gate_log | Read what the gate wrote to the journal
+  ansible.builtin.command:
+    argv: [journalctl, --unit, "porelo-matrix-gate@*", --since, "-5min", --output, cat, --no-pager]
+  register: verify_gate_journal
+  until: verify_gate_journal.stdout is search('/_synapse/admin/second')
+  retries: 10
+  delay: 1
+  changed_when: false
+  failed_when: false
+
+- name: gate_log | Assert two whole answers, each refusal in the journal and no credential there
+  ansible.builtin.assert:
+    that:
+      - verify_gate_answers.rc == 0
+      - verify_gate_answers.stdout_lines | select('match', '^(first|second) 4[0-9][0-9] False$') | length == 2
+      - verify_gate_journal.stdout is search('GET /_synapse/admin/first 4')
+      - verify_gate_journal.stdout is search('GET /_synapse/admin/second 4')
+      - "'planted-in' not in verify_gate_journal.stdout"
+    fail_msg: >-
+      asked for two refusals on one connection and both in the journal without a credential; got
+      {{ verify_gate_answers.stdout_lines }} {{ verify_gate_answers.stderr }} and {{ verify_gate_journal.stdout_lines }}

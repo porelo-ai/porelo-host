@@ -163,6 +163,9 @@
     - name: Verify the containers' resource bounds and the host's refusals
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/resources.yml"
 
+    - name: Verify where the Matrix gate's log lines go
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/gate_log.yml"
+
     - name: Verify a pull from a registry that refuses once succeeds on its second attempt
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/pull_retry.yml"
 

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Matrix gate's log lines go to the journal instead of into the person's connection, where a client read one as the
+  start of the next answer.
 - `down` takes a host with a project and its own forge out in one run: the organization's read keys go after the
   forge, whose removal checks the project's work with them. A `down` or a forge removal that stopped after closing the
   forge goes on when it is run again.

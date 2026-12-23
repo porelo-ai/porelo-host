@@ -59,6 +59,8 @@ def test_gate_socket_and_service_keep_the_peer_boundary():
         "ExecStart=/usr/libexec/porelo/adapters/matrix/adapter "
         "--limits services=1.0,machines=1.0,polling=1.0,retries=1.0 gate",
         "StandardInput=socket",
+        # The socket is the output too: a log line there would stand between two answers.
+        "StandardError=journal",
         "NoNewPrivileges=yes",
         "PartOf=porelo-matrix-gate.socket",
     ):
