@@ -39,6 +39,7 @@ __porelo_adapter_packages: >-
      | unique | list }}
 # The oldest published host program whose verbs the collection calls (org follow-now, identity export and import for
 # a re-rented host, starts hold and release for down and up), whose follow and starts are refused while a down's hold
-# stands, and whose Porelo provides the agent protocol the published agents require (6); a newest one is held to it, so
-# a host with an older one is refused at install.
-__porelo_host_floor: "0.5.1~snapshot.662"
+# stands, and which reads the adapter an organization's settings name for the central forge, and whose Porelo provides
+# the agent protocol the published agents require (8); a newest one is held to it, so a host with an older one is
+# refused at install.
+__porelo_host_floor: "0.5.1~snapshot.714"
