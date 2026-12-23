@@ -1,0 +1,57 @@
+---
+# Read before Porelo's packages are installed, since the settings name the central forge's adapter, and again where the
+# organization's files are written.
+- name: organization_settings | Inspect the machine file before reading it
+  ansible.builtin.stat:
+    path: "{{ porelo_machine_file }}"
+    follow: false
+  register: __porelo_organization_machine_stat
+
+- name: organization_settings | Require a machine file only root can write
+  ansible.builtin.assert:
+    that:
+      - __porelo_organization_machine_stat.stat.isreg | default(false)
+      - not (__porelo_organization_machine_stat.stat.islnk | default(false))
+      - __porelo_organization_machine_stat.stat.uid | default(-1) == 0
+      - not (__porelo_organization_machine_stat.stat.wgrp | default(true))
+      - not (__porelo_organization_machine_stat.stat.woth | default(true))
+    fail_msg: "{{ porelo_machine_file }} must be a plain file only root can write"
+    quiet: true
+
+- name: organization_settings | Read the machine file's organization handover
+  ansible.builtin.slurp:
+    src: "{{ porelo_machine_file }}"
+  register: __porelo_organization_machine
+  no_log: true
+
+- name: organization_settings | Require settings text and pinned forge and admin keys
+  ansible.builtin.assert:
+    that:
+      - __porelo_organization is mapping
+      - __porelo_organization.settings is string
+      - __porelo_organization.settings | length > 0
+      - __porelo_organization.known_hosts is string
+      - __porelo_organization.known_hosts | trim | length > 0
+      - __porelo_organization.pin is string
+      - __porelo_organization.pin | trim | length > 0
+    fail_msg: "organization needs settings text, known_hosts lines and pin lines"
+    quiet: true
+  no_log: true
+
+# The name goes to apt as part of a package's name, so nothing but a name passes.
+- name: organization_settings | Hold the central forge's adapter to an adapter's name
+  ansible.builtin.assert:
+    that:
+      - __porelo_central_named is string
+      - __porelo_central_named is regex('\A[a-z0-9][a-z0-9-]*\Z')
+    fail_msg: >-
+      settings.forge_adapter of the organization's settings must be an adapter's name of small letters, digits and
+      hyphens
+    quiet: true
+  when: __porelo_central_settings.forge_adapter is defined
+  vars:
+    __porelo_central_named: "{{ __porelo_central_settings.forge_adapter }}"
+
+- name: organization_settings | Keep the central forge's adapter for the installs
+  ansible.builtin.set_fact:
+    __porelo_central_adapter: "{{ __porelo_central_settings.forge_adapter | default('') }}"

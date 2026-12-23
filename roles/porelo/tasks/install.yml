@@ -10,6 +10,11 @@
       porelo_local_packages, or take the snapshots channel
     quiet: true
 
+# The central forge's adapter is raised together with Porelo below, so its name is read first.
+- name: install | Read the organization's settings
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/organization_settings.yml"
+  when: porelo_host_installation == 'host'
+
 # The programs come from the same signed repository, at the collection's pinned package versions.
 - name: install | Make the directory the key is kept in
   ansible.builtin.file:
@@ -111,9 +116,9 @@
   until: __porelo_host_apt_settled
   when: porelo_local_packages | length == 0
 
-# A program whose version nobody named is the newest the channel's signed index holds, just refreshed above. The forge's
-# adapter is raised in the same call, and no package may go: a new porelo breaks an old adapter, and apt would take that
-# one off while the channel does not hold the new one yet.
+# A program whose version nobody named is the newest the channel's signed index holds, just refreshed above. The
+# forges' adapters are raised in the same call, and no package may go: a new porelo breaks an old adapter, and apt would
+# take that one off while the channel does not hold the new one yet.
 - name: install | Install the newest Porelo the channel holds where no version is named
   ansible.builtin.apt:
     name: "{{ __porelo_newest_programs }}"

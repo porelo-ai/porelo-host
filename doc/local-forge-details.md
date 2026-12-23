@@ -194,6 +194,8 @@ See the [pool role](https://github.com/porelo-ai/porelo-host/blob/main/roles/vm_
   `/etc/porelo-host/forge.conf`. Where the inventory names no `porelo_version`, `up` raises Porelo and the adapter in
   one step, and stops with nothing removed while the channel holds a Porelo the installed adapter does not fit and no
   newer adapter.
+- A host also gets the adapter its organization's settings name for the central forge (`settings.forge_adapter`),
+  through which it adds its read keys there; an installed Porelo too old to read that name stops `up` first.
 - The host keeps no lasting token for it or for the task gates. Each task's gate pushes as `porelo-<login>`, a member
   of the project's `developers` team, with the token the host made for that task at its start.
 - That token also reads, and never writes, the packages of every organization `porelo-<login>` is in, so a task can
@@ -660,6 +662,8 @@ approved `main` stands against the central forge, as one JSON object with `proje
 - Refresh passes the token once to the root project helper on a pipe; the helper adds a read-only deploy key to the
   central repository and migrates the repository the organization state names through Forgejo's private socket API,
   with the token in the request body alone.
+- The central forge is reached through the adapter the organization's settings name (`settings.forge_adapter`), which
+  `up` installs; where they name none, `up` says so in a note and the host adds no read key.
 - HTTPS and git SSH project addresses are normalized to the central forge's HTTPS clone address.
 - The central forge must match the organization's adapter settings, which this helper reads as an indented
   `repository:` setting, optionally single- or double-quoted; other spellings are refused before sending the token.

@@ -193,9 +193,8 @@ Without the phase 2 options `rented` stops after `up`. With them it also:
 - **The person's vault.** Logs in as the person through their agent alone (`--person-agent`, no key files), gives
   the stop a new vault on standard input from a passphrase made for the run, mints the person's forge token, and
   declares the central token that `--central-token` prints as the person's credential `central-forge`, a token for
-  github.com at the adapter whose git forms in the person's `porelo forge list` cover it, a named host before any
-  host, else `git`, which the host's push finds by need; two adapters alike fail the step. Neither secret is on a
-  command line or in the report.
+  github.com at the adapter the organization's settings on the host name (`settings.forge_adapter`), which the host's
+  push finds by need; settings without it fail the step. Neither secret is on a command line or in the report.
 - **The host program** (`host-program`). Checks as root that the host runs the packaged `porelo-host` and that no
   old host program is installed, nor named by a unit or a sudo rule.
 - **The story tests**, described below.

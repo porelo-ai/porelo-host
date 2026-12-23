@@ -342,7 +342,10 @@ organization:
   pin: |
     hostadmin $admin
   settings: |
-    organization: {address: 'git@central.example:acme/organization.git', forge: central.example}
+    adapter: git
+    settings:
+      repository: git@central.example:acme/organization.git
+      forge_adapter: github
 MACHINE
 fi
 # up writes files others must read, apt's key among them, as under a host's default umask.
@@ -852,31 +855,12 @@ sys.exit(0 if person.get("state") == "active" and any(row.get("project") == sys.
 }
 
 # Puts the central token on standard input into the person's Porelo as the credential the host's push finds by need: a
-# git push by the person at github.com, the organization repository's forge. Its adapter is chosen as Porelo chooses
-# one: among the adapters the person's `porelo forge list` describes, a git form naming github.com before a form for
-# any host, Porelo's own git where none covers it, and two alike a refusal. The same id again replaces the value.
+# git push by the person at github.com, the organization repository's forge, at the adapter the organization's settings
+# on the host name for it. The same id again replaces the value.
 central_credential() {
-    adapter=$(on_person porelo forge list --json < /dev/null | python3 -Ic 'import json, re, sys
-origin = "https://github.com/"
-named, any_host = [], []
-for row in json.load(sys.stdin).get("adapters", []):
-    description = row.get("description") if isinstance(row, dict) else None
-    name = row.get("adapter") if isinstance(row, dict) else None
-    if not isinstance(description, dict) or not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name):
-        continue
-    forms = [form.lower() for form in description.get("git") or [] if isinstance(form, str)]
-    if origin in forms:
-        named.append(name)
-    elif "https://<host>/" in forms:
-        any_host.append(name)
-for found in (named, any_host):
-    if len(found) > 1:
-        print("adapters " + ", ".join(sorted(found)) + " cover github.com alike, so Porelo would refuse both")
-        sys.exit(1)
-    if found:
-        print(found[0])
-        sys.exit(0)
-print("git")') || { echo "no adapter for the central token: ${adapter:-porelo forge list gave the person no answer}"; return 1; }
+    adapter=$(host_root cat /etc/porelo-host/organization/organization.yml < /dev/null \
+        | sed -nE "s/^ +forge_adapter: *[\"']?([a-z0-9][a-z0-9-]*)[\"']? *\$/\1/p")
+    [ -n "$adapter" ] || { echo "the organization's settings on the host name no forge_adapter for the central token"; return 1; }
     on_person porelo credentials declare --id central-forge --instance "$adapter@https://github.com/" --holder PERSON \
         --kind token --json
 }

@@ -11,6 +11,7 @@
   ansible.builtin.apt:
     name: "porelo-adapter-{{ porelo_forge_adapter }}"
     state: present
+    fail_on_autoremove: true
   timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
   register: __porelo_host_apt_tried
   retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"

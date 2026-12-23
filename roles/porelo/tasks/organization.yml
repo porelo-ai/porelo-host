@@ -1,40 +1,49 @@
 ---
-- name: organization | Inspect the machine file before reading it
-  ansible.builtin.stat:
-    path: "{{ porelo_machine_file }}"
-    follow: false
-  register: __porelo_organization_machine_stat
+- name: organization | Read the organization's settings
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/organization_settings.yml"
 
-- name: organization | Require a machine file only root can write
+# An older Porelo refuses settings with the adapter's name at every fetch, so the host would follow nothing any more.
+- name: organization | Read which Porelo and host program are installed
+  ansible.builtin.command:
+    argv: [dpkg-query, --show, '--showformat=${Package} ${Version}\n', porelo, porelo-host]
+  register: __porelo_central_programs
+  changed_when: false
+  check_mode: false
+  when: __porelo_central_adapter | length > 0
+
+- name: organization | Compare them with the oldest that reads the adapter's name
+  ansible.builtin.command:
+    argv: [dpkg, --compare-versions, "{{ item.split()[1] }}", ge, "{{ __porelo_host_floor }}"]
+  loop: "{{ __porelo_central_programs.stdout_lines | default([]) }}"
+  register: __porelo_central_comparisons
+  changed_when: false
+  failed_when: __porelo_central_comparisons.rc not in [0, 1]
+  check_mode: false
+
+- name: organization | Refuse settings the installed Porelo cannot read
   ansible.builtin.assert:
-    that:
-      - __porelo_organization_machine_stat.stat.isreg | default(false)
-      - not (__porelo_organization_machine_stat.stat.islnk | default(false))
-      - __porelo_organization_machine_stat.stat.uid | default(-1) == 0
-      - not (__porelo_organization_machine_stat.stat.wgrp | default(true))
-      - not (__porelo_organization_machine_stat.stat.woth | default(true))
-    fail_msg: "{{ porelo_machine_file }} must be a plain file only root can write"
+    that: item.rc == 0
+    fail_msg: >-
+      the organization's settings name the central forge's adapter {{ __porelo_central_adapter }}, which needs
+      {{ item.item.split()[0] }} {{ __porelo_host_floor }} or newer; installed is {{ item.item.split()[1] }}
     quiet: true
+  loop: "{{ __porelo_central_comparisons.results }}"
+  loop_control:
+    label: "{{ item.item | default('') }}"
 
-- name: organization | Read the machine file's organization handover
-  ansible.builtin.slurp:
-    src: "{{ porelo_machine_file }}"
-  register: __porelo_organization_machine
-  no_log: true
+- name: organization | Install the central forge's adapter
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/forge_adapter.yml"
+  vars:
+    porelo_forge_adapter: "{{ __porelo_central_adapter }}"
+  when: __porelo_central_adapter | length > 0
 
-- name: organization | Require settings text and pinned forge and admin keys
-  ansible.builtin.assert:
-    that:
-      - __porelo_organization is mapping
-      - __porelo_organization.settings is string
-      - __porelo_organization.settings | length > 0
-      - __porelo_organization.known_hosts is string
-      - __porelo_organization.known_hosts | trim | length > 0
-      - __porelo_organization.pin is string
-      - __porelo_organization.pin | trim | length > 0
-    fail_msg: "organization needs settings text, known_hosts lines and pin lines"
-    quiet: true
-  no_log: true
+- name: organization | Say that the settings name no adapter for the central forge
+  ansible.builtin.debug:
+    msg: >-
+      The organization's settings name no adapter for the central forge, so none was installed for it. This host cannot
+      add read keys there until the organization names one (settings.forge_adapter) and up runs again.
+  when: __porelo_central_adapter | length == 0
+  tags: [porelo_host_note]
 
 - name: organization | Inspect credential directories before creating them
   ansible.builtin.stat:

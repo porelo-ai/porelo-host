@@ -87,7 +87,11 @@ projects and each person's scheduled `purge_on` day.
 
 At `up`, the root-owned `0600` machine file's `organization` mapping supplies `settings` (the unparsed text of
 `organization.yml`), `known_hosts` (the central forge's SSH host key lines) and `pin` (one `login key` line per admin
-key, including backups). They become root-only files under `/etc/porelo-host/organization/`; repeated setup preserves
+key, including backups). Where the settings name the central forge's
+adapter (`settings.forge_adapter`), `up` installs `porelo-adapter-<name>`, raised in the same step as Porelo where no
+`porelo_version` is named, and stops before it writes any of these files when the installed `porelo` or `porelo-host` is
+too old to read that name. Without it, `up` says in a note that the host cannot add read keys. They become root-only
+files under `/etc/porelo-host/organization/`; repeated setup preserves
 the pin advanced by a successful follow. Setup generates `read/organization` once as an Ed25519 key and returns its
 public half as `organization_read_key` in `host.json`. `org renew-pin` takes replacement login/key lines on standard input. The directory and its `projects` and `persons`
 subdirectories permit traversal so member ACLs work; credentials and applied state remain root-only.

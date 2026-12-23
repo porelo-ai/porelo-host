@@ -127,7 +127,12 @@ def role_values(channel, features=("filter",), **given):
     values["porelo_distribution"] = rendered(defaults["porelo_distribution"], values)
     for key in ("porelo_version", "porelo_host_version", "porelo_planner_version"):
         values[key] = given.get(key, rendered(defaults[key], values))
-    for key in ("__porelo_pinned_programs", "__porelo_newest_programs", "__porelo_host_floor"):
+    for key in (
+        "__porelo_adapter_packages",
+        "__porelo_pinned_programs",
+        "__porelo_newest_programs",
+        "__porelo_host_floor",
+    ):
         if key in names:
             values[key] = rendered(names[key], values)
     return values

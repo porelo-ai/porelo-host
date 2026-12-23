@@ -801,6 +801,10 @@ elif name == 'ansible-playbook':
         host.mkdir(parents=True, exist_ok=True)
         (host / 'forge.conf').write_text('host=rented\nname=rented.localhost\naccount=rehearsal\n')
         (host / 'firewall.nft').write_text('retained firewall\n')
+        (host / 'organization').mkdir(exist_ok=True)
+        (host / 'organization/organization.yml').write_text(
+            'adapter: git\nsettings:\n  repository: git@github.com:acme/organization.git\n  '
+            + settings.get('central_adapter', 'forge_adapter: github') + '\n')
         # Up owns root's keys: the base role seeds them, and a follow later writes the host admins' keys there.
         root_keys = guest / 'etc/ssh/authorized_keys/root'
         root_keys.parent.mkdir(parents=True, exist_ok=True)
@@ -855,11 +859,6 @@ elif name == 'porelo':
     for line in given.splitlines():
         if line.startswith('vault-new '):
             (base / 'given-passphrase').write_text(line.split(' ', 1)[1])
-    if args[:2] == ['forge', 'list']:
-        print(json.dumps(settings.get('forges', dict(adapters=[
-            dict(adapter='forgejo', builtIn=False, description=dict(git=['https://<host>/'])),
-            dict(adapter='github', builtIn=False, description=dict(git=['https://github.com/'])),
-            dict(adapter='broken', builtIn=False, description=None, refused='no answer')]))))
     if args[:2] == ['credentials', 'declare']:
         if 'porelo-rehearsal-refused-token' in given:
             (base / 'refused-token').touch()
@@ -1839,23 +1838,12 @@ CENTRAL_CREDENTIAL = ["credentials", "declare", "--id", "central-forge", "--inst
 CENTRAL_KIND = ["--holder", "PERSON", "--kind", "token", "--json"]
 
 
-def adapters(*described):
-    return dict(adapters=[dict(adapter=name, builtIn=False, description=dict(git=forms)) for name, forms in described])
-
-
 @pytest.mark.parametrize(
-    "forges, adapter",
-    [
-        (adapters(("gitlab", ["https://gitlab.com/"])), "git"),
-        (adapters(("forgejo", ["https://<host>/"])), "forgejo"),
-        (adapters(("forgejo", ["https://<host>/"]), ("github", ["https://github.com/"])), "github"),
-    ],
+    "line, adapter", [("forge_adapter: github", "github"), ('forge_adapter: "forgejo"', "forgejo")]
 )
-def test_rented_phase_two_declares_the_central_token_at_the_adapter_whose_git_forms_cover_github(
-    rented, forges, adapter
-):
+def test_rented_phase_two_declares_the_central_token_at_the_adapter_the_organization_names(rented, line, adapter):
     """Prevent a central token declared at another instance than the one the host's push asks for."""
-    server = rented(forges=forges)
+    server = rented(central_adapter=line)
     done = phase_two(server)
     assert done.returncode == 0, done.stderr
     declared = [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
@@ -1864,26 +1852,15 @@ def test_rented_phase_two_declares_the_central_token_at_the_adapter_whose_git_fo
     )
 
 
-def test_rented_phase_two_stops_where_two_adapters_cover_github_alike(rented):
-    """Prevent the rehearsal choosing between two adapters where Porelo itself would refuse to."""
-    server = rented(forges=adapters(("forgejo", ["https://<host>/"]), ("gitea", ["https://<host>/"])))
+def test_rented_phase_two_stops_where_the_organization_names_no_adapter(rented):
+    """Prevent the rehearsal guessing an adapter the host itself does not use."""
+    server = rented(central_adapter="other: value")
     done = phase_two(server)
     assert done.returncode != 0
     assert not [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
     report, steps = server.report()
     assert any(line.startswith("FAIL stop ") for line in steps), steps
-    assert "adapters forgejo, gitea cover github.com alike" in (report / "stop.log").read_text()
-
-
-def test_rented_phase_two_declares_the_central_token_at_the_git_adapter_where_no_adapter_covers_github(rented):
-    """Prevent a central token declared at an adapter the person's Porelo does not have, which no push would find."""
-    server = rented(forges=adapters(("forgejo", ["https://forge.example.org/"])))
-    done = phase_two(server)
-    assert done.returncode == 0, done.stderr
-    declared = [row for row in server.events("porelo") if row["args"][:2] == ["credentials", "declare"]]
-    assert declared and all(
-        row["args"] == CENTRAL_CREDENTIAL + ["git@https://github.com/"] + CENTRAL_KIND for row in declared
-    )
+    assert "name no forge_adapter" in (report / "stop.log").read_text()
 
 
 def test_rented_phase_two_leaves_the_organization_after_a_failed_down(rented):

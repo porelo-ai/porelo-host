@@ -150,6 +150,7 @@ HOST_ONLY = {
         "Enable the daily task token sweep",
     ],
     "roles/porelo/tasks/install.yml": [
+        "Read the organization's settings",
         "Read which agents the repository publishes",
         "Name the published agents",
         "Refuse a repository that publishes no agent",

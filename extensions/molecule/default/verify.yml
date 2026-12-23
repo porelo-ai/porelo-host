@@ -192,7 +192,8 @@
       failed_when: false
       vars:
         verify_expected_packages: >-
-          {{ ['ansible-core', 'porelo', 'porelo-matrix-homeserver', 'porelo-message-transport-matrix']
+          {{ ['ansible-core', 'porelo', 'porelo-matrix-homeserver', 'porelo-message-transport-matrix',
+              'porelo-adapter-github']
           + (['porelo-adapter-forgejo'] if verify_forge == 'on' else []) }}
 
     - name: Assert ansible-core, Porelo and the Matrix packages are installed
@@ -206,7 +207,8 @@
           got rc {{ verify_packages.rc }}: {{ verify_packages.stdout_lines }} ({{ verify_packages.stderr }})
       vars:
         verify_expected_packages: >-
-          {{ ['ansible-core', 'porelo', 'porelo-matrix-homeserver', 'porelo-message-transport-matrix']
+          {{ ['ansible-core', 'porelo', 'porelo-matrix-homeserver', 'porelo-message-transport-matrix',
+              'porelo-adapter-github']
           + (['porelo-adapter-forgejo'] if verify_forge == 'on' else []) }}
 
     # Asked of KVM itself: Ubuntu makes /dev/kvm as a static node even where no CPU extension stands behind it.

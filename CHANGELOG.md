@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `up` installs the adapter a host's organization names for its central forge (`settings.forge_adapter`), so the first
+  refresh adds the read keys with no package put in by hand. A name that is no adapter's is refused, and so is a
+  `porelo` or `porelo-host` too old to read it, before any file of the organization is written; settings without it
+  give a note.
 - `/etc/porelo-host/forge.conf` of a machine with a forge names the adapter Porelo reaches it through,
   `adapter=forgejo`, and a local installation's forge brings `porelo-adapter-forgejo` as a host's does. Where no
   `porelo_version` is named, `up` raises that adapter together with Porelo and lets apt remove nothing there, so a
