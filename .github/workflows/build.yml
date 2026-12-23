@@ -8,8 +8,8 @@ on:
     push:
         branches: [main]
         # A change only to porelo.yml, docs or Markdown builds nothing. Workflows alone build nothing either: an
-        # action's move is checked by its pull request, and the next push with content builds with it. A moved package
-        # list was built by its own pull request on the very main it lands on.
+        # action's move is checked by its pull request, and the next push with content builds with it. The package
+        # job's request was built on the very main it lands on; a list pushed by hand needs a dispatched Build.
         paths-ignore: ['porelo.yml', 'mkdocs.yml', 'doc/**', '**/*.md', '.github/**', 'packages/*.list']
     pull_request:
         # A pull request of workflows alone gets the light Workflow check instead: it builds nothing and rents nothing.
