@@ -73,7 +73,8 @@ jobs:
                 distribution: ${{ fromJSON(needs.lists.outputs.distributions) }}
         # The archive is asked by the release itself, which alone knows its sources.
         runs-on: ${{ matrix.distribution }}
-        timeout-minutes: 25
+        # Packages that contradict each other are asked for again for 15 minutes before the run may say so.
+        timeout-minutes: 45
         # The job's own token only reads; what writes is the app's.
         permissions:
             contents: read
