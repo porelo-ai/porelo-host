@@ -4,19 +4,11 @@
 # after the first answer can change both; on a refusal the follow resumes and the refusal's own text fails the play.
 # Down also holds every person's starts before the second answer and stops their running tasks, so none pushes after
 # it while the host goes down; a refusal or a failed hold takes that hold back, since the host then stays up.
-- name: give_back_check | Read whether the host has projects to check
-  ansible.builtin.stat:
-    path: /etc/porelo-host/projects
-  register: __porelo_project_helper
-
 - name: give_back_check | Check central work and people before changing the host
   block: &host_teardown_checks
     # Asked afresh, since the follow's last answer may predate a merge; giving the host back anyway skips this.
     - name: give_back_check | Stop while any project's work on the host's forge is not at its central forge
-      ansible.builtin.command:
-        argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, project, give-back-check]
-      changed_when: false
-      when: __porelo_project_helper.stat.exists
+      ansible.builtin.include_tasks: central_work.yml
 
     - name: give_back_check | Stop while any person still holds a membership on the host
       ansible.builtin.include_tasks: people.yml

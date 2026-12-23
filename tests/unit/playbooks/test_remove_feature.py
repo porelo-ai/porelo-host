@@ -70,7 +70,7 @@ def stubs(tmp_path, take, holders=0):
     return folder, calls
 
 
-def remove(root, folder, feature, play="remove.yml"):
+def remove(root, folder, feature, play="remove.yml", **given):
     environment = dict(
         os.environ,
         ANSIBLE_STDOUT_CALLBACK="porelo.host.lines",
@@ -88,6 +88,7 @@ def remove(root, folder, feature, play="remove.yml"):
             json.dumps(
                 {"__porelo_host_many" if play == "remove-many.yml" else "__porelo_host_removing": feature}
                 | {"__base_feature_root": str(root)}
+                | given
             ),
         ],
         env=environment,
@@ -223,3 +224,17 @@ def test_several_features_are_all_locked_before_any_is_taken_out(tmp_path):
     ], output
     assert not [task for task in started(lines) if "being taken out" in task], output
     assert json.loads((root / "etc/porelo-host/features/forge.json").read_text())["state"] == "installed"
+
+
+def test_the_forge_stays_while_a_projects_work_is_not_at_its_central_forge(tmp_path):
+    """Prevent commits that exist on this host alone from going with its forge."""
+    root = machine(tmp_path, "forge")
+    (root / "etc/porelo-host/projects").mkdir()
+    folder, unused_calls = stubs(tmp_path, take=0)
+    program = tmp_path / "porelo-host"
+    program.write_text('#!/bin/sh\necho "$*: alpha/app ahead by 1 commit(s)" >&2\nexit 65\n')
+    program.chmod(0o755)
+    code, lines, output = remove(root, folder, "forge", __porelo_host_program=str(program))
+    assert code != 0 and "project give-back-check: alpha/app ahead by 1 commit(s)" in output, output
+    assert json.loads((root / "etc/porelo-host/features/forge.json").read_text())["state"] == "installed"
+    assert not any("porelo.host.forge" in task for task in started(lines)), f"nothing of it may go: {started(lines)}"

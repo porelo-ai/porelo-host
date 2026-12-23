@@ -74,12 +74,15 @@ What `up` refuses or notes:
    with `porelo-host project give-back-check`: `ahead`, `moved-on` or `cannot-say`, naming each repository.
     - A row the project file gives no central address has no copy there to hold it.
     - A project whose first repository is not yet on the forge has none either.
+    - It is not asked again after a run that closed the forge's gates and then stopped: nobody has pushed since, and the
+      copies to compare may be gone. An `up` in between makes it asked again.
     - `porelo-host down --give-back-anyway` gives the host back knowingly, its work lost.
 3. **Refuses while any person record in `/etc/porelo-host/people/` still holds a project membership** (a host admin's
    own does not count), naming each person and their memberships with `"Take the project off"` and `"Purge"`.
 4. **Once no membership remains**, it takes out every feature `up` set up, the VM pool, KVM, the forge and the
-   homeserver, as `porelo.host.remove` does below, and takes the person's key and the host summary off last; a feature
-   anybody still holds refuses `down` before it is touched.
+   homeserver, as `porelo.host.remove` does below, then the organization's follow with its read keys, which the forge's
+   removal still needs, and takes the person's key and the host summary off last; a feature anybody still holds refuses
+   `down` before it is touched.
 5. **The firewall stays on**, so that a machine kept after `down` does not expose the next service unasked; `down`
    ends by saying so, with the command that takes it off.
 

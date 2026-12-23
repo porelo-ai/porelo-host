@@ -172,16 +172,7 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     assert pause["ansible.builtin.systemd_service"] == {"name": "{{ item.item }}", "state": "stopped"}
     assert pause["when"] == "item.stat.exists", "absent units must be harmless"
     work, people = held["block"]
-    assert work["ansible.builtin.command"]["argv"] == [
-        "env",
-        "-i",
-        "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
-        "/usr/sbin/porelo-host",
-        "project",
-        "give-back-check",
-    ]
-    project_state = next(task for task in tasks if task.get("register") == "__porelo_project_helper")
-    assert project_state["ansible.builtin.stat"]["path"] == "/etc/porelo-host/projects"
+    assert work["ansible.builtin.include_tasks"] == "central_work.yml"
     assert people["ansible.builtin.include_tasks"] == "people.yml"
     assert people["when"] == "porelo_host_give_back_people | bool"
     unused_release, restart, refuse = check["rescue"]

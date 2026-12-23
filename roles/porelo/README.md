@@ -41,14 +41,15 @@ anything is stopped while any record in `/etc/porelo-host/people/` holds a proje
 their memberships with `"Take the project off"` and `"Purge"`. A host admin's own membership does not stop it: down is
 the host admin's act, and an organization never lacks one.
 
-`tasks_from: give_back_check` is down's refusal before anything is stopped: it asks
-`porelo-host project give-back-check` and, unless `porelo_host_give_back_people` is false, the people check; then it
-pauses the follow, waiting for an active one, and asks both again. On a refusal it resumes the follow and fails with
-the refusal's text. With `porelo_host_give_back_hold` true, as `down` sets it, it holds every admitted person's
-starts and stops their running tasks (`porelo-host starts hold`) before the second answer, and a refusal or a failed
-hold releases them again (`porelo-host starts release`). While the hold stands, every follow is refused with exit 75,
-which the follow unit counts as a skipped pass. `tasks_from: person` releases the down's hold first on the next `up`,
-before it starts the follow.
+`tasks_from: give_back_check` is down's refusal before anything is stopped: it asks `porelo-host project
+give-back-check` and, unless `porelo_host_give_back_people` is false, the people check; then it pauses the follow,
+waiting for an active one, and asks both again. On a refusal it resumes the follow and fails with the refusal's text.
+The first of the two questions is `tasks_from: central_work`, which the forge's removal asks too; it is left out where
+an earlier removal closed the forge and stopped. With `porelo_host_give_back_hold` true, as `down` sets it, it holds
+every admitted person's starts and stops their running tasks (`porelo-host starts hold`) before the second answer, and
+a refusal or a failed hold releases them again (`porelo-host starts release`). While the hold stands, every follow is
+refused with exit 75, which the follow unit counts as a skipped pass. `tasks_from: person` releases the down's hold
+first on the next `up`, before it starts the follow.
 
 Root's `porelo-host-follow.timer` runs `org follow` a minute after boot and then five minutes after each run ended,
 times `porelo_host_limits_polling`. It fetches the organization using

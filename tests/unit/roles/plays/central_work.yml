@@ -1,0 +1,10 @@
+---
+- name: Ask whether each project's work is at its central forge, under a test root
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run the role's real tasks
+        ansible.builtin.include_role:
+            name: porelo.host.porelo
+            tasks_from: central_work

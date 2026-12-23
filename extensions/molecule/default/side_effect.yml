@@ -120,6 +120,19 @@
       vars:
         side_effect_hosts_text: "{{ side_effect_hosts_before.content | b64decode }}"
 
+    # The follow scenario takes its project off again, so down would meet none: one on record, with no repository yet.
+    - name: Put a project on record, whose check needs the organization's folder
+      ansible.builtin.copy:
+        dest: /etc/porelo-host/projects/given-back.conf
+        content: |
+          admin=ann
+          signed_by=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINu6wrXNFaKe/MJWGvm5/PoqjiUmA/PgJdZEAPbQiVrg
+          publisher=porelo-publisher-given-back
+        owner: root
+        group: root
+        mode: "0600"
+      when: side_effect_forge == 'on'
+
     - name: Run down on the host itself with the v3 inventory, its steps as JSON lines
       # Each line stamped with when it came, beside the output, so the steps' usual durations can be read.
       ansible.builtin.shell:
@@ -224,6 +237,7 @@
         - /var/lib/systemd/linger/porelo-matrix
         - /etc/porelo-host/host.json
         - /etc/porelo-host/organization
+        - /etc/porelo-host/projects
         - /etc/porelo-host/setup
         - /etc/porelo-host/signers
         - /etc/systemd/system/porelo-host-follow.service

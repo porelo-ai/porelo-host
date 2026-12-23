@@ -1,0 +1,34 @@
+---
+# Stops while any project's work on the host's forge is not at its central forge: down's checks and the forge's removal
+# ask it here. It is not asked again where a removal got past it and stopped: the forge's record reads removing and its
+# gates are gone, so nobody has pushed since, and the copies it would compare may be gone. An up records the forge anew,
+# so it is asked again after one. The unit tests name a root of their own in __base_feature_root.
+- name: central_work | Read whether there are projects to check and whether the forge's gates stand
+  ansible.builtin.stat:
+    path: "{{ __base_feature_root | default('') }}{{ item }}"
+  loop:
+    - /etc/porelo-host/projects
+    - /etc/porelo-host/features/forge.json
+    - /etc/systemd/system/porelo-forge-web.socket
+    - /etc/systemd/system/porelo-forge-git.socket
+    - /etc/systemd/system/porelo-forge-runner.socket
+  register: __porelo_central_paths
+
+- name: central_work | Read the forge's record
+  ansible.builtin.slurp:
+    path: "{{ __base_feature_root | default('') }}/etc/porelo-host/features/forge.json"
+  register: __porelo_central_record
+  when: __porelo_central_paths.results[1].stat.exists
+
+- name: central_work | Stop while any project's work on the host's forge is not at its central forge
+  ansible.builtin.command:
+    argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', "{{ __porelo_host_program }}", project, give-back-check]
+  changed_when: false
+  when:
+    - __porelo_central_paths.results[0].stat.exists
+    - not (__porelo_central_removing | bool and __porelo_central_gates | length == 0)
+  vars:
+    __porelo_central_gates: "{{ __porelo_central_paths.results[2:] | selectattr('stat.exists') | list }}"
+    __porelo_central_removing: >-
+      {{ __porelo_central_record.content is defined
+         and (__porelo_central_record.content | b64decode | from_json).state | default('') == 'removing' }}

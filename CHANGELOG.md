@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `down` takes a host with a project and its own forge out in one run: the organization's read keys go after the
+  forge, whose removal checks the project's work with them. A `down` or a forge removal that stopped after closing the
+  forge goes on when it is run again.
 - A first install through the root entry works when Porelo's channel does not list the installed porelo, an older one
   or one installed from a file: it takes the channel that lists porelo's other versions. Where apt names no channel, or
   two, the refusal says what to do.

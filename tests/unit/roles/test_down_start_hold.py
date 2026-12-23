@@ -89,6 +89,18 @@ def test_down_holds_a_kept_host_admins_starts_before_the_last_check_and_anything
     assert hold < first_down, f"the hold must come before anything is taken down: {started}"
 
 
+def test_the_organizations_keys_go_after_every_feature(tmp_path):
+    """Prevent a host with a project and a forge from being left half taken down: the forge's removal checks the
+    project's work with the organization's read keys."""
+    people, program = host(tmp_path, {"alice": HOST_ADMIN})
+    code, started, output = run_down(tmp_path, people, program)
+    assert code == 0, output
+    features = [i for i, task in enumerate(started) if task.startswith("Read whether a feature is installed")]
+    keys = [i for i, task in enumerate(started) if "Remove the follow's units, the organization's keys" in task]
+    assert len(features) == 8 and len(keys) == 1, f"four locks taken, four features taken out, one removal: {started}"
+    assert features[-1] < keys[0], f"the keys must outlive the features: {started}"
+
+
 def test_a_failed_hold_stops_down_by_name_and_releases_what_it_held(tmp_path):
     """Prevent down going past a person whose starts were not held, or others staying held on a host kept up."""
     people, program = host(tmp_path, {"alice": HOST_ADMIN, "bob": HOST_ADMIN})

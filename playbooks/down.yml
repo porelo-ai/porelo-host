@@ -69,15 +69,6 @@
           text: Checking that each project's work is at its central forge and that no people are admitted
           seconds: 25
 
-    - name: Take the organization's follow, the account's tasks and its vault off the host
-      ansible.builtin.include_role:
-        name: porelo.host.porelo
-        tasks_from: down
-      vars:
-        porelo_host_step:
-          text: Removing the organization's follow and the vault
-          seconds: 10
-
     # Every feature this collection sets up, in the reverse of the install order, each refused while held; the filter
     # stays with Porelo, which a host given back keeps.
     - name: Take the VM pool, KVM, the forge and the homeserver out, their locks this run's
@@ -90,6 +81,17 @@
         porelo_host_step:
           text: Taking out the virtual machines, KVM, the forge and the Matrix homeserver
           seconds: 40
+
+    # After the forge, whose removal checks its projects' work once more with the organization's read keys; the order a
+    # local installation's removal has too.
+    - name: Take the organization's follow, the account's tasks and its vault off the host
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: down
+      vars:
+        porelo_host_step:
+          text: Removing the organization's follow and the vault
+          seconds: 10
 
     - name: Take the person's key and the host summary off
       ansible.builtin.include_role:
