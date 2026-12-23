@@ -1,0 +1,10 @@
+---
+# The dashboards of this role, read only for everybody.
+apiVersion: 1
+providers:
+  - name: porelo
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    options:
+      path: /etc/grafana/dashboards

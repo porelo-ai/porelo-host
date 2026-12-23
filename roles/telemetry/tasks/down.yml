@@ -1,0 +1,77 @@
+---
+# Nothing of the telemetry stays: units, sockets, settings, and the account with every trace, measure and log line.
+# Each part is asked for first, so what an up that stopped halfway left goes as well.
+- name: down | Read which system units up installed
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}.socket"
+  loop: "{{ __telemetry_socket_units }}"
+  register: __telemetry_down_units
+
+- name: down | Stop and disable the sockets
+  ansible.builtin.systemd_service:
+    name: "{{ item.item }}.socket"
+    state: stopped
+    enabled: false
+  loop: "{{ __telemetry_down_units.results | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: down | Stop what hands their connections on
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'stop'] + (__telemetry_socket_units | map('regex_replace', '$', '.service') | list) }}"
+  changed_when: false
+  when: __telemetry_down_units.results | selectattr('stat.exists') | list | length == __telemetry_socket_units | length
+
+- name: down | Remove the system units, the sockets with their own directory, and the settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (__telemetry_socket_units | product(['.socket', '.service']) | map('join')
+        | map('regex_replace', '^', '/etc/systemd/system/') | list)
+       + [telemetry_web_socket, telemetry_intake_socket, '/run/porelo-telemetry', __telemetry_settings] }}
+  notify: Reload systemd for the telemetry sockets
+
+- name: down | Read whether up made the telemetry account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ telemetry_account }}"
+    fail_key: false
+
+# Rootless podman's containers and the user manager must exit before userdel removes the account and its home.
+- name: down | Stop the account's containers, linger and user manager
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      cd /
+      account={{ telemetry_account | quote }}
+      uid=$(id -u "$account")
+      [ "$uid" != 0 ]
+      as() { runuser -u "$account" -- env XDG_RUNTIME_DIR=/run/user/$uid \
+                 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"; }
+      if [ -S "/run/user/$uid/bus" ]; then
+          as systemctl --user stop porelo-telemetry-pod.service podman.socket 2>/dev/null || true
+          as podman pod rm --all --force > /dev/null
+      fi
+      if [ -e "/var/lib/systemd/linger/$account" ]; then loginctl disable-linger "$account"; fi
+      systemctl stop "user@$uid.service" 2>/dev/null || true
+      loginctl terminate-user "$account" 2>/dev/null || true
+      for _ in $(seq 1 {{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}); do
+          ps -u "$uid" > /dev/null 2>&1 || break
+          sleep 0.2
+      done
+    executable: /bin/bash
+  when: ansible_facts['getent_passwd'][telemetry_account] is not none
+  changed_when: true
+
+- name: down | Remove the account and its home
+  ansible.builtin.user:
+    name: "{{ telemetry_account }}"
+    state: absent
+    remove: true
+  when: ansible_facts['getent_passwd'][telemetry_account] is not none
+
+- name: down | Remove any leftover linger file of the account
+  ansible.builtin.file:
+    path: "/var/lib/systemd/linger/{{ telemetry_account }}"
+    state: absent

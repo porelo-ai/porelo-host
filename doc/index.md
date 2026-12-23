@@ -5,7 +5,7 @@ gives it back.
 
 - **Run from Porelo's interface**: its `host up` and `host down` run the collection on the server itself.
 - **Everything a host carries**: Porelo, its agents, a forge for task work, a VM pool and a Matrix homeserver where
-  the host's settings ask for them.
+  the host's settings ask for them, and a page that shows where Porelo's time goes.
 - **People and projects follow the organization**: the host admits whom its organization names and carries its
   projects.
 - **Given back without loss**: `down` refuses while a project's work is not at its central forge or someone still
@@ -48,5 +48,6 @@ Porelo's own commands. Each part has a page of its own:
 - [SSH access](ssh.md): the key source, revocation input and Unix socket permissions.
 - [Matrix access](matrix.md): the shared homeserver, reached through the Matrix transport's Unix socket gate, with no
   host registration token.
+- [Telemetry](telemetry.md): the traces, measures and log lines a host keeps, who reads them and what is filtered out.
 - [What a program reads](lines.md): the JSON lines of a run and the waiting stop.
 - [Which server for what](machines.md): disposable measuring runs, with missing readings kept explicit.

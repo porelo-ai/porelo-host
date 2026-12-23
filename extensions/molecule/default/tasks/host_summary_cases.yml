@@ -75,4 +75,5 @@
     verify_cases_shared_failed: >-
       {{ (verify_cases_files.results[2].content | b64decode).splitlines() | select | map('from_json')
          | selectattr('state', 'equalto', 'failed') | list }}
-    verify_cases_names_without_room: "{{ ['forge-web', 'forge-git'] if verify_forge == 'on' else [] }}"
+    verify_cases_names_without_room: >-
+      {{ (['forge-web', 'forge-git'] if verify_forge == 'on' else []) + ['telemetry', 'otlp'] }}

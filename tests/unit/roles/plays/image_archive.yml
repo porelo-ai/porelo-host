@@ -1,14 +1,14 @@
 ---
-- name: Load one pinned image from forge_image_archives
+- name: Load one pinned image from base_image_archives
   hosts: localhost
   connection: local
   gather_facts: false
   tasks:
-      - name: Run the forge's archive tasks for the fixture image, as up includes them before its pull
+      - name: Run the archive tasks for the fixture image, as up includes them before its pull
         ansible.builtin.include_role:
-            name: porelo.host.forge
-            tasks_from: image
+            name: porelo.host.base
+            tasks_from: image_archive
         vars:
-            __forge_archive_account: fixture-account
-            __forge_archive_environment:
+            base_image_account: fixture-account
+            base_image_environment:
                 XDG_RUNTIME_DIR: /run/user/4242

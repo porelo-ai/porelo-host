@@ -1,0 +1,82 @@
+---
+# The developer playbook, run as the person and without root: the same filter, dashboards and read-only page as a
+# host's, on loopback alone, and gone without a trace.
+- name: telemetry | Install what loads the image from its archive, which the person cannot
+  ansible.builtin.apt:
+    name: skopeo
+    state: present
+  when: verify_images | length > 0
+
+- name: telemetry | Copy the image's archive where the person's play may take it
+  ansible.builtin.copy:
+    src: "{{ verify_images }}/"
+    dest: /opt/telemetry-images/
+    owner: "{{ verify_person }}"
+    group: "{{ verify_person }}"
+    mode: "0600"
+    directory_mode: "0700"
+  when: verify_images | length > 0
+
+- name: telemetry | Copy the proof and the role's files it reads
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/opt/telemetry-proof/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  loop:
+    - {src: "{{ playbook_dir }}/../../../roles/telemetry/files/", dest: files/}
+    - {src: "{{ playbook_dir }}/../default/files/telemetry_proof.py", dest: proof.py}
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: telemetry | Run the developer playbook twice as the person, and prove what it made
+  ansible.builtin.shell:
+    cmd: |
+      set -uo pipefail
+      cd /
+      play() {
+          runuser -l "$person" -c \
+              "ANSIBLE_COLLECTIONS_PATH=$collections ansible-playbook porelo.host.telemetry_local $1" 2>&1
+      }
+      play "$archives" > /tmp/telemetry-first.log || { cat /tmp/telemetry-first.log; exit 1; }
+      play "$archives" > /tmp/telemetry-second.log || { cat /tmp/telemetry-second.log; exit 1; }
+      echo "second=$(grep -o 'changed=[0-9]*' /tmp/telemetry-second.log)"
+      runuser -u "$person" -- python3 -I /opt/telemetry-proof/proof.py /opt/telemetry-proof/files 4318 3300 || exit 1
+      ss -Hltn | awk '$4 ~ /:(3100|3200|3300|4317|4318|4040|9090|13133|14317|14318)$/ {print "listener=" $4}' | sort
+      echo "write=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:3300/api/datasources/uid/logs)"
+      play "-e telemetry_local_state=absent" > /tmp/telemetry-absent.log || { cat /tmp/telemetry-absent.log; exit 1; }
+      run() { XDG_RUNTIME_DIR=/run/user/$(id -u "$person") runuser -u "$person" -- "$@"; }
+      containers=$(run podman ps -a -q | wc -l)
+      volumes=$(run podman volume ls -q | grep -c porelo-telemetry)
+      files=$(find "/home/$person/.config" -name '*porelo-telemetry*' | wc -l)
+      echo "left=$containers $volumes $files"
+    executable: /bin/bash
+  environment:
+    person: "{{ verify_person }}"
+    collections: /usr/share/porelo-host/collection
+    archives: "{{ '-e base_image_archives=/opt/telemetry-images' if verify_images | length > 0 else '' }}"
+  register: verify_local_telemetry
+  changed_when: true
+  failed_when: false
+
+- name: telemetry | Assert the person's machine has the same telemetry, on loopback alone, and nothing of it after
+  ansible.builtin.assert:
+    that:
+      - verify_local_telemetry.rc == 0
+      - "'second=changed=0' in verify_local_telemetry.stdout_lines"
+      - verify_local_telemetry.stdout_lines | select('match', '^listener=')
+        == ['listener=127.0.0.1:3300', 'listener=127.0.0.1:4317', 'listener=127.0.0.1:4318']
+      - verify_local_telemetry.stdout_lines | select('match', '^write=(401|403)$') | length == 1
+      - "'left=0 0 0' in verify_local_telemetry.stdout_lines"
+    fail_msg: "{{ verify_local_telemetry.stdout_lines }} {{ verify_local_telemetry.stderr }}"
+    success_msg: "{{ verify_local_telemetry.stdout_lines }}"
+
+# The set-up records what it adds itself, and its removal is held against the machine as it was.
+- name: telemetry | Take skopeo off again
+  ansible.builtin.apt:
+    name: skopeo
+    state: absent
+    purge: true
+  when: verify_images | length > 0

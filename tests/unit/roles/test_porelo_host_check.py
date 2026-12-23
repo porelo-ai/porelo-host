@@ -600,3 +600,15 @@ def test_a_host_that_is_down_passes_only_when_its_content_is_already_on_the_mach
     # What no file of the machine stands for is refused, a package source of Porelo's own too.
     for host in ("codeberg.org", "fuinorg.jfrog.io"):
         assert found["reach_" + host]["state"] == "fail", host
+
+
+def test_the_telemetrys_ports_must_be_free_until_its_own_sockets_hold_them(tmp_path):
+    """Prevent another program taking every trace that was meant for the collector, and up refusing its own host."""
+    tcp = "sl local rem st\n0: 0100007F:10DE 00000000:0000 0A\n"
+    _, _, found = ask(machine(tmp_path, {"proc/net/tcp": tcp}), telemetry=True)
+    assert found["ports"]["state"] == "fail" and found["reach_registry-1.docker.io"]["state"] == "unknown"
+    unit = "etc/systemd/system/porelo-telemetry-http.socket"
+    _, _, found = ask(machine(tmp_path, {"proc/net/tcp": tcp, unit: "[Socket]\n"}), telemetry=True)
+    assert found["ports"]["state"] == "pass"
+    _, _, found = ask(machine(tmp_path, {unit: None}), kvm=False)
+    assert "ports" not in found and "telemetry" not in found

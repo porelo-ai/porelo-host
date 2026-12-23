@@ -58,6 +58,62 @@ argument_specs:
       base_transport_port:
         type: int
         description: The port a person's machine forwards to the transport; matrix_client_port, else 8448.
+      base_telemetry_web_socket:
+        type: path
+        description: The socket of the telemetry's page; telemetry_web_socket, else /run/porelo-telemetry/grafana.sock.
+      base_telemetry_web_port:
+        type: int
+        description: The port a person's machine forwards to that page; telemetry_web_port, else 3310.
+      base_telemetry_intake_socket:
+        type: path
+        description: The socket that takes telemetry; telemetry_intake_socket, else /run/porelo-telemetry/otlp.sock.
+      base_telemetry_intake_port:
+        type: int
+        description: The port a person's machine forwards to that socket; telemetry_intake_port, else 3311.
+  image:
+    short_description: Bring one pinned image into an account's podman, from its archive or its registry.
+    options:
+      base_image:
+        type: str
+        required: true
+        description: The image's reference, pinned by its sha256 digest.
+      base_image_account:
+        type: str
+        required: true
+        description: The account whose rootless podman gets the image.
+      base_image_environment:
+        type: dict
+        required: true
+        description: XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS of that account's user manager.
+      base_image_archives:
+        type: str
+        default: ""
+        description: >-
+          An absolute directory on the host with pinned images as OCI archives, each named <digest>.tar, both owned by
+          the account that runs up and writable by it alone; an image whose archive is there is loaded, checked against
+          its pin, instead of pulled. Empty pulls every image.
+  image_archive:
+    short_description: Load one pinned image from its archive, where base_image_archives holds it.
+    options:
+      base_image:
+        type: str
+        required: true
+        description: The image's reference, pinned by its sha256 digest.
+      base_image_account:
+        type: str
+        required: true
+        description: The account whose rootless podman gets the image.
+      base_image_environment:
+        type: dict
+        required: true
+        description: XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS of that account's user manager.
+      base_image_archives:
+        type: str
+        required: true
+        description: >-
+          An absolute directory on the host with pinned images as OCI archives, each named <digest>.tar, both owned by
+          the account that runs up and writable by it alone; an image whose archive is there is loaded, checked against
+          its pin, instead of pulled. Empty pulls every image.
   feature:
     short_description: Record one feature's state and its lock file's tmpfiles.d lines, as doc/installation.md defines.
     options:

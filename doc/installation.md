@@ -26,6 +26,10 @@ others and takes it out after them. A removal takes the lock of every other feat
 them, and asks first who holds the filter, so a refusal leaves all of them as they were; the filter's package takes its
 own lock when its turn comes. A removal of `kvm` is refused while any libvirt domain exists.
 
+**A host's telemetry is no feature**: every `up` on a `host` sets it up with the base and `down` takes it out, so no
+inventory lists it and no record names it. A `local` installation has none; [Telemetry](telemetry.md) says what a
+developer runs instead.
+
 ## The records
 
 Every record is `root:root 0644` in a `root:root 0755` directory, so every account reads it without root.

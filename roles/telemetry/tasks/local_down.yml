@@ -1,0 +1,37 @@
+---
+- name: local_down | Read whether the unit is there
+  ansible.builtin.stat:
+    path: "{{ __telemetry_local_unit }}"
+  register: __telemetry_local_there
+
+- name: local_down | Stop it
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry.service
+    scope: user
+    state: stopped
+  when: __telemetry_local_there.stat.exists
+
+- name: local_down | Remove the unit and the settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: ["{{ __telemetry_local_unit }}", "{{ __telemetry_local_settings }}"]
+
+- name: local_down | Let systemd forget the unit
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: user
+  when: __telemetry_local_there.stat.exists
+
+- name: local_down | Ask podman for the volume of what it kept
+  ansible.builtin.command:
+    argv: [podman, volume, exists, porelo-telemetry]
+  register: __telemetry_local_volume
+  changed_when: false
+  failed_when: __telemetry_local_volume.rc not in [0, 1]
+
+- name: local_down | Remove that volume
+  ansible.builtin.command:
+    argv: [podman, volume, rm, porelo-telemetry]
+  when: __telemetry_local_volume.rc == 0
+  changed_when: true

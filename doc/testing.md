@@ -68,11 +68,11 @@ The pool scenario also needs `PORELO_HOST_MACHINES`, the checked runtime JAR dir
 | `PORELO_HOST_MOLECULE_KEEP=on` | keeps the VM and its files when the run fails, so the failing scenario can be run again on it; a later run refuses until that VM is deleted |
 | `PORELO_HOST_MOLECULE_KVM=off` | runs the scenario as a host that asks for no KVM, on a VM whose CPU has `vmx` and `svm` disabled; needs `PORELO_HOST_MOLECULE_POOL=off` |
 | `PORELO_HOST_MOLECULE_TRANSPORT` | names a transport executable inside the checkout, as the run sees it, to install in place of the published one |
-| `PORELO_HOST_MOLECULE_MEMORY` | the VM's memory in MiB, 6144 by default |
+| `PORELO_HOST_MOLECULE_MEMORY` | the VM's memory in MiB, 7680 by default |
 | `PORELO_HOST_IMAGES` | an absolute directory of the forge's pinned images as OCI archives; unset, every image is pulled |
 
 `PORELO_HOST_IMAGES` holds only archives named `<digest>.tar` by the image's sha256 digest, nothing else. The run
-copies them into the VM, and `up` loads each one through the forge role's `forge_image_archives` instead of pulling it
+copies them into the VM, and `up` loads each one through the base role's `base_image_archives` instead of pulling it
 from its registry.
 
 ### What a run makes and leaves
@@ -87,7 +87,7 @@ from its registry.
 ### The VM
 
 - Ubuntu 26.04 from the cloud image `build/test-image` pins by URL and SHA-256;
-- 4 vCPUs and 6 GiB (`PORELO_HOST_MOLECULE_MEMORY`);
+- 4 vCPUs and 7.5 GiB (`PORELO_HOST_MOLECULE_MEMORY`);
 - the host's CPU passed through so KVM runs inside it, as on a rented host;
 - an ssh host key made for the run, the only one accepted.
 
@@ -109,12 +109,13 @@ by pinned versions first. Its two legs, with KVM and without, start beside the `
 tests and the tarball rather than after it: they take nothing from that job, so the run ends with the slower leg
 instead of both in a row. A red `build` job still fails the run; the legs run on regardless.
 
-### The forge's images in the Build
+### The pinned images in the Build
 
 The images come from a cache, from their registry or from Artifactory, so the `molecule` job stays green while
 codeberg.org, code.forgejo.org or docker.io does not answer.
 
-1. A step reads the three pinned references from `roles/forge/vars/main.yml`.
+1. A step reads the pinned references a leg needs: the forge's three and the telemetry's five from the roles'
+   `vars/main.yml`, or for the local installation the one of a developer's telemetry.
 2. The shared `porelo-fetch/image` action restores `$RUNNER_TEMP/images` from `actions/cache`, keyed by their digests.
 3. An image the cache lacks is fetched as an OCI archive whose index keeps the pinned digest, from its registry
    first and then from Artifactory's `porelo-images`, each by the one rule of the shared scripts, and the cache is

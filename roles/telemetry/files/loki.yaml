@@ -1,0 +1,45 @@
+---
+# Log lines, kept 7 days. Everything listens inside the pod alone.
+auth_enabled: false
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3100
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9095
+  log_level: warn
+analytics:
+  reporting_enabled: false
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /data/loki
+  storage:
+    filesystem:
+      chunks_directory: /data/loki/chunks
+      rules_directory: /data/loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+limits_config:
+  retention_period: 168h
+  # Nobody deletes a line before its time.
+  deletion_mode: disabled
+  allow_structured_metadata: true
+  # The store has no limit by size: what it takes in a second bounds what a week can hold.
+  ingestion_rate_mb: 0.0625
+  ingestion_burst_size_mb: 20
+compactor:
+  working_directory: /data/loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+frontend:
+  address: 127.0.0.1

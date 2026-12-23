@@ -9,12 +9,12 @@ short_description: The host's services as the general list of its summary
 description:
   - Builds the C(services) list of C(/etc/porelo-host/host.json) and the summary line, one entry per port a person's
     machine forwards to a Unix socket on the host.
-  - Each entry is C(name), C(port), C(opens) (one of C(browser), C(git), C(messaging)), C(socket) and, where the service
+  - Each entry is C(name), C(port), C(opens) (one of C(browser), C(git), C(messaging), C(telemetry)), C(socket) and, where the service
     has any, C(settings), which every reader passes on unread.
   - The transport's socket is the one its adapter's C(describe) reports under C(sockets).
   - Fails on a name, port, opens or socket out of shape, or on two entries sharing a name or a port, so a malformed
     summary never reaches the card.
-positional: forge, room
+positional: forge, room, telemetry
 options:
   _input:
     description: Unused; the list is built from the options.
@@ -27,6 +27,11 @@ options:
     description: >-
       C(port), C(describe) (the transport adapter's C(describe) answer as text) and C(settings) of the host's transport,
       or nothing when the host runs none.
+    type: dict
+  telemetry:
+    description: >-
+      C(web_port), C(web_socket), C(intake_port) and C(intake_socket) of the host's telemetry, or nothing when the host
+      runs none.
     type: dict
 """
 
@@ -50,7 +55,7 @@ from ansible.errors import AnsibleFilterError
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}\Z")
 # A socket path: absolute, normal (no "." or ".." part, no doubled or trailing slash), no control character.
 SOCKET = re.compile(r"/[^\x00-\x1f\x7f]*[^/\x00-\x1f\x7f]\Z")
-OPENS = ("browser", "git", "messaging")
+OPENS = ("browser", "git", "messaging", "telemetry")
 FORGE_WEB_SOCKET = "/run/porelo-forge/web.sock"
 FORGE_GIT_SOCKET = "/run/porelo-forge/git.sock"
 
@@ -62,6 +67,12 @@ def _port(value, what):
     return value
 
 
+def _socket(value, what):
+    if not isinstance(value, str) or not SOCKET.match(value) or posixpath.normpath(value) != value:
+        raise AnsibleFilterError(f"{what} is no absolute path: {value!r}")
+    return value
+
+
 def _transport_socket(describe):
     try:
         answer = json.loads(describe)
@@ -70,15 +81,12 @@ def _transport_socket(describe):
     sockets = answer.get("sockets") if isinstance(answer, dict) else None
     if not isinstance(sockets, list) or len(sockets) != 1 or not isinstance(sockets[0], dict):
         raise AnsibleFilterError(f"the transport's describe names not exactly one socket: {sockets!r}")
-    path = sockets[0].get("path")
-    if not isinstance(path, str) or not SOCKET.match(path) or posixpath.normpath(path) != path:
-        raise AnsibleFilterError(f"the transport's socket is no absolute path: {path!r}")
-    return path
+    return _socket(sockets[0].get("path"), "the transport's socket")
 
 
-def host_services(_value, forge=None, room=None):
-    """The summary's service list: forge-web and forge-git when the forge runs, transport when the room runs."""
-    for what, given in (("forge", forge), ("room", room)):
+def host_services(_value, forge=None, room=None, telemetry=None):
+    """The summary's service list: two entries each for the forge and the telemetry, one for the room, where they run."""
+    for what, given in (("forge", forge), ("room", room), ("telemetry", telemetry)):
         if given is not None and not isinstance(given, dict):
             raise AnsibleFilterError(f"the {what} is no mapping: {given!r}")
     services = []
@@ -112,6 +120,16 @@ def host_services(_value, forge=None, room=None):
                 "settings": settings,
             }
         )
+    if telemetry is not None:
+        for name, part, opens in (("telemetry", "web", "browser"), ("otlp", "intake", "telemetry")):
+            services.append(
+                {
+                    "name": name,
+                    "port": _port(telemetry.get(f"{part}_port"), f"the telemetry's {part} port"),
+                    "opens": opens,
+                    "socket": _socket(telemetry.get(f"{part}_socket"), f"the telemetry's {part} socket"),
+                }
+            )
     return _checked(services)
 
 

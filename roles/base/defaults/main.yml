@@ -22,9 +22,18 @@ base_host_path: /etc/porelo-host/host.json
 # person's machine forwards to it.
 base_transport_command: "{{ matrix_transport_command | default('/usr/libexec/porelo/adapters/matrix/adapter') }}"
 base_transport_port: "{{ matrix_client_port | default(8448) }}"
+# The telemetry's two sockets, and the ports a person's machine forwards to them.
+base_telemetry_web_socket: "{{ telemetry_web_socket | default('/run/porelo-telemetry/grafana.sock') }}"
+base_telemetry_web_port: "{{ telemetry_web_port | default(3310) }}"
+base_telemetry_intake_socket: "{{ telemetry_intake_socket | default('/run/porelo-telemetry/otlp.sock') }}"
+base_telemetry_intake_port: "{{ telemetry_intake_port | default(3311) }}"
 
 # Setup pins the host admin's key here before up enables the root-owned SSH key source.
 base_host_admin_key_file: /root/.ssh/authorized_keys
 
 # How old the last good apt update may be, in seconds, before tasks_from: apt_update makes another; 0 for always.
 base_apt_valid_seconds: 3600
+
+# A directory on the host holding pinned images as OCI archives, each named <digest>.tar by its sha256 digest; an image
+# whose archive is there is loaded instead of pulled. Empty pulls every image from its registry.
+base_image_archives: ""

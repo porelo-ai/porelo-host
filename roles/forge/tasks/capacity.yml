@@ -49,6 +49,7 @@
           job_cpus: "{{ forge_job_cpus | int if forge_job_cpus is defined else none }}"
           job_memory: "{{ forge_job_memory | string if forge_job_memory is defined else none }}"
           share_percent: "{{ porelo_host_work_share if porelo_host_work_share is defined else none }}"
+          telemetry: "{{ __porelo_host_telemetry | default(false) | bool }}"
       register: __forge_fit
       changed_when: false
       failed_when: __forge_fit.rc not in [0, 1]

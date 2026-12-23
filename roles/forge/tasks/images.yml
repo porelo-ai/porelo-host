@@ -1,68 +1,18 @@
 ---
-- name: images | Load the runner's image from its archive where forge_image_archives holds it
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/image.yml"
+- name: images | Bring the runner's image into its account, from its archive or its registry
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: image
   vars:
-    __forge_archive_image: "{{ __forge_runner_image }}"
-    __forge_archive_account: "{{ forge_runner_account }}"
-    __forge_archive_environment: "{{ __forge_runner_environment }}"
-  when: forge_image_archives | length > 0
+    base_image: "{{ __forge_runner_image }}"
+    base_image_account: "{{ forge_runner_account }}"
+    base_image_environment: "{{ __forge_runner_environment }}"
 
-- name: images | Ask podman whether the runner's image is there
-  ansible.builtin.command:
-    argv: [podman, image, exists, "{{ __forge_runner_image }}"]
-  become: true
-  become_user: "{{ forge_runner_account }}"
-  environment: "{{ __forge_runner_environment }}"
-  register: __forge_runner_image_there
-  changed_when: false
-  failed_when: __forge_runner_image_there.rc not in [0, 1]
-  check_mode: false
-
-- name: images | Pull the runner's image by its digest
-  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
-  ansible.builtin.command:
-    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_runner_image }}"]
-  become: true
-  become_user: "{{ forge_runner_account }}"
-  environment: "{{ __forge_runner_environment }}"
-  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_pull_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_pull_settled
-  when: __forge_runner_image_there.rc == 1
-  changed_when: true
-
-- name: images | Load the runner's proxy image from its archive where forge_image_archives holds it
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/image.yml"
+- name: images | Bring the runner's proxy image into its account, from its archive or its registry
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: image
   vars:
-    __forge_archive_image: "{{ __forge_runner_proxy_image }}"
-    __forge_archive_account: "{{ forge_runner_account }}"
-    __forge_archive_environment: "{{ __forge_runner_environment }}"
-  when: forge_image_archives | length > 0
-
-- name: images | Ask podman whether the runner's proxy image is there
-  ansible.builtin.command:
-    argv: [podman, image, exists, "{{ __forge_runner_proxy_image }}"]
-  become: true
-  become_user: "{{ forge_runner_account }}"
-  environment: "{{ __forge_runner_environment }}"
-  register: __forge_runner_proxy_image_there
-  changed_when: false
-  failed_when: __forge_runner_proxy_image_there.rc not in [0, 1]
-  check_mode: false
-
-- name: images | Pull the runner's proxy image by its digest
-  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
-  ansible.builtin.command:
-    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_runner_proxy_image }}"]
-  become: true
-  become_user: "{{ forge_runner_account }}"
-  environment: "{{ __forge_runner_environment }}"
-  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_pull_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_pull_settled
-  when: __forge_runner_proxy_image_there.rc == 1
-  changed_when: true
+    base_image: "{{ __forge_runner_proxy_image }}"
+    base_image_account: "{{ forge_runner_account }}"
+    base_image_environment: "{{ __forge_runner_environment }}"

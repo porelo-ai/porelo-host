@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: Michael Schnell
+  description: The host's own store for traces, measures and log lines of Porelo's parts, with a page that shows them.
+  license: GPL-3.0-or-later
+  min_ansible_version: "2.19"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - all
+dependencies: []

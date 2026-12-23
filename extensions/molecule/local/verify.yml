@@ -8,6 +8,7 @@
   vars:
     verify_person: molperson
     verify_dropin: /etc/systemd/system/porelo-matrix-client@molperson.socket.d/porelo-host.conf
+    verify_images: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_IMAGES', default='') }}"
   tasks:
     - name: Read what up left
       ansible.builtin.slurp:
@@ -85,6 +86,10 @@
         verify_lines: "{{ (verify_install_lines.content | b64decode).splitlines() | map('from_json') | list }}"
         verify_steps: "{{ (verify_lines | selectattr('state', 'equalto', 'plan') | first).steps }}"
         verify_ended: "{{ verify_lines | selectattr('state', 'equalto', 'step') | list }}"
+
+    # While the set-up's Ansible stands, before the way back takes it.
+    - name: Verify the telemetry a developer runs on their own machine
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/telemetry.yml"
 
     # A second feature on the set-up machine takes its own steps alone, and Porelo stays the version it was.
     - name: Install the forge beside it through the root entry

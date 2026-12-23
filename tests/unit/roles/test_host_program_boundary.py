@@ -36,6 +36,7 @@ def test_roles_ship_only_the_stated_program_exceptions():
         "matrix",
         "measure",
         "porelo",
+        "telemetry",
         "vm_pool",
     }
     assert {path.parent.parent.name for path in paths} >= {"porelo", "forge", "vm_pool"}

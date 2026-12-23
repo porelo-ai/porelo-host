@@ -1,0 +1,16 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's telemetry on this host, handing on its {{ item.what }}
+Requires=porelo-telemetry-{{ item.name }}.socket
+After=porelo-telemetry-{{ item.name }}.socket
+StartLimitIntervalSec=0
+
+[Service]
+User={{ telemetry_account }}
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 /run/user/{{ __telemetry_uid }}/porelo-telemetry/{{ item.to }}
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict

@@ -151,8 +151,8 @@ printf 'bootcmd:\n  - [systemctl, mask, apt-daily.timer, apt-daily-upgrade.timer
 # Marked before it is made, so a half-made VM is deleted too; deleting what is not there changes nothing.
 made=yes
 # ubuntu25.10: osinfo-db as Ubuntu 26.04 ships it (0.20250606) knows no ubuntu26.04 yet.
-# 6 GiB: the host's own services, and the VM pool's one VM nested inside it.
-"$vm" make "$name" "$base" "$dir" "${PORELO_HOST_MOLECULE_MEMORY:-6144}" 4 ubuntu25.10
+# 7.5 GiB: the host's own services, the telemetry's part of 1.5 GiB, and the VM pool's one VM nested inside it.
+"$vm" make "$name" "$base" "$dir" "${PORELO_HOST_MOLECULE_MEMORY:-7680}" 4 ubuntu25.10
 started=$(date +%s)
 address=$("$vm" address "$name" "$limit")
 printf '%s %s\n' "$address" "$(cut -d' ' -f1,2 "$dir/host_ed25519.pub")" > "$dir/known_hosts"

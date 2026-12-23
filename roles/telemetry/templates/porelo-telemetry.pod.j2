@@ -1,0 +1,17 @@
+{{ ansible_managed | comment }}
+# No network at all: the containers reach each other on the pod's own loopback, and nothing leaves the host.
+[Unit]
+Description=Porelo's telemetry on this host
+StartLimitIntervalSec=0
+
+[Pod]
+PodName=porelo-telemetry
+Network=none
+
+[Service]
+Slice=porelo-telemetry.slice
+Restart=always
+RestartSec={{ (10 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}
+
+[Install]
+WantedBy=default.target

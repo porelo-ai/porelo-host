@@ -1,0 +1,16 @@
+---
+# The account all five containers run as, which holds nothing else of Porelo's.
+telemetry_account: porelo-telemetry
+
+# What a member of porelo-people reaches over SSH: Grafana's page, and the intake for their own machine's data.
+telemetry_web_socket: /run/porelo-telemetry/grafana.sock
+telemetry_intake_socket: /run/porelo-telemetry/otlp.sock
+
+# The ports a person's machine forwards to the two, named in the host's summary.
+telemetry_web_port: 3310
+telemetry_intake_port: 3311
+
+# For the playbook telemetry_local on a developer's own machine: present, or absent to take it off again.
+telemetry_local_state: present
+# Where Grafana answers there; the intake is 127.0.0.1:4318 and 4317, as on a host.
+telemetry_local_web_port: 3300

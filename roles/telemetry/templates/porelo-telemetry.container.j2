@@ -1,0 +1,39 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's telemetry: {{ item.name }}
+StartLimitIntervalSec=0
+
+[Container]
+Image={{ __telemetry_images[item.name] }}
+ContainerName=porelo-telemetry-{{ item.name }}
+Pod=porelo-telemetry.pod
+Pull=never
+# The container's root is the account itself, with no capability left.
+User=0
+Group=0
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+Tmpfs=/tmp
+PidsLimit=512
+Memory={{ item.memory }}
+{% for volume in item.volumes %}
+Volume={{ volume }}
+{% endfor %}
+{% for name, value in (item.environment | default({})).items() %}
+Environment={{ name }}={{ value }}
+{% endfor %}
+{% if item.exec %}
+Exec={{ item.exec }}
+{% endif %}
+
+[Service]
+Slice=porelo-telemetry.slice
+{% if item.clears is defined %}
+ExecStartPre=/usr/bin/install -d -m 0700 %t/porelo-telemetry
+ExecStartPre=/usr/bin/rm -f{% for socket in item.clears %} %t/porelo-telemetry/{{ socket }}{% endfor %}
+
+{% endif %}
+# Always: a page of Grafana can ask a store to stop, and it is back seconds later.
+Restart=always
+RestartSec={{ (5 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}

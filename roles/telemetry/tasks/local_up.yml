@@ -1,0 +1,76 @@
+---
+- name: local_up | Bring the pinned image in from its registry
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: image
+  vars:
+    ansible_become: false
+    base_image: "{{ __telemetry_local_image }}"
+    base_image_account: "{{ ansible_facts['user_id'] }}"
+    base_image_environment: "{{ __telemetry_local_environment }}"
+    base_image_archives: ""
+
+- name: local_up | Make the directories of the settings and the unit
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ __telemetry_local_settings }}/dashboards", "{{ __telemetry_local_unit | dirname }}"]
+
+- name: local_up | Write the same settings a host has
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', role_path ~ '/files/' ~ item, rstrip=false) }}"
+    dest: "{{ __telemetry_local_settings }}/{{ item }}"
+    mode: "0644"
+  loop: [tempo.yaml, loki.yaml, prometheus.yaml, datasources.yaml, dashboards.yaml]
+  notify: Restart the developer machine's telemetry
+
+- name: local_up | Write the same dashboards
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', item, rstrip=false) }}"
+    dest: "{{ __telemetry_local_settings }}/dashboards/{{ item | basename }}"
+    mode: "0644"
+  loop: "{{ query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | sort }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+- name: local_up | Write the collector's settings with the same filter
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/collector.yaml.j2"
+    dest: "{{ __telemetry_local_settings }}/collector.yaml"
+    mode: "0644"
+  vars:
+    __telemetry_receiver_sockets: ""
+  notify: Restart the developer machine's telemetry
+
+- name: local_up | Write the container's quadlet unit
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry-local.container.j2"
+    dest: "{{ __telemetry_local_unit }}"
+    mode: "0644"
+  notify: Restart the developer machine's telemetry
+
+- name: local_up | Run it
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry.service
+    scope: user
+    state: started
+    daemon_reload: true
+
+- name: local_up | Restart it now if a setting changed
+  ansible.builtin.meta: flush_handlers
+
+- name: local_up | Wait until the page reaches each store
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -fsS
+      - --max-time
+      - "{{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+      - "http://127.0.0.1:{{ telemetry_local_web_port }}/api/datasources/uid/{{ item }}/health"
+  loop: [traces, logs, measures]
+  register: __telemetry_store
+  changed_when: false
+  until: __telemetry_store.rc == 0
+  retries: "{{ (40 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: 3

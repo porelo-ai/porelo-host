@@ -1,0 +1,8 @@
+---
+# Measures, kept 30 days; the unit's options bound the store in days and size. It scrapes nothing.
+otlp:
+  promote_resource_attributes: [service.version]
+storage:
+  tsdb:
+    # A short process sends its counts at its end, so one begun earlier may arrive later.
+    out_of_order_time_window: 30m

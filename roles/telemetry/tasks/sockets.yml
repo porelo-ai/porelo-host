@@ -1,0 +1,75 @@
+---
+- name: sockets | Make the people's socket group
+  ansible.builtin.group:
+    name: porelo-people
+    system: true
+
+- name: sockets | Write the socket units
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry.socket.j2"
+    dest: "/etc/systemd/system/porelo-telemetry-{{ item.name }}.socket"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ __telemetry_sockets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Restart the telemetry sockets
+
+- name: sockets | Write the units that hand each socket's connections on
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry-proxy.service.j2"
+    dest: "/etc/systemd/system/porelo-telemetry-{{ item.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ __telemetry_sockets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Restart the telemetry sockets
+
+- name: sockets | Enable and start the sockets
+  ansible.builtin.systemd_service:
+    name: "{{ item }}.socket"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: "{{ __telemetry_socket_units }}"
+
+- name: sockets | Restart the sockets now if a unit changed
+  ansible.builtin.meta: flush_handlers
+
+- name: sockets | Wait until Grafana reaches each store
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -fsS
+      - --max-time
+      - "{{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+      - --unix-socket
+      - "{{ telemetry_web_socket }}"
+      - "http://localhost/api/datasources/uid/{{ item }}/health"
+  loop: [traces, logs, measures]
+  register: __telemetry_store
+  changed_when: false
+  until: __telemetry_store.rc == 0
+  retries: "{{ (40 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: 3
+
+- name: sockets | Wait until the collector takes data
+  ansible.builtin.command:
+    argv:
+      - curl
+      - -fsS
+      - --max-time
+      - "{{ (10 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+      - --header
+      - "Content-Type: application/json"
+      - --data
+      - "{}"
+      - http://127.0.0.1:4318/v1/traces
+  register: __telemetry_intake
+  changed_when: false
+  until: __telemetry_intake.rc == 0
+  retries: "{{ (20 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: 3

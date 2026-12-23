@@ -1,0 +1,98 @@
+---
+- name: containers | Make the directories of the settings
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/porelo-host
+    - "{{ __telemetry_settings }}"
+    - "{{ __telemetry_settings }}/dashboards"
+
+- name: containers | Write the settings of the stores and of Grafana
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', role_path ~ '/files/' ~ item, rstrip=false) }}"
+    dest: "{{ __telemetry_settings }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [tempo.yaml, loki.yaml, prometheus.yaml, datasources.yaml, dashboards.yaml]
+  notify: Restart the telemetry containers
+
+# Grafana reads a changed dashboard by itself.
+- name: containers | Write the dashboards
+  ansible.builtin.copy:
+    content: "{{ lookup('ansible.builtin.file', item, rstrip=false) }}"
+    dest: "{{ __telemetry_settings }}/dashboards/{{ item | basename }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ query('ansible.builtin.fileglob', role_path ~ '/files/dashboards/*.json') | sort }}"
+  loop_control:
+    label: "{{ item | basename }}"
+
+- name: containers | Write the collector's settings with its filter
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/collector.yaml.j2"
+    dest: "{{ __telemetry_settings }}/collector.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    __telemetry_receiver_sockets: /run/telemetry
+  notify: Restart the telemetry containers
+
+# In the account's home the account writes, so root follows no link it may have placed there.
+- name: containers | Make the account's directories for units
+  ansible.builtin.file:
+    path: "{{ __telemetry_home }}/.config/{{ item }}"
+    state: directory
+    mode: "0755"
+  become: true
+  become_user: "{{ telemetry_account }}"
+  loop: ["", containers, containers/systemd, systemd, systemd/user]
+
+- name: containers | Write the slice that holds the containers' processor time together
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry.slice.j2"
+    dest: "{{ __telemetry_home }}/.config/systemd/user/porelo-telemetry.slice"
+    mode: "0644"
+  become: true
+  become_user: "{{ telemetry_account }}"
+  notify: Restart the telemetry containers
+
+- name: containers | Write the pod's quadlet unit
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry.pod.j2"
+    dest: "{{ __telemetry_home }}/.config/containers/systemd/porelo-telemetry.pod"
+    mode: "0644"
+  become: true
+  become_user: "{{ telemetry_account }}"
+  notify: Restart the telemetry containers
+
+- name: containers | Write each container's quadlet unit
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry.container.j2"
+    dest: "{{ __telemetry_home }}/.config/containers/systemd/porelo-telemetry-{{ item.name }}.container"
+    mode: "0644"
+  become: true
+  become_user: "{{ telemetry_account }}"
+  loop: "{{ __telemetry_containers }}"
+  loop_control:
+    label: "{{ item.name }}"
+  notify: Restart the telemetry containers
+
+- name: containers | Run the pod
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry-pod.service
+    scope: user
+    state: started
+    daemon_reload: true
+  become: true
+  become_user: "{{ telemetry_account }}"
+  environment: "{{ __telemetry_environment }}"
+
+- name: containers | Restart the pod now if a setting changed
+  ansible.builtin.meta: flush_handlers

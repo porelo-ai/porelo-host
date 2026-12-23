@@ -1,0 +1,52 @@
+---
+- name: Make every template of the telemetry role from its own variables
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files:
+      - ../../../../roles/telemetry/defaults/main.yml
+      - ../../../../roles/telemetry/vars/main.yml
+      - ../../../../playbooks/vars/limits.yml
+  vars:
+      role_path: "{{ playbook_dir }}/../../../../roles/telemetry"
+      __telemetry_user: {uid: 1234, home: /home/porelo-telemetry}
+      __telemetry_local_settings: /home/person/.config/porelo-telemetry
+  tasks:
+      - name: Make the collector's settings, for a host and for a developer's machine
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/collector.yaml.j2"
+            dest: "{{ out }}/collector-{{ item.key }}.yaml"
+            mode: "0644"
+        vars:
+            __telemetry_receiver_sockets: "{{ item.value }}"
+        loop: "{{ {'host': '/run/telemetry', 'local': ''} | dict2items }}"
+
+      - name: Make the pod, the slice and the developer's container
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/{{ item.key }}.j2"
+            dest: "{{ out }}/{{ item.value }}"
+            mode: "0644"
+        loop: >-
+            {{ {'porelo-telemetry.pod': 'porelo-telemetry.pod', 'porelo-telemetry.slice': 'porelo-telemetry.slice',
+                'porelo-telemetry-local.container': 'porelo-telemetry.container'} | dict2items }}
+
+      - name: Make the five containers' units
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/porelo-telemetry.container.j2"
+            dest: "{{ out }}/porelo-telemetry-{{ item.name }}.container"
+            mode: "0644"
+        loop: "{{ __telemetry_containers }}"
+
+      - name: Make the sockets' units
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/porelo-telemetry.socket.j2"
+            dest: "{{ out }}/porelo-telemetry-{{ item.name }}.socket"
+            mode: "0644"
+        loop: "{{ __telemetry_sockets }}"
+
+      - name: Make the units that hand each socket's connections on
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/porelo-telemetry-proxy.service.j2"
+            dest: "{{ out }}/porelo-telemetry-{{ item.name }}.service"
+            mode: "0644"
+        loop: "{{ __telemetry_sockets }}"

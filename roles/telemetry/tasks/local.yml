@@ -1,0 +1,21 @@
+---
+- name: local | Read who runs this, their home and their runtime directory
+  ansible.builtin.setup:
+    gather_subset: ["!all", "!min", user_id, user_dir, user_uid]
+
+- name: local | Stop as root, whose services no login owns
+  ansible.builtin.assert:
+    that: ansible_facts['user_uid'] | int != 0
+    fail_msg: run this playbook as yourself, without sudo; a host gets its telemetry from up
+    quiet: true
+
+- name: local | Run this machine's telemetry
+  ansible.builtin.include_tasks:
+    # As an argument: in the short form Ansible splits a path at the spaces of its expression.
+    file: "{{ role_path }}/tasks/local_{{ 'up' if telemetry_local_state == 'present' else 'down' }}.yml"
+  vars:
+    __telemetry_local_settings: "{{ ansible_facts['user_dir'] }}/.config/porelo-telemetry"
+    __telemetry_local_unit: "{{ ansible_facts['user_dir'] }}/.config/containers/systemd/porelo-telemetry.container"
+    __telemetry_local_environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts['user_uid'] }}/bus"

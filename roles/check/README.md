@@ -9,7 +9,7 @@ This pre-installation check is one of the permitted collection programs; it does
     ssh <machine> python3 - --limits "$(cat limits.json)" --choices '{"kvm": false, "forge": true}' < porelo-host-check
 
 Choices: `installation` (`local` or `host`, unset a host), `person_uid` (a local installation's person's uid), `kvm`,
-`forge`, `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `share_percent`
+`forge`, `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `telemetry` (whether the host's telemetry takes its part, unset no), `share_percent`
 (`porelo_host_work_share`, unset the limits' half). Each is optional.
 `--no-network` leaves the `reach_` findings `unknown`. `--time-limits <line>` takes Porelo's limits line, as `up` sends it: its probes and the reachability
 questions wait `services` times their 5 and 10 seconds, a failed connection is tried `retries` times 3 times, `retries` times 2 seconds
@@ -36,7 +36,8 @@ offer before renting too. The form of the answer is in [What a program reads](..
 | `disk` | reported, refusing nothing until a limit is measured |
 | `work_share` | only when asked: a whole number of percent from 1 to 100 |
 | `pool_shape`, `pool_kvm`, `pool_memory`, `jobs` | the pool and the jobs within the host's share |
-| `ports` | what binds on the host itself is free, but for what this host's own forge holds |
+| `telemetry` | only with `telemetry`: its part, `limits.json`'s `telemetry`, is at most half of the host's memory; the pool and the jobs share what is left beside it |
+| `ports` | what binds on the host itself is free, but for what this host's own forge or telemetry holds |
 
 ## What it cannot know
 

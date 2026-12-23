@@ -1,0 +1,36 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's telemetry on this machine
+StartLimitIntervalSec=0
+
+[Container]
+Image={{ __telemetry_local_image }}
+ContainerName=porelo-telemetry
+Pull=never
+NoNewPrivileges=true
+PidsLimit=1024
+Memory={{ __telemetry_part.memory_mib + 512 }}m
+# On this machine's loopback alone: the intake and the page, no store.
+PublishPort=127.0.0.1:4317:4317
+PublishPort=127.0.0.1:4318:4318
+PublishPort=127.0.0.1:{{ telemetry_local_web_port }}:3000
+Volume=porelo-telemetry:/data
+Volume={{ __telemetry_local_settings }}/collector.yaml:/otel-lgtm/otelcol-config.yaml:ro
+Volume={{ __telemetry_local_settings }}/tempo.yaml:/otel-lgtm/tempo-config.yaml:ro
+Volume={{ __telemetry_local_settings }}/loki.yaml:/otel-lgtm/loki-config.yaml:ro
+Volume={{ __telemetry_local_settings }}/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+Volume={{ __telemetry_local_settings }}/datasources.yaml:/otel-lgtm/grafana/conf/provisioning/datasources/grafana-datasources.yaml:ro
+Volume={{ __telemetry_local_settings }}/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/grafana-dashboards.yaml:ro
+Volume={{ __telemetry_local_settings }}/dashboards:/etc/grafana/dashboards:ro
+Environment="PROMETHEUS_EXTRA_ARGS={{ __telemetry_prometheus_options }}"
+Environment=PYROSCOPE_EXTRA_ARGS=-usage-stats.enabled=false
+{% for name, value in __telemetry_grafana.items() %}
+Environment={{ name }}={{ value }}
+{% endfor %}
+
+[Service]
+Restart=always
+RestartSec={{ (5 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}
+
+[Install]
+WantedBy=default.target

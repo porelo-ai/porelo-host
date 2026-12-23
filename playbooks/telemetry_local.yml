@@ -1,0 +1,13 @@
+---
+# The telemetry of a developer's own machine, run as that person and without root: one container, the same filter,
+# dashboards and read-only page as a host's. -e telemetry_local_state=absent takes it off with everything it kept.
+- name: Telemetry on this machine
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [vars/limits.yml]
+  tasks:
+    - name: Run or remove this machine's telemetry
+      ansible.builtin.include_role:
+        name: porelo.host.telemetry
+        tasks_from: local

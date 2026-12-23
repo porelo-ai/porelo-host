@@ -351,7 +351,7 @@ def test_the_newest_host_program_is_held_to_the_collections_floor():
     values["__porelo_host_package"] = {"stdout": "0.5.1~snapshot.613"}
     argv = [rendered(arg, values) for arg in compare["ansible.builtin.command"]["argv"]]
     # 714 is the oldest published porelo-host that reads the central forge's adapter from the organization's settings.
-    assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.714", argv
+    assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.718", argv
 
 
 def test_local_installation_refreshes_its_new_repository_before_dependencies():

@@ -70,6 +70,18 @@ hosts:
       pins:
           - file: roles/forge/vars/main.yml
             key: __forge_runner_proxy_image
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.collector
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.tempo
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.loki
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.prometheus
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.grafana
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_local_image
     - host: docker.io
       kind: image
       mechanism: none

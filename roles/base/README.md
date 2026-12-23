@@ -5,16 +5,24 @@ public-interface firewall; `tasks_from: kvm_up`, KVM's packages with libvirt run
 account's delegated cgroup controllers; and `tasks_from: host` at the end of `up`, writing `/etc/porelo-host/host.json`
 (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs of the
 host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
-`name`, `port`, `opens` (`browser`, `git` or `messaging`), `socket` and, for the transport, `settings` passed on unread
+`name`, `port`, `opens` (`browser`, `git`, `messaging` or `telemetry`), `socket` and, for the transport, `settings` passed on unread
 (its `homeserver`). With the forge enabled it holds `forge-web` and `forge-git` (ports `3000` and `3001` by default);
 with the room enabled `transport` (port `8448` by default), whose socket is the one the transport adapter's `describe`
-reports. An entry out of shape (its name, port, `opens`, socket or `settings`), a `describe` that names not exactly one
+reports; on every host `telemetry` and `otlp` (ports `3310` and `3311`), the telemetry's page and intake. An entry out of shape (its name, port, `opens`, socket or `settings`), a `describe` that names not exactly one
 socket, or two entries sharing a name or a port stops `up`.
 
 On a local installation (`porelo_host_installation: local`) it installs no SSH server and sets neither the SSH policy
 nor the firewall; `tasks_from: added` records what a role is about to add, `tasks_from: local_person` puts the person
 into `porelo-people`, and `tasks_from: down` takes the person out again and removes the groups the record names, as
 [Up and down](../../doc/lifecycle.md#a-local-installation) says.
+
+## Pinned images
+
+`tasks_from: image` brings one image, pinned by its digest, into an account's rootless podman, for every role that runs
+containers. It takes `base_image`, `base_image_account` and `base_image_environment`. Where `base_image_archives` names
+an absolute directory on the host that holds `<digest>.tar`, an OCI archive with that very digest, the image is loaded
+from it with skopeo; otherwise it is pulled from its registry. An archive another account can write, or one that holds
+another image, stops the run.
 
 ## Requirements
 
@@ -30,6 +38,9 @@ stops on one without `vmx` or `svm`, before it installs anything. A later run wi
 | `base_account` | required when called | An existing account; for `controllers` or `down`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |
 | `base_transport_command` | `matrix_transport_command`, else the Matrix adapter's path | The transport adapter whose `describe` names the transport entry's socket. |
+| `base_image_archives` | empty | A directory on the host with pinned images as `<digest>.tar`, so their registries need not answer. |
+| `base_telemetry_web_socket`, `base_telemetry_web_port` | the telemetry role's | The page's entry in the host's summary. |
+| `base_telemetry_intake_socket`, `base_telemetry_intake_port` | the telemetry role's | The intake's entry in the host's summary. |
 | `base_transport_port` | `matrix_client_port`, else `8448` | The port a person's machine forwards to the transport. |
 
 `base_host_admin_key_file` defaults to root's `authorized_keys` in the SSH folder, which setup must populate with the

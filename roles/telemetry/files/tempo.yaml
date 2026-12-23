@@ -1,0 +1,52 @@
+---
+# Traces, kept 7 days. Everything listens inside the pod alone.
+# The page's readers reach what stands under this path alone, not Tempo's own switches beside it.
+http_api_prefix: /porelo
+server:
+  http_listen_address: 127.0.0.1
+  http_listen_port: 3200
+  grpc_listen_address: 127.0.0.1
+  grpc_listen_port: 9096
+  log_level: warn
+usage_report:
+  reporting_enabled: false
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 127.0.0.1:14318
+memberlist:
+  bind_addr: [127.0.0.1]
+  bind_port: 7947
+query_frontend:
+  search:
+    max_duration: 192h
+  metrics:
+    # One hour past a day, so a question over a whole day is not refused for its edges.
+    max_duration: 25h
+querier:
+  frontend_worker:
+    frontend_address: 127.0.0.1:9096
+live_store:
+  shutdown_marker_dir: /data/tempo/live-store/shutdown-marker
+  wal:
+    path: /data/tempo/live-store/traces
+    # A block's times are noted from its spans as old as this: with the default of two minutes, a call that itself took
+    # longer is in no answer.
+    ingestion_time_range_slack: 24h
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /data/tempo/wal
+    local:
+      path: /data/tempo/blocks
+overrides:
+  defaults:
+    # The store has no limit by size: what it takes in a second bounds what a week can hold.
+    ingestion:
+      rate_limit_bytes: 65536
+      burst_size_bytes: 20000000
+    compaction:
+      block_retention: 168h

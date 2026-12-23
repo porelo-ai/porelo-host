@@ -143,3 +143,32 @@
       after the reboot, forge curl gave rc {{ verify_reboot_forge.rc }}:
       {{ verify_reboot_forge.stdout }} {{ verify_reboot_forge.stderr }}
   when: verify_forge == 'on'
+
+- name: Wait until the telemetry's page reaches each store again after the reboot
+  ansible.builtin.command:  # noqa: command-instead-of-module
+    argv: [curl, -fsS, --max-time, "10", --unix-socket, /run/porelo-telemetry/grafana.sock,
+           "http://localhost/api/datasources/uid/{{ item }}/health"]
+  loop: [traces, logs, measures]
+  register: verify_reboot_telemetry
+  until: verify_reboot_telemetry.rc == 0
+  retries: 40
+  delay: 3
+  changed_when: false
+
+- name: Wait until the telemetry's intake takes data again after the reboot
+  ansible.builtin.command:  # noqa: command-instead-of-module
+    argv: [curl, -fsS, --max-time, "10", --header, "Content-Type: application/json", --data, "{}",
+           http://127.0.0.1:4318/v1/traces]
+  register: verify_reboot_intake
+  until: verify_reboot_intake.rc == 0
+  retries: 20
+  delay: 3
+  changed_when: false
+
+# With its programs read anew from the disk, which a health question alone does not show.
+- name: Send invented data after the reboot and ask every panel for it
+  ansible.builtin.command:
+    argv: [python3, -I, /opt/telemetry-proof/proof.py, /opt/telemetry-proof/files,
+           /run/porelo-telemetry/otlp.sock, /run/porelo-telemetry/grafana.sock]
+  register: verify_reboot_proof
+  changed_when: false

@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A host keeps the traces, measures and log lines Porelo's parts send, 7 days (measures 30), under an account of its
+  own, and shows them to `porelo-people` on a page nobody can change: the host's card names it as `telemetry` and the
+  way to send a person's own data as `otlp`. The collector keeps only listed keys and masks known tokens. It takes
+  1.5 GiB and one processor, which the check, the forge's jobs and the VM pool leave to it (`doc/telemetry.md`).
+- Four dashboards for it, with exact counts: where the time goes, errors and limits, the slowest calls, and one trace with
+  its log lines.
+- The playbook `porelo.host.telemetry_local` runs the same telemetry in one container on a developer's own machine,
+  without root; `-e telemetry_local_state=absent` takes it off.
 - Each snapshot and release puts the package `porelo-host-collection` into Porelo's apt channel, beside `porelo`, so
   `apt install porelo-host-collection` finds it on a machine with Porelo's source.
 - `up` records the installation's kind (`installation`, `local` or `host`) in `/etc/porelo-host/host.yml` and each
@@ -114,7 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   down's hold first, before it starts the follow timer and runs `org follow`.
 - `build/sanity.sh` takes the tools image from its archive through the new `build/tools.sh --fetch-only` and builds the
   sanity image with `--pull=never`, so a registry that is down no longer fails the sanity step.
-- The host program's floor is `0.5.1~snapshot.714`, the oldest published `porelo-host` with identity export and
+- The host program's floor is `0.5.1~snapshot.718`, the oldest published `porelo-host` with identity export and
   import, with `starts hold` and `starts release`, whose follow and starts are refused while a down's hold stands, and
   which reads the central forge's adapter from the organization's settings, so a host with an older one is refused at
   install instead of at the import or at `down`.
@@ -244,10 +252,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without `--pool`, and the same workflow rents a server on GitHub.
 - **The issue heads are checked every day.** The daily shared-rules check runs `issues check issues` on the
   checked-out commit, so a head without a size or with a rank of `null` is named by its file and field.
-- **The forge's images can come from archives.** `forge_image_archives` names a directory of the forge's pinned images
-  as OCI archives, `<digest>.tar` each; `up` loads an image from its archive into the account's podman, checked
-  against its pin, instead of pulling it. The Build's `molecule` job takes the three images from a cache kept by their
-  digests, so an outage of codeberg.org, code.forgejo.org or docker.io no longer turns it red.
+- **The pinned images can come from archives.** `base_image_archives` names a directory of the roles' pinned images as
+  OCI archives, `<digest>.tar` each; `up` loads an image from its archive into its account's podman, checked against
+  its pin, instead of pulling it. The Build's `molecule` job takes the images from a cache kept by their digests, so an
+  outage of codeberg.org, code.forgejo.org or docker.io no longer turns it red.
 - **A person has the host follow its organization at once.** The person sudo rules add
   `porelo-host org follow-now` with no argument at all (`""`), so an admitted person, as `porelo host follow` does, starts one
   follow pass and waits for it instead of for the five-minute timer; anyone else is refused by sudo.

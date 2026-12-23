@@ -31,6 +31,9 @@ def test_every_runtime_the_roles_set_names_its_session_bus_beside_it():
         "matrix/vars/main.yml",
         "measure/files/porelo_host_measure/developers.py",
         "porelo/vars/main.yml",
+        "telemetry/tasks/down.yml",
+        "telemetry/tasks/local.yml",
+        "telemetry/vars/main.yml",
     }
 
 
@@ -48,6 +51,7 @@ def test_the_roles_wait_for_each_service_accounts_bus_before_its_containers():
     for role, task in (
         ("forge", "accounts | Wait for each account's user manager and its session bus"),
         ("matrix", "Wait for the homeserver account's user manager and its session bus"),
+        ("telemetry", "account | Wait for its user manager and its session bus"),
     ):
         tasks = up_tasks(role)
         names = [item.get("name", "") for item in tasks]

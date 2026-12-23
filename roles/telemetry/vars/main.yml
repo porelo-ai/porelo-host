@@ -1,0 +1,150 @@
+---
+# The one list of attribute keys; the collector drops every other key without a word.
+__telemetry_keys: "{{ lookup('ansible.builtin.file', role_path ~ '/files/attribute-keys.txt').splitlines() }}"
+# Known token shapes, in RE2, with no \b: Bearer and Basic, GitHub's and GitLab's tokens, sk- keys, JWT, AWS keys.
+# None for long runs of letters and digits, which would mask trace ids and commits.
+__telemetry_token_shapes:
+  - '(?i)(bearer|basic)\s+[a-z0-9._~+/=-]{8,}'
+  - 'gh[opsur]_[A-Za-z0-9]{16,}'
+  - 'github_pat_[A-Za-z0-9_]{20,}'
+  - 'gl[a-z]{2,6}-[A-Za-z0-9_.-]{16,}'
+  - 'sk-[A-Za-z0-9_-]{16,}'
+  - 'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]*)?'
+  - '(AKIA|ASIA)[A-Z0-9]{16}'
+  - 'AIza[A-Za-z0-9_-]{30,}'
+  - 'sy[tr]_[A-Za-z0-9_-]{12,}'
+# One replace_pattern per shape, FIELD standing for the text it masks; JSON's quoting is OTTL's too.
+__telemetry_masks: >-
+  {{ __telemetry_token_shapes | map('to_json') | map('regex_replace', '^', 'replace_pattern(FIELD, ')
+     | map('regex_replace', '$', ', "****")') | list }}
+
+# Each image by version and digest, the newest release at least three days old when it was pinned. The digest is that
+# of the image for x86-64, the one platform Porelo's packages are for: the whole list is four times as much to fetch.
+__telemetry_images:
+  collector: >-
+    docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:cdae41ea60d3fda9039c190dfa63a520258087b16cfaef4aae5e4777ba739a5f
+  tempo: docker.io/grafana/tempo:3.1.2@sha256:0bbb23581e6fae1f08479ecf5cca5de12d516570e27947f6b785eb8c077f2c2d
+  loki: docker.io/grafana/loki:3.7.11@sha256:a553c31d41ebd82bc676c87835bbfd6d7625b5382d1884fe124fc81de01c3461
+  prometheus: docker.io/prom/prometheus:v3.17.0@sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9
+  grafana: docker.io/grafana/grafana:13.4.0@sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5
+# The five in one image, for a developer's own machine alone, which may be of another platform: the list's digest.
+__telemetry_local_image: >-
+  docker.io/grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+
+__telemetry_uid: "{{ __telemetry_user.uid }}"
+__telemetry_home: "{{ __telemetry_user.home }}"
+__telemetry_environment:
+  XDG_RUNTIME_DIR: "/run/user/{{ __telemetry_uid }}"
+  DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ __telemetry_uid }}/bus"
+
+# Root's, readable by all: the account's containers read their settings here and can change none.
+__telemetry_settings: /etc/porelo-host/telemetry
+
+# The five containers. Their slice holds them together to the figure of roles/check/files/limits.json. Each one's own
+# limit only stops one that runs away: a program's files count too, and a container held to less than its memory and
+# those reads them again without an end after a reboot.
+__telemetry_containers:
+  - name: tempo
+    memory: 512m
+    exec: -config.file=/etc/tempo.yaml
+    volumes: ["porelo-telemetry-tempo:/data", "{{ __telemetry_settings }}/tempo.yaml:/etc/tempo.yaml:ro"]
+  - name: loki
+    memory: 512m
+    exec: -config.file=/etc/loki.yaml
+    volumes: ["porelo-telemetry-loki:/data", "{{ __telemetry_settings }}/loki.yaml:/etc/loki.yaml:ro"]
+  - name: prometheus
+    memory: 512m
+    exec: >-
+      --config.file=/etc/prometheus.yaml --storage.tsdb.path=/data --web.listen-address=127.0.0.1:9090
+      --web.enable-otlp-receiver --log.level=warn {{ __telemetry_prometheus_options }}
+    volumes:
+      - porelo-telemetry-prometheus:/data
+      - "{{ __telemetry_settings }}/prometheus.yaml:/etc/prometheus.yaml:ro"
+  - name: collector
+    memory: 512m
+    exec: --config=/etc/collector.yaml
+    # A socket left by a killed process would keep the next one from listening.
+    clears: [otlp-http.sock, otlp-grpc.sock]
+    volumes: ["%t/porelo-telemetry:/run/telemetry", "{{ __telemetry_settings }}/collector.yaml:/etc/collector.yaml:ro"]
+  - name: grafana
+    memory: 768m
+    exec: ""
+    clears: [grafana.sock]
+    volumes:
+      - "%t/porelo-telemetry:/run/telemetry"
+      - porelo-telemetry-grafana:/var/lib/grafana
+      - "{{ __telemetry_settings }}/datasources.yaml:/etc/grafana/provisioning/datasources/porelo.yaml:ro"
+      - "{{ __telemetry_settings }}/dashboards.yaml:/etc/grafana/provisioning/dashboards/porelo.yaml:ro"
+      - "{{ __telemetry_settings }}/dashboards:/etc/grafana/dashboards:ro"
+    environment: >-
+      {{ __telemetry_grafana | combine({'GF_SERVER_PROTOCOL': 'socket', 'GF_SERVER_SOCKET_MODE': '0600',
+         'GF_SERVER_SOCKET': '/run/telemetry/grafana.sock',
+         'GF_SERVER_ROOT_URL': 'http://127.0.0.1:' ~ telemetry_web_port ~ '/',
+         'GF_PLUGINS_DISABLE_PLUGINS': __telemetry_unused_sources | join(',')}) }}
+
+# A counter's first value counts too: without the feature a short process's only count would show as nothing. The value
+# before a panel's time is looked for as far back as the collector keeps a short process's sum, and an hour more.
+__telemetry_prometheus_options: >-
+  --storage.tsdb.retention.time=30d --storage.tsdb.retention.size=5GB
+  --enable-feature=created-timestamp-zero-ingestion --query.lookback-delta=49h
+
+# Grafana starts a program for each kind of data source it ships, used or not; these are all but the three it asks.
+__telemetry_unused_sources:
+  - cloudwatch
+  - elasticsearch
+  - grafana-azure-monitor-datasource
+  - grafana-postgresql-datasource
+  - grafana-pyroscope-datasource
+  - influxdb
+  - jaeger
+  - mssql
+  - mysql
+  - opentsdb
+  - stackdriver
+  - zipkin
+
+# Everybody who reaches Grafana reads, nobody signs in, and it asks nothing of the world outside.
+__telemetry_grafana:
+  GF_AUTH_ANONYMOUS_ENABLED: "true"
+  GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+  GF_AUTH_DISABLE_LOGIN_FORM: "true"
+  GF_AUTH_BASIC_ENABLED: "false"
+  GF_USERS_ALLOW_SIGN_UP: "false"
+  GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+  GF_SECURITY_DISABLE_GRAVATAR: "true"
+  GF_ANALYTICS_REPORTING_ENABLED: "false"
+  GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+  GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+  GF_PLUGINS_PREINSTALL_DISABLED: "true"
+  GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+  GF_NEWS_NEWS_FEED_ENABLED: "false"
+  GF_SNAPSHOTS_ENABLED: "false"
+  GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+  GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+  GF_UNIFIED_ALERTING_ENABLED: "false"
+  GF_LOG_LEVEL: warn
+  GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/where-the-time-goes.json
+
+# The system sockets, held by systemd, each handed on to the account's own socket by systemd-socket-proxyd.
+__telemetry_sockets:
+  - name: web
+    what: page for the people
+    listen: ["{{ telemetry_web_socket }}"]
+    to: grafana.sock
+  - name: http
+    what: intake over HTTP
+    listen: ["127.0.0.1:4318", "{{ telemetry_intake_socket }}"]
+    to: otlp-http.sock
+  - name: grpc
+    what: intake over gRPC
+    listen: ["127.0.0.1:4317"]
+    to: otlp-grpc.sock
+__telemetry_socket_units: >-
+  {{ __telemetry_sockets | map(attribute='name') | map('regex_replace', '^', 'porelo-telemetry-') | list }}
+# What the containers may take of the host, the figure the check and every budget take off it.
+__telemetry_part: >-
+  {{ (lookup('ansible.builtin.file', role_path ~ '/../check/files/limits.json') | from_json).telemetry }}
+# Each store's own way in on the pod's loopback, the same in the developer's one container.
+__telemetry_store_traces: http://127.0.0.1:14318/v1/traces
+__telemetry_store_metrics: http://127.0.0.1:9090/api/v1/otlp/v1/metrics
+__telemetry_store_logs: http://127.0.0.1:3100/otlp/v1/logs

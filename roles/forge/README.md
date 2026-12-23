@@ -78,7 +78,7 @@ pool, `porelo_host_work_share` percent of it (1 to 100; unset 50, half the host)
 8 GiB when the VM pool fits the remaining budget. Explicit bounds stay unchanged; `forge_job_omp_num_threads`
 defaults to the job's CPU quota. Before its configuration is written, the role
 checks one budget with the VM pool: capacity × `forge_job_cpus` stays within the share of the host's processors, and
-capacity × `forge_job_memory` plus the pool's VMs within the share of its `MemTotal`, so Forgejo, the runner and
+capacity × `forge_job_memory` plus the pool's VMs within the share of its `MemTotal`, both beside the telemetry's part, so Forgejo, the runner and
 Porelo's own tasks keep the rest. Above 50 the role writes a note saying so. A refusal names both sides and the
 setting; the `capacity` entry point runs this check alone. A job's `actions/cache`
 reaches the runner's cache on `127.0.0.1`, its server on `forge_runner_cache_port` (4000) and its proxy on
@@ -107,13 +107,8 @@ later jobs until the proxy restarts. Jobs receive no gate socket or forge CA tru
 mounts. External HTTPS uses each image's own certificate authorities.
 
 The role pulls Forgejo's image, the runner's and the runner's proxy image, each pinned by version and digest in
-[`vars/main.yml`](vars/main.yml). `forge_image_archives`, empty by default, names an absolute directory on the host
-that holds some of them as OCI archives, each named `<digest>.tar` by the image's sha256 digest. Where it is set, the
-role installs `skopeo`. Before the pull, an image's archive is checked: the directory and the archive must belong to
-the account that runs `up`, writable by it alone, and the index must name the pinned digest alone, or `up` stops. If the account's podman lacks the image, skopeo copies it from a root-owned copy of the archive into
-that account's storage under its pinned name and digest, and `up` stops unless podman then finds it by that digest. An
-image whose archive is missing is pulled as before. `down` removes the accounts' storage, so each `up` loads again.
-Molecule's Build uses this to run without the three registries.
+[`vars/main.yml`](vars/main.yml), and brings each in by the base role's
+[`image` entry point](../base/README.md#pinned-images). `down` removes the accounts' storage, so each `up` loads again.
 
 Forgejo's `ROOT_URL` is `http://<host>.localhost:<forge_http_port>/`, with browser port `3000` by default.
 `forge_git_port` defaults to `3001`. These are the person's local forwarded ports, not listeners on the host.

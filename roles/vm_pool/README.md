@@ -16,7 +16,7 @@ and reaches jobs only as the Actions secret `PORELO_POOL_SSH` of each project's 
 `down`, `pool-key withdraw` takes that secret from every project, and the VMs with their snapshots and keys are deleted.
 
 Before changing libvirt or making VMs, the role checks that the total memory for every system and account fits in
-the host's share for work of its `MemTotal`, `porelo_host_work_share` percent and unset half; the refusal names both
+the host's share for work of its `MemTotal` beside the telemetry's part, `porelo_host_work_share` percent and unset half; the refusal names both
 amounts and the share. The `memory` entry point runs this check alone with
 `vm_pool_systems`, `vm_pool_accounts` and `vm_pool_memory` (MiB per VM).
 

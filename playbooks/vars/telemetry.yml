@@ -1,0 +1,7 @@
+---
+# Whether this machine runs a host's telemetry after this run: a host's set-up brings it, and a feature that comes
+# later finds it or not. A local installation has none.
+__porelo_host_telemetry: >-
+  {{ porelo_host_installation | default('host') == 'host'
+     and (porelo_host_set_up | default(true) | bool
+          or '/etc/systemd/system/porelo-telemetry-http.socket' is exists) }}

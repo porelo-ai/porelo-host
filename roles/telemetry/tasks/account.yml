@@ -1,0 +1,50 @@
+---
+# As the forge's accounts: subordinate ids, which useradd gives an account that is not a system one, and linger.
+- name: account | Make the telemetry account
+  ansible.builtin.user:
+    name: "{{ telemetry_account }}"
+    shell: /usr/sbin/nologin
+    create_home: true
+  register: __telemetry_user
+
+- name: account | Give it its linger
+  ansible.builtin.command:
+    cmd: loginctl enable-linger {{ telemetry_account }}
+    creates: /var/lib/systemd/linger/{{ telemetry_account }}
+
+- name: account | Start its user manager
+  ansible.builtin.systemd_service:
+    name: "user@{{ __telemetry_uid }}.service"
+    state: started
+  when: not ansible_check_mode
+
+- name: account | Wait for its user manager and its session bus
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ __telemetry_uid }}/bus"
+    timeout: "{{ (60 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}"
+    msg: "the user manager of {{ telemetry_account }} has no session bus at /run/user/{{ __telemetry_uid }}/bus"
+  when: not ansible_check_mode
+
+- name: account | Read its subordinate ids, in each file
+  ansible.builtin.command:
+    argv: [grep, -c, "^{{ telemetry_account }}:", "{{ item }}"]
+  loop: [/etc/subuid, /etc/subgid]
+  register: __telemetry_subids
+  changed_when: false
+  failed_when: __telemetry_subids.rc not in [0, 1]
+  check_mode: false
+
+- name: account | Stop if it lacks the subordinate ids rootless podman needs
+  ansible.builtin.assert:
+    that: __telemetry_subids.results | map(attribute='stdout') | map('int') | min > 0
+    fail_msg: >-
+      no subordinate ids for {{ telemetry_account }} in {{ __telemetry_subids.results
+      | selectattr('stdout', 'equalto', '0') | map(attribute='item') | list }}
+    quiet: true
+
+- name: account | Stop if its containers could not be held to their bounds
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: controllers
+  vars:
+    base_account: "{{ telemetry_account }}"

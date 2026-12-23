@@ -82,6 +82,15 @@
           text: Taking out the virtual machines, KVM, the forge and the Matrix homeserver
           seconds: 40
 
+    - name: Take the host's telemetry off with everything it kept
+      ansible.builtin.include_role:
+        name: porelo.host.telemetry
+        tasks_from: down
+      vars:
+        porelo_host_step:
+          text: Removing the telemetry
+          seconds: 15
+
     # After the forge, whose removal checks its projects' work once more with the organization's read keys; the order a
     # local installation's removal has too.
     - name: Take the organization's follow, the account's tasks and its vault off the host

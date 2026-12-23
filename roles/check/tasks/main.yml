@@ -16,6 +16,7 @@
       person_uid: "{{ __porelo_host_person_uid | default(none) }}"
       kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
       forge: "{{ 'forge' in porelo_host_features | default([]) }}"
+      telemetry: "{{ __porelo_host_telemetry | default(false) | bool }}"
       jobs: "{{ forge_runner_capacity | int if forge_runner_capacity is defined else none }}"
       job_cpus: "{{ forge_job_cpus | int if forge_job_cpus is defined else none }}"
       job_memory: "{{ forge_job_memory | string if forge_job_memory is defined else none }}"

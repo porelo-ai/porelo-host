@@ -11,7 +11,7 @@
     converge_host_version: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_PACKAGE_VERSION') }}"
     converge_remote_packages: >-
       /root/porelo-packages-{{ lookup('ansible.builtin.file', converge_packages ~ '/SHA256SUMS') | hash('sha256') }}
-    # The forge's pinned images as archives, where the run has them, so their registries need not answer.
+    # The host's pinned images as archives, where the run has them, so their registries need not answer.
     converge_images: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_IMAGES', default='') }}"
     converge_remote_images: /root/porelo-images
     converge_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
@@ -157,7 +157,7 @@
         mode: "0600"
         directory_mode: "0700"
 
-    - name: Copy the forge's image archives before up pulls anything
+    - name: Copy the image archives before up pulls anything
       ansible.builtin.copy:
         src: "{{ converge_images }}/"
         dest: "{{ converge_remote_images }}/"
@@ -204,10 +204,11 @@
               # Lets Forgejo migrate from the stand-in central organization on the host's own forge.
               forge_migrations_allow_local: true
           {% endif %}
-          {% if converge_forge == 'on' and converge_images | length > 0 %}
-              forge_image_archives: {{ converge_remote_images | to_json }}
+          {% if converge_images | length > 0 %}
+              base_image_archives: {{ converge_remote_images | to_json }}
           {% endif %}
-              # Job bounds of the test VM's size: the runner's jobs and the pool share half of its 4 vCPUs and 6 GiB.
+              # Job bounds of the test VM's size: the runner's jobs and the pool share half of its 4 vCPUs and of the
+              # 6 GiB beside the telemetry.
               # One job, not the default two, so the written capacity is the variable's.
               forge_runner_capacity: 1
               forge_job_cpus: 1

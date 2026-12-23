@@ -1,0 +1,7 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's telemetry containers, their memory and processor time held together
+
+[Slice]
+CPUQuota={{ __telemetry_part.cpus * 100 }}%
+MemoryMax={{ __telemetry_part.memory_mib }}M

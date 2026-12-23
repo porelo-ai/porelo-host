@@ -6,7 +6,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml, vars/forge.yml]
+  vars_files: [vars/limits.yml, vars/forge.yml, vars/telemetry.yml]
   # The root entry names what this run changes and whether the set-up runs; a host's own up names neither and runs
   # whole. The filter comes with Porelo's packages here, and by the entry itself there.
   vars:
@@ -78,6 +78,17 @@
           part: setup
       when: __porelo_host_set_up
 
+    # Before Porelo's programs, so the first of them already finds where to send.
+    - name: Run the host's telemetry
+      ansible.builtin.include_role:
+        name: porelo.host.telemetry
+      vars:
+        porelo_host_step:
+          text: Starting the telemetry
+          seconds: 90
+          part: setup
+      when: porelo_host_installation == 'host' and __porelo_host_set_up
+
     - name: Install Porelo's repository and pinned programs
       ansible.builtin.include_role:
         name: porelo.host.porelo
@@ -126,7 +137,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml, vars/forge.yml]
+  vars_files: [vars/limits.yml, vars/forge.yml, vars/telemetry.yml]
   vars:
     __porelo_host_set_up: "{{ porelo_host_set_up | default(true) | bool }}"
     __porelo_host_changing: "{{ porelo_host_changing | default(porelo_host_features) }}"

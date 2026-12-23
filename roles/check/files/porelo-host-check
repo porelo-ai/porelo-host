@@ -46,6 +46,9 @@ def job_kib(size):
         return 0
     return int(match[1]) * {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}[match[2]] // 1024
 
+# Present once up opened the telemetry: its intake ports are then its own.
+TELEMETRY_UNIT = "/etc/systemd/system/porelo-telemetry-http.socket"
+
 
 def share_valid(percent):
     """A share as porelo_host_work_share takes it: unset, or a whole number from 1 to 100."""
@@ -59,10 +62,18 @@ def shared(amount, percent, limits):
     return amount * percent // 100 if share_valid(percent) else 0
 
 
+def beside_telemetry(cpus, kib, telemetry, limits):
+    """The host's processors and memory once its telemetry's containers have theirs, where it runs any."""
+    if not telemetry:
+        return cpus, kib
+    return cpus - limits["telemetry"]["cpus"], kib - limits["telemetry"]["memory_mib"] * 1024
+
+
 def fit(request, limits):
     """The jobs a host carries beside its pool within its share: forge's capacity takes these, and refuses on not ok."""
     job, percent = limits["job"], request.get("share_percent")
-    cpus, kib, pool = request["host_cpus"], request["host_kib"], request.get("pool_kib", 0)
+    pool = request.get("pool_kib", 0)
+    cpus, kib = beside_telemetry(request["host_cpus"], request["host_kib"], request.get("telemetry"), limits)
     share_cpus, share_kib = shared(cpus, percent, limits), shared(kib, percent, limits)
     budget = share_kib - pool
     wanted_cpus = request.get("job_cpus")
@@ -417,6 +428,8 @@ def targets(machine, limits, choices):
     wanted = list(reach["always"]) + uris(machine)[0]
     if choices.get("forge"):
         wanted += reach["forge"]
+    if choices.get("telemetry"):
+        wanted += reach["telemetry"]
     for system in (choices.get("pool") or {}).get("systems", []):
         wanted += reach.get(system, [])
     return sorted(set(wanted))
@@ -562,6 +575,21 @@ def check_budgets(findings, limits, choices, cpus, kib):
             "a whole number of percent from 1 to 100",
             "Set porelo_host_work_share from 1 to 100, or leave it unset for half the host.",
         )
+    telemetry = bool(choices.get("telemetry"))
+    part = ""
+    if telemetry and cpus and kib:
+        own = limits["telemetry"]
+        part = f", beside the telemetry's {own['cpus']} CPUs and {own['memory_mib']} MiB"
+        divisor = limits["host_share_divisor"]
+        # The rest is for the system and Porelo itself, so the telemetry never takes more than half of a host.
+        findings.check(
+            "telemetry",
+            own["cpus"] * divisor <= cpus and own["memory_mib"] * 1024 * divisor <= kib,
+            f"{cpus} CPUs and {kib // 1024} MiB",
+            f"at least {own['cpus'] * divisor} CPUs and {own['memory_mib'] * divisor} MiB: the telemetry takes"
+            f" {own['cpus']} CPUs and {own['memory_mib']} MiB",
+            "Take a larger machine: every host runs its telemetry.",
+        )
     pool = choices.get("pool")
     pool_kib = 0
     if pool:
@@ -584,12 +612,12 @@ def check_budgets(findings, limits, choices, cpus, kib):
             "A VM pool makes VMs: say this host needs KVM, or ask for no pool.",
         )
         pool_kib = len(systems) * accounts * memory * 1024 if shape else 0
-        share = shared(kib, percent, limits)
+        share = shared(beside_telemetry(cpus, kib, telemetry, limits)[1], percent, limits)
         findings.check(
             "pool_memory",
             pool_kib <= share,
             pool_kib,
-            f"at most {share}",
+            f"at most {share}{part}",
             "Ask for fewer pool VMs, or take more memory.",
             "KiB",
         )
@@ -604,6 +632,7 @@ def check_budgets(findings, limits, choices, cpus, kib):
             "job_cpus": choices.get("job_cpus"),
             "job_memory": choices.get("job_memory"),
             "share_percent": percent,
+            "telemetry": telemetry,
         },
         limits,
     )
@@ -611,18 +640,22 @@ def check_budgets(findings, limits, choices, cpus, kib):
         "jobs",
         answer["ok"],
         f"{answer['capacity']} jobs of {answer['job_cpus']} CPUs and {answer['job_memory']}",
-        f"within {answer['share_cpus']} CPUs and {answer['share_kib'] - answer['pool_kib']} KiB",
+        f"within {answer['share_cpus']} CPUs and {answer['share_kib'] - answer['pool_kib']} KiB{part}",
         "Ask for fewer or smaller jobs, or take a larger machine.",
     )
 
 
 def check_ports(machine, findings, choices):
-    """What must bind on this host and is free, but for the port this host's own forge already holds."""
-    ports = {int(port) for port in choices.get("ports") or []}
+    """What must bind on this host and is free, but for the ports this host's own forge and telemetry already hold."""
+    intake = {4317, 4318} if choices.get("telemetry") else set()
+    ports = {int(port) for port in choices.get("ports") or []} | intake
     if not ports:
         return
     own = re.findall(r"(?m)^git_port=([0-9]+)$", machine.read("/etc/porelo-host/forge.conf") or "")
-    taken = sorted((machine.listening() & ports) - {int(port) for port in own})
+    held = {int(port) for port in own}
+    if machine.has(TELEMETRY_UNIT):
+        held |= intake
+    taken = sorted((machine.listening() & ports) - held)
     findings.check(
         "ports", not taken, taken, f"{sorted(ports)} free", "Stop what listens there, or choose another port."
     )

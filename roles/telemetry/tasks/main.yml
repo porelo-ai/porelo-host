@@ -1,0 +1,22 @@
+---
+# One account, one pod with no network, five containers; people and programs reach it by systemd's sockets alone.
+- name: Make the telemetry account ready for rootless containers
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/account.yml"
+
+- name: Bring each pinned image into the account, from its archive or its registry
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: image
+  vars:
+    base_image: "{{ item.value }}"
+    base_image_account: "{{ telemetry_account }}"
+    base_image_environment: "{{ __telemetry_environment }}"
+  loop: "{{ __telemetry_images | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Write the telemetry settings and run the containers
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/containers.yml"
+
+- name: Open the telemetry sockets to people and programs
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/sockets.yml"

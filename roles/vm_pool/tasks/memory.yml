@@ -23,12 +23,18 @@
     that: __vm_pool_memory_kib | int <= __vm_pool_share_kib | int
     fail_msg: >-
       pool memory {{ __vm_pool_memory_kib }} KiB exceeds {{ __vm_pool_share }} of host memory
-      {{ __vm_pool_host_memory_kib }} KiB ({{ __vm_pool_share_kib }} KiB); {{ vm_pool_systems | length }} systems x
-      {{ vm_pool_accounts }} accounts x {{ vm_pool_memory }} MiB
+      {{ __vm_pool_host_memory_kib }} KiB{{ ' beside the telemetry of ' ~ __vm_pool_telemetry_kib ~ ' KiB'
+      if __vm_pool_telemetry_kib | int > 0 else '' }} ({{ __vm_pool_share_kib }} KiB);
+      {{ vm_pool_systems | length }} systems x {{ vm_pool_accounts }} accounts x {{ vm_pool_memory }} MiB
     quiet: true
   vars:
+    # Beside the host's telemetry, whose containers have their memory first, as in the check.
+    __vm_pool_telemetry_kib: >-
+      {{ (lookup('ansible.builtin.file', role_path ~ '/../check/files/limits.json') | from_json).telemetry.memory_mib
+         * 1024 if __porelo_host_telemetry | default(false) | bool else 0 }}
     __vm_pool_host_memory_kib: >-
-      {{ (__vm_pool_meminfo.content | b64decode | regex_findall('(?m)^MemTotal:\s+([0-9]+) kB$') | first) | int }}
+      {{ (__vm_pool_meminfo.content | b64decode | regex_findall('(?m)^MemTotal:\s+([0-9]+) kB$') | first) | int
+         - __vm_pool_telemetry_kib | int }}
     __vm_pool_memory_kib: "{{ vm_pool_systems | length * (vm_pool_accounts | int) * (vm_pool_memory | int) * 1024 }}"
     # The check refused a share outside 1 to 100 before anything changed; unset, half the host.
     __vm_pool_share_kib: >-

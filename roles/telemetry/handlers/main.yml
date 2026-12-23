@@ -1,0 +1,28 @@
+---
+- name: Restart the telemetry containers
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry-pod.service
+    scope: user
+    state: restarted
+    daemon_reload: true
+  become: true
+  become_user: "{{ telemetry_account }}"
+  environment: "{{ __telemetry_environment }}"
+
+- name: Restart the telemetry sockets
+  ansible.builtin.systemd_service:
+    name: "{{ item }}.socket"
+    state: restarted
+    daemon_reload: true
+  loop: "{{ __telemetry_socket_units }}"
+
+- name: Reload systemd for the telemetry sockets
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Restart the developer machine's telemetry
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry.service
+    scope: user
+    state: restarted
+    daemon_reload: true

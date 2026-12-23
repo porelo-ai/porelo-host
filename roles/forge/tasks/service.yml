@@ -13,68 +13,14 @@
     - "{{ __forge_home }}/.config/containers"
     - "{{ __forge_home }}/.config/containers/systemd"
 
-# Only where archives are named: a host without them pulls as before and gets no new package.
-- name: service | Stop on forge_image_archives that is not an absolute directory
-  ansible.builtin.assert:
-    that: forge_image_archives is match('^/')
-    fail_msg: "forge_image_archives must be an absolute directory on the host, not {{ forge_image_archives }}"
-    quiet: true
-  when: forge_image_archives | length > 0
-
-- name: service | Record what skopeo adds to a local installation
+- name: service | Bring Forgejo's image into its account, from its archive or its registry
   ansible.builtin.include_role:
     name: porelo.host.base
-    tasks_from: added
+    tasks_from: image
   vars:
-    base_added_packages: [skopeo]
-  when:
-    - porelo_host_installation == 'local'
-    - forge_image_archives | length > 0
-
-- name: service | Install skopeo, which loads an image from its archive by its digest
-  ansible.builtin.apt:
-    name: skopeo
-    state: present
-  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_apt_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_apt_settled
-  when: forge_image_archives | length > 0
-
-- name: service | Load Forgejo's image from its archive where forge_image_archives holds it
-  ansible.builtin.include_tasks: "{{ role_path }}/tasks/image.yml"
-  vars:
-    __forge_archive_image: "{{ __forge_image }}"
-    __forge_archive_account: "{{ forge_account }}"
-    __forge_archive_environment: "{{ __forge_environment }}"
-  when: forge_image_archives | length > 0
-
-- name: service | Ask podman whether Forgejo's image is there
-  ansible.builtin.command:
-    argv: [podman, image, exists, "{{ __forge_image }}"]
-  become: true
-  become_user: "{{ forge_account }}"
-  environment: "{{ __forge_environment }}"
-  register: __forge_image_there
-  changed_when: false
-  failed_when: __forge_image_there.rc not in [0, 1]
-  check_mode: false
-
-- name: service | Pull Forgejo's image by its digest
-  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
-  ansible.builtin.command:
-    argv: [podman, pull, --quiet, --retry=0, "{{ __forge_image }}"]
-  become: true
-  become_user: "{{ forge_account }}"
-  environment: "{{ __forge_environment }}"
-  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-  register: __porelo_host_pull_tried
-  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: __porelo_host_pull_settled
-  when: __forge_image_there.rc == 1
-  changed_when: true
+    base_image: "{{ __forge_image }}"
+    base_image_account: "{{ forge_account }}"
+    base_image_environment: "{{ __forge_environment }}"
 
 - name: service | Make the directory of the gate and of the push hook
   ansible.builtin.file:

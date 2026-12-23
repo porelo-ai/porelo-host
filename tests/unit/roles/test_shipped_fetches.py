@@ -168,7 +168,7 @@ REACHING = reaching()
 def test_the_search_for_tasks_that_reach_the_network_finds_the_known_ones():
     """Prevent the checks below passing on nothing: the apt tasks, the apt-get command, the pulls and the fetches."""
     kinds = [param.values[1] for param in REACHING]
-    assert kinds.count("get_url") == 3 and kinds.count("pull") == 3 and kinds.count("apt") >= 10
+    assert kinds.count("get_url") == 3 and kinds.count("pull") == 1 and kinds.count("apt") >= 10
 
 
 @pytest.mark.parametrize(("step", "kind"), REACHING)

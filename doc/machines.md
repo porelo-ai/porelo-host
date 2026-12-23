@@ -55,6 +55,7 @@ VM pool may take together, from 1 to 100, unset 50.
 
 - Above 50 `up` says so, as Forgejo, the runner and the tasks then keep less than half.
 - It protects nothing but the host's own work, so going past it is the operator's choice.
+- On a host the telemetry's part, 1.5 GiB and one processor, is taken off first; the share is of what is left.
 - Whether 2 and a half are right, and what happens to tasks past them, is "not measured".
 
 ## Slow networks and slow machines

@@ -1,0 +1,152 @@
+{{ ansible_managed | comment }}
+# The one way in for every part's traces, measures and log lines. Each pipeline ends in the same filter: only the keys
+# of files/attribute-keys.txt pass, and known token shapes are masked wherever text can stand.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+{% if __telemetry_receiver_sockets %}
+        endpoint: {{ __telemetry_receiver_sockets }}/otlp-grpc.sock
+        transport: unix
+{% else %}
+        endpoint: 0.0.0.0:4317
+{% endif %}
+      http:
+{% if __telemetry_receiver_sockets %}
+        endpoint: {{ __telemetry_receiver_sockets }}/otlp-http.sock
+        transport: unix
+{% else %}
+        endpoint: 0.0.0.0:4318
+{% endif %}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 20
+  # The redaction looks into plain values alone, so a map or list becomes keys of its own first, which it then drops.
+  # A trace state is free text nobody of Porelo's parts sets.
+  transform/plain:
+    error_mode: propagate
+    trace_statements:
+      - context: resource
+        statements: ["flatten(resource.attributes)"]
+      - context: scope
+        statements: ["flatten(scope.attributes)"]
+      - context: span
+        statements: ["flatten(span.attributes)", 'set(span.trace_state, "")']
+      - context: spanevent
+        statements: ["flatten(spanevent.attributes)"]
+    metric_statements:
+      - context: resource
+        statements: ["flatten(resource.attributes)"]
+      - context: scope
+        statements: ["flatten(scope.attributes)"]
+      # A gauge has no beginning: with one, Prometheus would put a zero before its first value, as for a counter.
+      - context: datapoint
+        statements:
+          - flatten(datapoint.attributes)
+          - set(datapoint.start_time_unix_nano, 0) where metric.type == METRIC_DATA_TYPE_GAUGE
+    log_statements:
+      - context: resource
+        statements: ["flatten(resource.attributes)"]
+      - context: scope
+        statements: ["flatten(scope.attributes)"]
+      - context: log
+        statements: ["flatten(log.attributes)"]
+  redaction:
+    allow_all_keys: false
+    # Without a word: the processor's own counters of what it dropped would be keys outside the list.
+    summary: silent
+    allowed_keys: {{ __telemetry_keys | to_json }}
+    blocked_values: {{ __telemetry_token_shapes | to_json }}
+  # What the redaction leaves alone: a span's name and status, a scope, a measure's name, unit and description.
+  transform/tokens:
+    error_mode: propagate
+    trace_statements:
+      - context: scope
+        statements: {{ (__telemetry_masks | map('replace', 'FIELD', 'scope.name') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'scope.version') | list) | to_json }}
+      - context: span
+        statements: {{ (__telemetry_masks | map('replace', 'FIELD', 'span.name') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'span.status.message') | list) | to_json }}
+      - context: spanevent
+        statements: {{ __telemetry_masks | map('replace', 'FIELD', 'spanevent.name') | list | to_json }}
+    metric_statements:
+      - context: scope
+        statements: {{ (__telemetry_masks | map('replace', 'FIELD', 'scope.name') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'scope.version') | list) | to_json }}
+      - context: metric
+        statements: {{ (__telemetry_masks | map('replace', 'FIELD', 'metric.name') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'metric.unit') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'metric.description') | list) | to_json }}
+    log_statements:
+      - context: scope
+        statements: {{ (__telemetry_masks | map('replace', 'FIELD', 'scope.name') | list
+                        + __telemetry_masks | map('replace', 'FIELD', 'scope.version') | list) | to_json }}
+      - context: log
+        statements: {{ __telemetry_masks | map('replace', 'FIELD', 'log.severity_text') | list | to_json }}
+  # Short processes send what they added; this makes totals of it, and remembers a series past a day of silence.
+  delta_to_cumulative:
+    max_stale: 48h
+    max_streams: 20000
+
+{% if not __telemetry_receiver_sockets %}
+extensions:
+  # The developer image asks it whether the collector is up.
+  health_check:
+    endpoint: 127.0.0.1:13133
+    path: /ready
+
+{% endif %}
+exporters:
+  otlp_http/traces:
+    traces_endpoint: {{ __telemetry_store_traces }}
+    compression: none
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+        min_size: 2000
+        max_size: 4000
+        sizer: items
+  otlp_http/metrics:
+    metrics_endpoint: {{ __telemetry_store_metrics }}
+    compression: none
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+        min_size: 2000
+        max_size: 4000
+        sizer: items
+  otlp_http/logs:
+    logs_endpoint: {{ __telemetry_store_logs }}
+    compression: none
+    sending_queue:
+      batch:
+        flush_timeout: 1s
+        min_size: 2000
+        max_size: 4000
+        sizer: items
+
+service:
+{% if not __telemetry_receiver_sockets %}
+  extensions: [health_check]
+{% endif %}
+  telemetry:
+    metrics:
+      level: none
+    logs:
+      level: warn
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/plain, redaction, transform/tokens]
+      exporters: [otlp_http/traces]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/plain, redaction, transform/tokens, delta_to_cumulative]
+      exporters: [otlp_http/metrics]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/plain, redaction, transform/tokens]
+      exporters: [otlp_http/logs]

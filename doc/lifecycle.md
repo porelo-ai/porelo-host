@@ -11,12 +11,14 @@ The first play:
 
 1. **`check`**: one read-only look at the machine, reporting everything it lacks at once.
 2. **`base`**: packages, podman, the SSH policy and a firewall allowing only port 22 on public interfaces.
-3. **`porelo`'s install**: Porelo's signed repository and packages, which make Porelo's account with linger and
+3. **[`telemetry`](telemetry.md)**: five containers under an account of their own that keep and show what Porelo's parts
+   measure.
+4. **`porelo`'s install**: Porelo's signed repository and packages, which make Porelo's account with linger and
    subordinate ids, the pinned host program, the person's planner where the channel publishes it or its version is
    named, and every agent the repository publishes. The host starts nothing of its own for a person: a planner the
    person switched on runs in their account from the boot, and starts only what a run or plan the person ordered
    provides; after a restart of the host, nothing goes on before the person lets it.
-4. **KVM with libvirt**, only where `porelo_host_features` lists `kvm`.
+5. **KVM with libvirt**, only where `porelo_host_features` lists `kvm`.
 
 The second play:
 
@@ -40,9 +42,10 @@ entry of your own.
 | Forgejo | 2 CPUs | 2 GiB | 1024 |
 | Its runner daemon | 1 CPU | 512 MiB | 256 |
 | Each job | | | 2048 |
+| The telemetry's five containers together | 1 CPU | 1.5 GiB | 512 each |
 
-- **The runner's unset job count, CPU and memory bounds** fit the host's share for work beside the VM pool,
-  `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.
+- **The runner's unset job count, CPU and memory bounds** fit the host's share for work beside the VM pool and the
+  telemetry, `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.
 - **`OMP_NUM_THREADS`** defaults to a job's CPU quota.
 
 What `up` refuses or notes:
@@ -81,8 +84,8 @@ What `up` refuses or notes:
    own does not count), naming each person and their memberships with `"Take the project off"` and `"Purge"`.
 4. **Once no membership remains**, it takes out every feature `up` set up, the VM pool, KVM, the forge and the
    homeserver, as `porelo.host.remove` does below, then the organization's follow with its read keys, which the forge's
-   removal still needs, and takes the person's key and the host summary off last; a feature anybody still holds refuses
-   `down` before it is touched.
+   removal still needs, and the telemetry with everything it kept, and takes the person's key and the host summary off
+   last; a feature anybody still holds refuses `down` before it is touched.
 5. **The firewall stays on**, so that a machine kept after `down` does not expose the next service unasked; `down`
    ends by saying so, with the command that takes it off.
 

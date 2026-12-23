@@ -1,4 +1,4 @@
-"""Keep the forge's pinned images loadable from archives: before the pull, and only the pinned digest."""
+"""Keep a host's pinned images loadable from archives: before the pull, and only the pinned digest."""
 
 import io
 import json
@@ -12,7 +12,7 @@ import yaml
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[2]
-ROLE = ROOT / "roles/forge"
+ROLE = ROOT / "roles/base"
 NAME = "codeberg.org/forgejo/forgejo"
 DIGEST = "1" * 64
 IMAGE = f"{NAME}:17.0.0-rootless@sha256:{DIGEST}"
@@ -28,59 +28,51 @@ def position(steps, predicate, what):
     return found[0]
 
 
-def loads(image):
-    return lambda step: step.get("vars", {}).get("__forge_archive_image") == "{{ " + image + " }}"
-
-
 def named(text):
     return lambda step: text in step.get("name", "")
 
 
-def test_each_pinned_image_is_loaded_before_podman_is_asked_and_before_the_pull():
+def test_an_image_is_loaded_before_podman_is_asked_and_before_the_pull():
     """Prevent a pull from a registry that is down when the image's archive is at hand."""
-    for file, image, asked, pulled in (
-        ("service.yml", "__forge_image", "Ask podman whether Forgejo's image", "Pull Forgejo's image"),
-        ("images.yml", "__forge_runner_image", "Ask podman whether the runner's image", "Pull the runner's image"),
-        (
-            "images.yml",
-            "__forge_runner_proxy_image",
-            "Ask podman whether the runner's proxy image",
-            "Pull the runner's proxy image",
-        ),
-    ):
-        steps = tasks(file)
-        load = position(steps, loads(image), f"the load of {image}")
-        assert load < position(steps, named(asked), asked) < position(steps, named(pulled), pulled)
-        assert steps[load]["ansible.builtin.include_tasks"] == "{{ role_path }}/tasks/image.yml"
-        assert steps[load]["when"] == "forge_image_archives | length > 0"
-
-
-def test_skopeo_comes_only_with_archives_and_before_the_first_load():
-    """Prevent a host without archives getting a new package, and a load without skopeo."""
-    steps = tasks("service.yml")
+    steps = tasks("image.yml")
+    archives = "base_image_archives | length > 0"
     install = position(steps, lambda step: step.get("ansible.builtin.apt", {}).get("name") == "skopeo", "skopeo")
-    assert steps[install]["when"] == "forge_image_archives | length > 0"
-    assert install < position(steps, loads("__forge_image"), "the load of Forgejo's image")
+    load = position(steps, named("Load the image from its archive"), "the load")
+    asked = position(steps, named("Ask podman whether the image is there"), "the question")
+    assert install < load < asked < position(steps, named("Pull the image"), "the pull")
+    # A host without archives gets no new package and asks nothing of them.
+    assert steps[install]["when"] == steps[load]["when"] == archives
 
 
-def test_without_archives_the_role_pulls_as_before():
+def test_every_role_brings_its_pinned_images_in_by_the_one_way():
+    """Prevent a role pulling by itself, past the archives and the digest's check."""
+    found = {}
+    for path in sorted(ROOT.glob("roles/*/tasks/*.yml")):
+        text = path.read_text()
+        role = path.parent.parent.name
+        assert role == "base" or "podman, pull" not in text, f"{path} pulls by itself"
+        found[role] = found.get(role, 0) + text.count("tasks_from: image\n")
+    assert found["forge"] == 3 and found["telemetry"] >= 1
+
+
+def test_without_archives_every_image_is_pulled():
     """Prevent the option changing a host that does not set it."""
     defaults = yaml.safe_load((ROLE / "defaults/main.yml").read_text())
     spec = yaml.safe_load((ROLE / "meta/argument_specs.yml").read_text())
-    assert defaults["forge_image_archives"] == ""
-    assert spec["argument_specs"]["main"]["options"]["forge_image_archives"]["default"] == ""
+    assert defaults["base_image_archives"] == ""
+    assert spec["argument_specs"]["image"]["options"]["base_image_archives"]["default"] == ""
 
 
 def test_the_digest_is_checked_before_podman_and_the_load_is_checked_after():
     """Prevent a wrong archive reaching podman, and a load whose digest did not survive passing silently."""
-    steps = tasks("image.yml")
+    steps = tasks("image_archive.yml")
     check = position(steps, named("Stop on an archive whose image is not the pinned one"), "the check")
     asked = position(steps, named("Ask podman whether the image is there already"), "the question")
     block = position(steps, lambda step: "block" in step, "the load")
     assert check < asked < block
     inner = [step["name"] for step in steps[block]["block"]]
-    assert inner.index("image | Load the image into the account's podman by its pinned digest") < inner.index(
-        "image | Ask podman whether the loaded image answers to its pin"
+    assert inner.index("image_archive | Load the image into the account's podman by its pinned digest") < inner.index(
+        "image_archive | Ask podman whether the loaded image answers to its pin"
     )
 
 
@@ -137,8 +129,8 @@ def run(tmp_path, bin_dir, loads_image=True):
             json.dumps(
                 {
                     "ansible_become": False,
-                    "forge_image_archives": str(tmp_path / "images"),
-                    "__forge_archive_image": IMAGE,
+                    "base_image_archives": str(tmp_path / "images"),
+                    "base_image": IMAGE,
                 }
             ),
         ],

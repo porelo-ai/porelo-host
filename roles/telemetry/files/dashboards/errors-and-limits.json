@@ -1,0 +1,438 @@
+{
+  "uid": "errors-and-limits",
+  "title": "Errors and limits",
+  "description": "What failed, who answered 429, and how many calls are left before a limit.",
+  "tags": [
+    "porelo"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 0,
+  "refresh": "",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Porelo",
+      "tags": [
+        "porelo"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false,
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Each service outside",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "type": "table",
+      "title": "Failures and limits by target",
+      "description": "429 is the answer of a service that wants fewer calls. Calls left is the lowest number a service gave in the chosen time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "(sum by (porelo_target) (increase(http_client_request_duration_seconds_count{error_type!=\"\"}[$__range] anchored)) or 0 * sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored))) / (sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored)) > 0)",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "(sum by (porelo_target) (increase(http_client_request_duration_seconds_count{http_response_status_code=\"429\"}[$__range] anchored)) or 0 * sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored))) and sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "(sum by (porelo_target) (increase(http_client_request_duration_seconds_count{http_response_status_code=\"429\"}[$__range] anchored)) or 0 * sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored))) / (sum by (porelo_target) (increase(http_client_request_duration_seconds_count[$__range] anchored)) > 0)",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_target) (increase(porelo_http_client_retries_total[$__range] anchored))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "min by (porelo_target) (min_over_time(porelo_ratelimit_remaining[$__range]))",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_target": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value #F": 6,
+              "Value": 7
+            },
+            "renameByName": {
+              "porelo_target": "Target",
+              "Value #A": "Calls",
+              "Value #B": "Failed",
+              "Value #C": "Answers 429",
+              "Value #D": "Share of 429",
+              "Value #E": "Retries",
+              "Value #F": "Calls left"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Answers 429"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Share of 429"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Retries"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls left"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Answers 429",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "row",
+      "title": "Each part of Porelo",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "panels": []
+    },
+    {
+      "id": 4,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 9
+      },
+      "type": "table",
+      "title": "Failed calls by service",
+      "description": "Every failed call a part made, to a service outside or to another part, by the error it met.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, error_type) (label_replace(increase(http_client_request_duration_seconds_count{error_type!=\"\"}[$__range] anchored), \"part\", \"0\", \"\", \"\") or label_replace(increase(rpc_client_call_duration_seconds_count{error_type!=\"\"}[$__range] anchored), \"part\", \"1\", \"\", \"\") or label_replace(increase(mcp_client_operation_duration_seconds_count{error_type!=\"\"}[$__range] anchored), \"part\", \"2\", \"\", \"\") or label_replace(label_replace(increase(porelo_window_call_errors_total[$__range] anchored), \"error_type\", \"$1\", \"porelo_call_outcome\", \"(.+)\"), \"part\", \"3\", \"\", \"\")) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "job": 0,
+              "error_type": 1,
+              "Value #A": 2,
+              "Value": 3
+            },
+            "renameByName": {
+              "job": "Service",
+              "error_type": "Error",
+              "Value #A": "Failed calls",
+              "Value": "Failed calls"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Failed calls",
+            "desc": true
+          }
+        ]
+      }
+    }
+  ]
+}

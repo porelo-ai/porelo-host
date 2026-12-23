@@ -10,7 +10,8 @@
     side_effect_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     side_effect_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     side_effect_expected_accounts: >-
-      {{ ['porelo-matrix'] + (['porelo-forge', 'porelo-runner'] if side_effect_forge == 'on' else []) }}
+      {{ ['porelo-matrix', 'porelo-telemetry']
+         + (['porelo-forge', 'porelo-runner'] if side_effect_forge == 'on' else []) }}
   tasks:
     # Ubuntu's daily package run holds this lock at an hour nobody chooses; here it is held as dpkg holds it, longer
     # than a check that does not wait can take, and given up only with the check seen running and still there.
@@ -76,7 +77,10 @@
       ansible.builtin.stat:
         path: "{{ item }}"
       loop: >-
-        {{ ['/etc/porelo-host/host.json', '/var/lib/systemd/linger/porelo-matrix']
+        {{ ['/etc/porelo-host/host.json', '/var/lib/systemd/linger/porelo-matrix',
+            '/var/lib/systemd/linger/porelo-telemetry', '/etc/systemd/system/porelo-telemetry-web.socket',
+            '/etc/systemd/system/porelo-telemetry-http.socket', '/etc/systemd/system/porelo-telemetry-grpc.socket',
+            '/run/porelo-telemetry/grafana.sock', '/run/porelo-telemetry/otlp.sock']
         + (['/var/lib/systemd/linger/porelo-forge', '/var/lib/systemd/linger/porelo-runner',
             '/etc/systemd/system/porelo-forge-web.socket', '/etc/systemd/system/porelo-forge-git.socket',
             '/etc/systemd/system/porelo-forge-runner.socket', '/etc/systemd/system/porelo-forge-web@.service',
@@ -196,19 +200,19 @@
       vars:
         verify_starts_hold_phase: down
 
-    - name: Ask getent passwd whether porelo-forge, porelo-runner or porelo-matrix still exists after down
+    - name: Ask getent passwd whether a service account still exists after down
       ansible.builtin.command:
         argv: [getent, passwd, "{{ item }}"]
-      loop: [porelo-forge, porelo-runner, porelo-matrix]
+      loop: [porelo-forge, porelo-runner, porelo-matrix, porelo-telemetry]
       register: side_effect_accounts_after
       changed_when: false
       failed_when: side_effect_accounts_after.rc not in [0, 2]
 
-    - name: Assert down removed porelo-forge, porelo-runner and porelo-matrix
+    - name: Assert down removed every service account
       ansible.builtin.assert:
-        that: side_effect_accounts_after.results | map(attribute='rc') | list == [2, 2, 2]
+        that: side_effect_accounts_after.results | map(attribute='rc') | list == [2, 2, 2, 2]
         fail_msg: >-
-          asked for no account porelo-forge, porelo-runner or porelo-matrix after down;
+          asked for no account porelo-forge, porelo-runner, porelo-matrix or porelo-telemetry after down;
           got {{ side_effect_accounts_after.results | selectattr('rc', 'equalto', 0) | map(attribute='stdout') | list }}
 
     - name: Ask pgrep whether any process still runs under the service accounts' former UIDs
@@ -232,6 +236,15 @@
         - /home/porelo-forge
         - /home/porelo-runner
         - /home/porelo-matrix
+        - /home/porelo-telemetry
+        - /var/lib/systemd/linger/porelo-telemetry
+        - /run/porelo-telemetry
+        - /etc/systemd/system/porelo-telemetry-web.socket
+        - /etc/systemd/system/porelo-telemetry-web.service
+        - /etc/systemd/system/porelo-telemetry-http.socket
+        - /etc/systemd/system/porelo-telemetry-http.service
+        - /etc/systemd/system/porelo-telemetry-grpc.socket
+        - /etc/systemd/system/porelo-telemetry-grpc.service
         - /var/lib/systemd/linger/porelo-forge
         - /var/lib/systemd/linger/porelo-runner
         - /var/lib/systemd/linger/porelo-matrix

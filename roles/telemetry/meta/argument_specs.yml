@@ -1,0 +1,45 @@
+---
+argument_specs:
+  main:
+    short_description: Five containers that take, filter, keep and show what Porelo's parts measure.
+    description:
+      - Run on a host after the base role; nothing of it leaves the host.
+    options:
+      telemetry_account: &telemetry_account
+        type: str
+        default: porelo-telemetry
+        description: The account all five containers run as.
+      telemetry_web_socket: &telemetry_web_socket
+        type: path
+        default: /run/porelo-telemetry/grafana.sock
+        description: The socket the group porelo-people reaches Grafana's page through.
+      telemetry_intake_socket: &telemetry_intake_socket
+        type: path
+        default: /run/porelo-telemetry/otlp.sock
+        description: The socket the group porelo-people sends its own machines' data through.
+      telemetry_web_port:
+        type: int
+        default: 3310
+        description: The port a person's machine forwards to the page's socket, named in the host's summary.
+      telemetry_intake_port:
+        type: int
+        default: 3311
+        description: The port a person's machine forwards to the intake's socket, named in the host's summary.
+  down:
+    short_description: The containers, their data, sockets and account removed.
+    options:
+      telemetry_account: *telemetry_account
+      telemetry_web_socket: *telemetry_web_socket
+      telemetry_intake_socket: *telemetry_intake_socket
+  local:
+    short_description: The same filter, stores and page in one container on a developer's own machine, without root.
+    options:
+      telemetry_local_state:
+        type: str
+        default: present
+        choices: [present, absent]
+        description: Whether the container stands, or is taken off with its data.
+      telemetry_local_web_port:
+        type: int
+        default: 3300
+        description: The port of 127.0.0.1 Grafana's page answers at.

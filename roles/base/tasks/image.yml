@@ -1,0 +1,60 @@
+---
+# One pinned image into an account's rootless podman: from the archive base_image_archives holds for its digest, else
+# from its registry. Takes base_image (the reference with its digest), base_image_account and base_image_environment.
+# Only where archives are named: a host without them pulls and gets no new package.
+- name: image | Stop on base_image_archives that is not an absolute directory
+  ansible.builtin.assert:
+    that: base_image_archives is match('^/')
+    fail_msg: "base_image_archives must be an absolute directory on the host, not {{ base_image_archives }}"
+    quiet: true
+  when: base_image_archives | length > 0
+
+- name: image | Record what skopeo adds to a local installation
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
+  vars:
+    base_added_packages: [skopeo]
+  when:
+    - base_image_archives | length > 0
+    # A developer's own machine names no installation.
+    - porelo_host_installation | default('') == 'local'
+
+- name: image | Install skopeo, which loads an image from its archive by its digest
+  ansible.builtin.apt:
+    name: skopeo
+    state: present
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+  when: base_image_archives | length > 0
+
+- name: image | Load the image from its archive where base_image_archives holds it
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/image_archive.yml"
+  when: base_image_archives | length > 0
+
+- name: image | Ask podman whether the image is there
+  ansible.builtin.command:
+    argv: [podman, image, exists, "{{ base_image }}"]
+  become: true
+  become_user: "{{ base_image_account }}"
+  environment: "{{ base_image_environment }}"
+  register: __base_image_there
+  changed_when: false
+  failed_when: __base_image_there.rc not in [0, 1]
+  check_mode: false
+
+- name: image | Pull the image by its digest
+  # podman tries nothing again itself: the task's retries, by the limit factors, are the only ones.
+  ansible.builtin.command:
+    argv: [podman, pull, --quiet, --retry=0, "{{ base_image }}"]
+  become: true
+  become_user: "{{ base_image_account }}"
+  environment: "{{ base_image_environment }}"
+  timeout: "{{ (600 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_pull_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (30 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_pull_settled
+  when: __base_image_there.rc == 1
+  changed_when: true

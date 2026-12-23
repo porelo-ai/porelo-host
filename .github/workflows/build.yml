@@ -212,30 +212,38 @@ jobs:
                   sudo setfacl -m "u:$USER:rw" /run/libvirt/libvirt-sock
                   virsh -c qemu:///system list --all >/dev/null
 
-            # The forge role's three pinned images, read from the role's variables and fetched as archives that keep
-            # their digest, from a cache or else the registry and then Artifactory, so an outage of one leaves the run green.
-            - name: The forge's pinned images
-              id: forge-images
+            # The pinned images a leg needs, the forge's and the telemetry's or a developer's telemetry, read from the
+            # roles' variables and fetched as archives that keep their digest, from a cache or else the registry and then Artifactory, so an outage of one leaves the run green.
+            - name: The leg's pinned images
+              id: pinned-images
+              env:
+                  SCENARIO: ${{ matrix.scenario }}
               run: |
                   set -eu
-                  python3 - > "$RUNNER_TEMP/forge-images.txt" <<'PY'
-                  import re, sys, yaml
+                  python3 - > "$RUNNER_TEMP/pinned-images.txt" <<'PY'
+                  import os, re, sys, yaml
                   pins = yaml.safe_load(open("roles/forge/vars/main.yml"))
-                  for key in ("__forge_image", "__forge_runner_image", "__forge_runner_proxy_image"):
-                      reference = str(pins.get(key, "")).strip()
+                  telemetry = yaml.safe_load(open("roles/telemetry/vars/main.yml"))
+                  if os.environ["SCENARIO"] == "local":
+                      wanted = {"__telemetry_local_image": telemetry["__telemetry_local_image"]}
+                  else:
+                      keys = ("__forge_image", "__forge_runner_image", "__forge_runner_proxy_image")
+                      wanted = {**{key: pins.get(key, "") for key in keys}, **telemetry["__telemetry_images"]}
+                  for key, value in wanted.items():
+                      reference = str(value).strip()
                       if not re.fullmatch(r"[a-z0-9./-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}", reference):
                           sys.exit(f"{key} names no image pinned by its digest: {reference}")
                       print(reference)
                   PY
                   {
                       echo "references<<PORELO_END"
-                      cat "$RUNNER_TEMP/forge-images.txt"
+                      cat "$RUNNER_TEMP/pinned-images.txt"
                       echo "PORELO_END"
                   } >> "$GITHUB_OUTPUT"
 
             - uses: ./.github/actions/porelo-fetch/image
               with:
-                  references: ${{ steps.forge-images.outputs.references }}
+                  references: ${{ steps.pinned-images.outputs.references }}
                   directory: ${{ runner.temp }}/images
                   skopeo-version: 1.21.0~pre1-2build1
 
@@ -277,7 +285,7 @@ jobs:
                   # The pool VM got an address on GitHub's runner but never said ready; local Molecule runs the pool.
                   PORELO_HOST_MOLECULE_POOL: "off"
                   PORELO_HOST_MOLECULE_KVM: ${{ matrix.kvm }}
-                  # The forge's images from the cache above, loaded in the VM instead of pulled.
+                  # The images from the cache above, loaded in the VM instead of pulled.
                   PORELO_HOST_IMAGES: ${{ runner.temp }}/images
                   SCENARIO: ${{ matrix.scenario }}
               run: |

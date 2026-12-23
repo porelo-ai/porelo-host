@@ -79,11 +79,16 @@
       organization_read_key: >-
         {{ porelo_host_organization_read_key
            | default(__base_organization_key.stdout | default('') | trim) }}
-      services: "{{ None | porelo.host.host_services(forge=__base_forge, room=__base_room) }}"
+      services: >-
+        {{ None | porelo.host.host_services(forge=__base_forge, room=__base_room, telemetry=__base_telemetry) }}
   vars:
     __base_forge: >-
       {{ {'web_port': forge_http_port | default(3000) | int, 'git_port': forge_git_port | default(3001) | int}
       if 'forge' in porelo_host_features | default([]) else None }}
+    __base_telemetry: >-
+      {{ {'web_port': base_telemetry_web_port | int, 'web_socket': base_telemetry_web_socket,
+      'intake_port': base_telemetry_intake_port | int, 'intake_socket': base_telemetry_intake_socket}
+      if __porelo_host_telemetry | default(false) | bool else None }}
     __base_room: >-
       {{ {'port': base_transport_port | int, 'describe': __base_transport_describe.stdout,
       'settings': {'homeserver': base_matrix_name}} if 'matrix' in porelo_host_features | default([]) else None }}

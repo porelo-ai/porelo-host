@@ -78,16 +78,9 @@ def test_proxy_has_only_loopback_listeners_and_the_runner_socket():
         "do sleep {{ (5 * __porelo_host_limits.polling | float) | round(6) | round(0, 'ceil') | int }}; done; exit 1"
     ) in proxy
     runner_tasks = tasks("images")
-    probe = next(t for t in runner_tasks if t.get("register") == "__forge_runner_proxy_image_there")
-    assert probe["ansible.builtin.command"]["argv"] == ["podman", "image", "exists", "{{ __forge_runner_proxy_image }}"]
-    pull = next(
-        t
-        for t in runner_tasks
-        if t.get("ansible.builtin.command", {}).get("argv")
-        == ["podman", "pull", "--quiet", "--retry=0", "{{ __forge_runner_proxy_image }}"]
-    )
-    assert pull["when"] == "__forge_runner_proxy_image_there.rc == 1"
-    assert pull["become_user"] == "{{ forge_runner_account }}"
+    brought = next(t for t in runner_tasks if t.get("vars", {}).get("base_image") == "{{ __forge_runner_proxy_image }}")
+    assert brought["ansible.builtin.include_role"] == {"name": "porelo.host.base", "tasks_from": "image"}
+    assert brought["vars"]["base_image_account"] == "{{ forge_runner_account }}"
 
 
 def test_runner_and_registration_join_the_proxy_before_using_loopback():

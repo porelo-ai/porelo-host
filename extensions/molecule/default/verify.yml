@@ -63,7 +63,7 @@
           got {{ verify_regular_accounts.stdout_lines }}
       vars:
         verify_expected_accounts: >-
-          {{ ([ansible_user, 'porelo-matrix']
+          {{ ([ansible_user, 'porelo-matrix', 'porelo-telemetry']
           + (['porelo-forge', 'porelo-runner'] if verify_forge == 'on' else [])) | unique | sort }}
 
     - name: Read whether stop.conf exists on the host, and what the handover's directory holds
@@ -95,6 +95,8 @@
                       /home/porelo-matrix/.config/systemd/user/*/porelo-matrix-hold*|\
                       /home/porelo-matrix/.config/systemd/user/porelo-matrix-hold*)
                           continue ;;
+                      # Its five containers' quadlets make their units at each start; only the slice is a file.
+                      /home/porelo-telemetry/.config/systemd/user/porelo-telemetry.slice) continue ;;
                   esac
                   printf 'file: %s\n' "$path"
               done
@@ -113,6 +115,10 @@
                   if [ "$account" = porelo-matrix ]; then
                       # The homeserver, and the unit it wants that holds the matrix feature while rooms stand.
                       case "$unit" in porelo-matrix-homeserver* | porelo-matrix-hold*) continue ;; esac
+                  fi
+                  if [ "$account" = porelo-telemetry ]; then
+                      # systemd makes the slice above the telemetry's own by itself.
+                      case "$unit" in porelo-telemetry* | porelo.slice) continue ;; esac
                   fi
                   printf 'active(%s): %s\n' "$account" "$line"
               done <<< "$units"
@@ -162,6 +168,9 @@
 
     - name: Verify the containers' resource bounds and the host's refusals
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/resources.yml"
+
+    - name: Verify the host's telemetry
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/telemetry.yml"
 
     - name: Verify where the Matrix gate's log lines go
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/gate_log.yml"
@@ -791,7 +800,11 @@
             socket: /run/porelo-matrix/client.sock
             settings: {homeserver: matrix.alpha.porelo.internal}
         verify_expected_services: >-
-          {{ (verify_forge_services if verify_forge == 'on' else []) + verify_room_services }}
+          {{ (verify_forge_services if verify_forge == 'on' else []) + verify_room_services
+             + verify_telemetry_services }}
+        verify_telemetry_services:
+          - {name: telemetry, port: 3310, opens: browser, socket: /run/porelo-telemetry/grafana.sock}
+          - {name: otlp, port: 3311, opens: telemetry, socket: /run/porelo-telemetry/otlp.sock}
         verify_expected_ssh_key: >-
           {{ (verify_summary_files.results[2].content | b64decode | trim).split()[:2] | join(' ') }}
         verify_global_addresses: >-

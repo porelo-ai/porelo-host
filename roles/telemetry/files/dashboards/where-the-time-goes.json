@@ -1,0 +1,3346 @@
+{
+  "uid": "where-the-time-goes",
+  "title": "Where the time goes",
+  "description": "What took how long, for each part and each service outside. Middle, Slow 5 % and Slow 1 % are read from steps: a time above a measure's highest step reads as that step.",
+  "tags": [
+    "porelo"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 0,
+  "refresh": "",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Porelo",
+      "tags": [
+        "porelo"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false,
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "service",
+        "label": "Service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "measures"
+        },
+        "definition": "label_values(http_client_request_duration_seconds_count, job)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(http_client_request_duration_seconds_count, job)",
+          "refId": "service"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0
+      },
+      {
+        "name": "target",
+        "label": "Outside target",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "measures"
+        },
+        "definition": "label_values(http_client_request_duration_seconds_count, porelo_target)",
+        "query": {
+          "qryType": 1,
+          "query": "label_values(http_client_request_duration_seconds_count, porelo_target)",
+          "refId": "target"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Calls to services outside",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 1
+      },
+      "type": "table",
+      "title": "By service and target",
+      "description": "Every request a part of Porelo sent to a service outside, over the chosen time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, porelo_target) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, porelo_target) (increase(http_client_request_duration_seconds_sum{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) and sum by (job, porelo_target) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (job, porelo_target, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (job, porelo_target, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (job, porelo_target, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "job": 0,
+              "porelo_target": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value": 7
+            },
+            "renameByName": {
+              "job": "Service",
+              "porelo_target": "Target",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "type": "table",
+      "title": "By route",
+      "description": "The same requests by route: which question to which service took the time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_sum{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) and sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (job, porelo_target, http_request_method, url_template, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (job, porelo_target, http_request_method, url_template, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (job, porelo_target, http_request_method, url_template, le) (increase(http_client_request_duration_seconds_bucket{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored))) and sum by (job, porelo_target, http_request_method, url_template) (increase(http_client_request_duration_seconds_count{job=~\"$service\", porelo_target=~\"$target\"}[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "job": 0,
+              "porelo_target": 1,
+              "http_request_method": 2,
+              "url_template": 3,
+              "Value #A": 4,
+              "Value #B": 5,
+              "Value #C": 6,
+              "Value #D": 7,
+              "Value #E": 8,
+              "Value": 9
+            },
+            "renameByName": {
+              "job": "Service",
+              "porelo_target": "Target",
+              "http_request_method": "Method",
+              "url_template": "Route",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Target"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Method"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "type": "row",
+      "title": "Inside Porelo",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "panels": []
+    },
+    {
+      "id": 5,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "type": "table",
+      "title": "Operations",
+      "description": "The calls between Porelo's parts, by the part that answered.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_sum[$__range] anchored)) and sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (job, rpc_service, rpc_method, le) (increase(rpc_server_call_duration_seconds_bucket[$__range] anchored))) and sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (job, rpc_service, rpc_method, le) (increase(rpc_server_call_duration_seconds_bucket[$__range] anchored))) and sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (job, rpc_service, rpc_method, le) (increase(rpc_server_call_duration_seconds_bucket[$__range] anchored))) and sum by (job, rpc_service, rpc_method) (increase(rpc_server_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "job": 0,
+              "rpc_service": 1,
+              "rpc_method": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Value": 8
+            },
+            "renameByName": {
+              "job": "Service",
+              "rpc_service": "Service called",
+              "rpc_method": "Operation",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Service called"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 26
+      },
+      "type": "table",
+      "title": "Programs it started",
+      "description": "Programs run by Porelo, such as git and the adapters.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (process_executable_name) (increase(porelo_program_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (process_executable_name) (increase(porelo_program_duration_seconds_sum[$__range] anchored)) and sum by (process_executable_name) (increase(porelo_program_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (process_executable_name, le) (increase(porelo_program_duration_seconds_bucket[$__range] anchored))) and sum by (process_executable_name) (increase(porelo_program_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (process_executable_name, le) (increase(porelo_program_duration_seconds_bucket[$__range] anchored))) and sum by (process_executable_name) (increase(porelo_program_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (process_executable_name, le) (increase(porelo_program_duration_seconds_bucket[$__range] anchored))) and sum by (process_executable_name) (increase(porelo_program_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "process_executable_name": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "process_executable_name": "Program",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 33
+      },
+      "type": "table",
+      "title": "Commands",
+      "description": "The commands a person or a part ran.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_command) (increase(porelo_command_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_command) (increase(porelo_command_duration_seconds_sum[$__range] anchored)) and sum by (porelo_command) (increase(porelo_command_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_command, le) (increase(porelo_command_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_command) (increase(porelo_command_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_command, le) (increase(porelo_command_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_command) (increase(porelo_command_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_command, le) (increase(porelo_command_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_command) (increase(porelo_command_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_command": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "porelo_command": "Command",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "type": "table",
+      "title": "MCP tools",
+      "description": "The tools a task's agent called through the gateway.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_sum[$__range] anchored)) and sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (gen_ai_tool_name, le) (increase(mcp_client_operation_duration_seconds_bucket[$__range] anchored))) and sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (gen_ai_tool_name, le) (increase(mcp_client_operation_duration_seconds_bucket[$__range] anchored))) and sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (gen_ai_tool_name, le) (increase(mcp_client_operation_duration_seconds_bucket[$__range] anchored))) and sum by (gen_ai_tool_name) (increase(mcp_client_operation_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "gen_ai_tool_name": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "gen_ai_tool_name": "Tool",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 47
+      },
+      "type": "table",
+      "title": "The window: actions",
+      "description": "What a person clicked, until it was done.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_action) (increase(porelo_window_action_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_action) (increase(porelo_window_action_duration_seconds_sum[$__range] anchored)) and sum by (porelo_action) (increase(porelo_window_action_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_action, le) (increase(porelo_window_action_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_action) (increase(porelo_window_action_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_action, le) (increase(porelo_window_action_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_action) (increase(porelo_window_action_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_action, le) (increase(porelo_window_action_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_action) (increase(porelo_window_action_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_action": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "porelo_action": "Action",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 54
+      },
+      "type": "table",
+      "title": "The window: calls",
+      "description": "The calls of the window to the other parts.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_sum[$__range] anchored)) and sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_target, rpc_method, url_template, le) (increase(porelo_window_call_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_target, rpc_method, url_template, le) (increase(porelo_window_call_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_target, rpc_method, url_template, le) (increase(porelo_window_call_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_target, rpc_method, url_template) (increase(porelo_window_call_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_target": 0,
+              "rpc_method": 1,
+              "url_template": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5,
+              "Value #D": 6,
+              "Value #E": 7,
+              "Value": 8
+            },
+            "renameByName": {
+              "porelo_target": "Target",
+              "rpc_method": "Operation",
+              "url_template": "Route",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Target"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Operation"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 240
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "type": "row",
+      "title": "The planner",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 61
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 62
+      },
+      "type": "table",
+      "title": "Calls by route",
+      "description": "The calls the planner answered.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_sum[$__range] anchored)) and sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (http_request_method, http_route, le) (increase(http_server_request_duration_seconds_bucket[$__range] anchored))) and sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (http_request_method, http_route, le) (increase(http_server_request_duration_seconds_bucket[$__range] anchored))) and sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (http_request_method, http_route, le) (increase(http_server_request_duration_seconds_bucket[$__range] anchored))) and sum by (http_request_method, http_route) (increase(http_server_request_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "http_request_method": 0,
+              "http_route": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value": 7
+            },
+            "renameByName": {
+              "http_request_method": "Method",
+              "http_route": "Route",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Method"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "The planner's restart",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 69
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 70
+      },
+      "type": "table",
+      "title": "Parts of a call",
+      "description": "Where a call to the planner spent its time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_sum[$__range] anchored)) and sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (http_route, porelo_planner_part, le) (increase(planner_call_phase_duration_seconds_bucket[$__range] anchored))) and sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (http_route, porelo_planner_part, le) (increase(planner_call_phase_duration_seconds_bucket[$__range] anchored))) and sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (http_route, porelo_planner_part, le) (increase(planner_call_phase_duration_seconds_bucket[$__range] anchored))) and sum by (http_route, porelo_planner_part) (increase(planner_call_phase_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "http_route": 0,
+              "porelo_planner_part": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value": 7
+            },
+            "renameByName": {
+              "http_route": "Route",
+              "porelo_planner_part": "Part",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 77
+      },
+      "type": "table",
+      "title": "Polls",
+      "description": "Each look for news, by the branch it took.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_sum[$__range] anchored)) and sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_planner_branch, le) (increase(planner_poll_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_planner_branch, le) (increase(planner_poll_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_planner_branch, le) (increase(planner_poll_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_planner_branch) (increase(planner_poll_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_planner_branch": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "porelo_planner_branch": "Branch",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 84
+      },
+      "type": "table",
+      "title": "Saves",
+      "description": "Each save of the planner's state.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_sum[$__range] anchored)) and sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_call_outcome, le) (increase(planner_save_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_call_outcome, le) (increase(planner_save_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_call_outcome, le) (increase(planner_save_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_call_outcome) (increase(planner_save_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_call_outcome": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "porelo_call_outcome": "Outcome",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 17,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 91
+      },
+      "type": "table",
+      "title": "Whole reads",
+      "description": "How often everything was read anew, and why.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_planner_reason) (increase(planner_whole_read_count_total[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_planner_reason": 0,
+              "Value #A": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "porelo_planner_reason": "Reason",
+              "Value #A": "Reads",
+              "Value": "Reads"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reads"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "Reads",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 98
+      },
+      "type": "table",
+      "title": "The adapters' cache refreshes",
+      "description": "Each refresh of an issue tracker's cache, by its cause.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_sum[$__range] anchored)) and sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (porelo_cache_refresh, porelo_cache_cause, le) (increase(porelo_cache_refresh_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (porelo_cache_refresh, porelo_cache_cause, le) (increase(porelo_cache_refresh_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (porelo_cache_refresh, porelo_cache_cause, le) (increase(porelo_cache_refresh_duration_seconds_bucket[$__range] anchored))) and sum by (porelo_cache_refresh, porelo_cache_cause) (increase(porelo_cache_refresh_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "porelo_cache_refresh": 0,
+              "porelo_cache_cause": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6,
+              "Value": 7
+            },
+            "renameByName": {
+              "porelo_cache_refresh": "Refresh",
+              "porelo_cache_cause": "Cause",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "type": "row",
+      "title": "The message filter",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 105
+      },
+      "panels": []
+    },
+    {
+      "id": 20,
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 106
+      },
+      "type": "table",
+      "title": "Messages",
+      "description": "Each message judged, by outcome; the calls are the messages.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "measures"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_sum[$__range] anchored)) and sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.5, sum by (sluice_outcome, le) (increase(sluice_judge_duration_seconds_bucket[$__range] anchored))) and sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.95, sum by (sluice_outcome, le) (increase(sluice_judge_duration_seconds_bucket[$__range] anchored))) and sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "measures"
+          },
+          "expr": "histogram_quantile(0.99, sum by (sluice_outcome, le) (increase(sluice_judge_duration_seconds_bucket[$__range] anchored))) and sum by (sluice_outcome) (increase(sluice_judge_duration_seconds_count[$__range] anchored)) > 0",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "sluice_outcome": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4,
+              "Value #E": 5,
+              "Value": 6
+            },
+            "renameByName": {
+              "sluice_outcome": "Outcome",
+              "Value #A": "Calls",
+              "Value #B": "In all",
+              "Value #C": "Middle",
+              "Value #D": "Slow 5 %",
+              "Value #E": "Slow 1 %"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "In all"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Middle"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 5 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Slow 1 %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "sortBy": [
+          {
+            "displayName": "In all",
+            "desc": true
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "uid": "one-trace",
+  "title": "One trace",
+  "description": "One trace by its id, with the log lines of all parts.",
+  "tags": [
+    "porelo"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 0,
+  "refresh": "",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Porelo",
+      "tags": [
+        "porelo"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false,
+      "tooltip": "",
+      "url": ""
+    }
+  ],
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "trace",
+        "label": "Trace id",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [],
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "gridPos": {
+        "h": 18,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "type": "traces",
+      "title": "The trace",
+      "description": "Every step of it, through all parts.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "traces"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "traces"
+          },
+          "queryType": "traceql",
+          "query": "$trace",
+          "tableType": "traces",
+          "limit": 20,
+          "filters": []
+        }
+      ],
+      "options": {}
+    },
+    {
+      "id": 2,
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "type": "logs",
+      "title": "Its log lines",
+      "description": "What all parts wrote while they worked on it, by time; the first 1000 lines.",
+      "datasource": {
+        "type": "loki",
+        "uid": "logs"
+      },
+      "timeFrom": "7d",
+      "hideTimeOverride": true,
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "logs"
+          },
+          "expr": "{service_name=~\".+\"} | trace_id=`$trace` | line_format `{{.service_name}}: {{__line__}}`",
+          "queryType": "range",
+          "direction": "forward",
+          "maxLines": 1000
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "prettifyLogMessage": false,
+        "enableLogDetails": true,
+        "dedupStrategy": "none",
+        "sortOrder": "Ascending"
+      }
+    }
+  ]
+}

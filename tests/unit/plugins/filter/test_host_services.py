@@ -32,6 +32,26 @@ def test_forge_and_room_give_three_entries_with_the_agreed_keys():
     ]
 
 
+TELEMETRY = {
+    "web_port": 3310,
+    "web_socket": "/run/porelo-telemetry/grafana.sock",
+    "intake_port": 3311,
+    "intake_socket": "/run/porelo-telemetry/otlp.sock",
+}
+
+
+def test_the_telemetry_gives_its_page_and_its_intake():
+    """Prevent the window finding no page to open, or a person's machine no way to send its own data."""
+    assert host_services(None, telemetry=TELEMETRY) == [
+        {"name": "telemetry", "port": 3310, "opens": "browser", "socket": "/run/porelo-telemetry/grafana.sock"},
+        {"name": "otlp", "port": 3311, "opens": "telemetry", "socket": "/run/porelo-telemetry/otlp.sock"},
+    ]
+    with pytest.raises(AnsibleFilterError, match="share a name or a port"):
+        host_services(None, forge=FORGE, telemetry=dict(TELEMETRY, web_port=3000))
+    with pytest.raises(AnsibleFilterError, match="intake socket is no absolute path"):
+        host_services(None, telemetry=dict(TELEMETRY, intake_socket="otlp.sock"))
+
+
 @pytest.mark.parametrize(
     "forge, room, names",
     [(FORGE, None, ["forge-web", "forge-git"]), (None, ROOM, ["transport"]), (None, None, [])],

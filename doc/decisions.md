@@ -27,6 +27,7 @@ says why.
 | The forge's tokens | The forge's routes that turn a token into another, `/v2/token` and Conan's `authenticate`, are refused on every socket; every forge credential is made and revocable by the host. | [Why](#the-forges-tokens) |
 | Git and the API on the host's loopback | An accepted risk: every process on the host reaches the forge's gate on `127.0.0.1:<git_port>`; a token is the bound. | [Why](#git-and-the-api-on-the-hosts-loopback) |
 | The store's keys on the host | A deliberate exception to no token on a server, once the store is built: a key limited to its bucket, on the host's disk until `down`. | [Why](#the-stores-keys-on-the-host) |
+| The telemetry's intake on the host's loopback | An accepted risk: every process on the host may send data without a login; the filter and the stores' limits are the bound. | [Why](#the-telemetrys-intake-on-the-hosts-loopback) |
 | A person's SSH forwarding | An accepted risk: `porelo-people` may forward TCP locally beside its sockets, never listen remotely. | [Why](#a-persons-ssh-forwarding) |
 
 ## The Ansible tools
@@ -207,6 +208,15 @@ token as `git.sock` does; Forgejo itself never listens on TCP. The exposure: eve
 and daemon on the host reaches that port, where only persons and the forge reach `git.sock`. It stays because without a
 token a connection gets 401 and nothing else, and a rootless container with pasta's defaults does not reach the host's
 loopback. A rule that narrows the port to the persons' and the forge's uids would change the answer.
+
+## The telemetry's intake on the host's loopback
+
+Porelo's parts run under many accounts, some of them in no common group, and the OpenTelemetry libraries they use speak
+to an address, not to a Unix socket. So the collector's intake listens on `127.0.0.1:4318` and `127.0.0.1:4317` and asks
+for no login. The exposure: any process on the host can send invented data, which every person then sees, or so much
+that real data is refused. It stays because sending gives nothing back: reading needs `porelo-people`, every value
+passes the filter, the stores are bounded in memory, time and size, and no forge job reaches the host's loopback. A part
+whose decisions rest on this data would change the answer.
 
 ## A person's SSH forwarding
 

@@ -151,3 +151,30 @@ def test_the_pool_takes_the_share_and_names_it():
     assert code == 0, output
     code, output = pool(80, 75)
     assert code != 0 and "exceeds 75 percent, porelo_host_work_share, of host memory" in output
+
+
+def test_the_telemetrys_part_is_off_the_host_before_the_share():
+    """Prevent jobs and the pool being promised what the telemetry's containers hold, by one of the three budgets."""
+    part = LIMITS["telemetry"]
+    beside, alone = fit(telemetry=True), fit()
+    assert beside["share_kib"] == (HOST["host_kib"] - part["memory_mib"] * 1024) // 2 < alone["share_kib"]
+    assert beside["share_cpus"] == (HOST["host_cpus"] - part["cpus"]) // 2 and beside["ok"] is True
+    module = load()
+    findings = module.Findings()
+    pool = {"systems": ["ubuntu"], "accounts": 1, "memory": 3 * 1024 + 512}
+    choices = {"forge": True, "kvm": True, "pool": pool, "telemetry": True}
+    module.check_budgets(findings, LIMITS, choices, 4, 8 * 1024 * 1024)
+    row = next(row for row in findings.rows if row["id"] == "pool_memory")
+    assert row["state"] == "fail" and f"{part['memory_mib']} MiB" in json.dumps(row)
+    for path in ("roles/forge/tasks/capacity.yml", "roles/vm_pool/tasks/memory.yml", "roles/check/tasks/main.yml"):
+        assert "__porelo_host_telemetry | default(false) | bool" in (ROOT / path).read_text(), path
+
+
+@pytest.mark.parametrize(("cpus", "mib", "state"), [(2, 3072, "pass"), (1, 8192, "fail"), (4, 2048, "fail")])
+def test_a_host_too_small_for_its_telemetry_is_told_so_without_a_forge(cpus, mib, state):
+    """Prevent up filling a small host and failing halfway, with nothing said of what takes the room."""
+    module = load()
+    findings = module.Findings()
+    module.check_budgets(findings, LIMITS, {"telemetry": True}, cpus, mib * 1024)
+    row = next(row for row in findings.rows if row["id"] == "telemetry")
+    assert row["state"] == state and "the telemetry takes" in json.dumps(row)
