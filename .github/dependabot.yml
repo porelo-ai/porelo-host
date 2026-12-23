@@ -8,6 +8,9 @@ updates:
       directories:
           - "/"
           - "/.github/actions/*"
+      # porelo-buildtools' own file, copied byte for byte; its pins move there.
+      exclude-paths:
+          - ".github/workflows/packages.yml"
       schedule:
           interval: weekly
       cooldown:

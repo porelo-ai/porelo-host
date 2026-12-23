@@ -68,8 +68,9 @@ the same workflows, so one test runs the same in all three places, with no rente
 and on the project's own pull requests, never on a fork's, whose code would run on this repository's runner. The
 packages are listed by version in `packages/ubuntu-26.04.list`, with everything apt installs with them, and those the
 runner lacks are installed at those versions, so the image's own packages stay as it ships them; a version the archive
-no longer carries stops the Build, and a weekly job (`update.yml`) proposes the versions the
-archive offers now as one pull request. One opened by the workflow's own token starts no Build by itself.
+no longer carries stops the Build. The package job every Porelo repository shares (`packages.yml`) proposes the
+versions the archive offers now, once a day, as one pull request of the organization's own app, so that its Build runs,
+and GitHub merges it when the Build is green. The packages it starts from are in `packages/ubuntu-26.04.roots`.
 
 ## `ansible-test sanity`
 

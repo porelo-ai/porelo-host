@@ -1,0 +1,6 @@
+libvirt-daemon-system
+qemu-system-x86
+qemu-utils
+dnsmasq-base
+virt-install
+xorriso

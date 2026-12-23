@@ -8,8 +8,9 @@ on:
     push:
         branches: [main]
         # A change only to porelo.yml, docs or Markdown builds nothing. Workflows alone build nothing either: an
-        # action's move is checked by its pull request, and the next push with content builds with it.
-        paths-ignore: ['porelo.yml', 'mkdocs.yml', 'doc/**', '**/*.md', '.github/**']
+        # action's move is checked by its pull request, and the next push with content builds with it. A moved package
+        # list was built by its own pull request on the very main it lands on.
+        paths-ignore: ['porelo.yml', 'mkdocs.yml', 'doc/**', '**/*.md', '.github/**', 'packages/*.list']
     pull_request:
         # A pull request of workflows alone gets the light Workflow check instead: it builds nothing and rents nothing.
         paths-ignore: ['porelo.yml', 'mkdocs.yml', 'doc/**', '**/*.md', '.github/**']
@@ -171,7 +172,7 @@ jobs:
                   ls -l /dev/kvm
 
             # libvirt with its network, qemu-img, virt-install and xorriso, and all they need, listed by version in
-            # packages/ubuntu-26.04.list, which update.yml's weekly packages job proposes anew. Only the packages the
+            # packages/ubuntu-26.04.list, which packages.yml's daily job proposes anew. Only the packages the
             # runner lacks are installed at the list's versions, so a pin never downgrades what the image ships: a package
             # the image has stays at the image's version, and what follows from the image is the image's. skopeo comes
             # with the images below.

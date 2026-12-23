@@ -62,7 +62,7 @@ jobs:
                   outside=--outside
                   if [ "$PR_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
                       case "$PR_ASSOCIATION" in OWNER | MEMBER) outside= ;; esac
-                      case "$PR_AUTHOR" in 'github-actions[bot]' | 'dependabot[bot]') outside= ;; esac
+                      case "$PR_AUTHOR" in 'github-actions[bot]' | 'dependabot[bot]' | 'porelo-update[bot]') outside= ;; esac
                       if [ "$PR_SERVER" != 'https://github.com' ]; then
                           outside=
                       fi
