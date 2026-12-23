@@ -40,4 +40,4 @@ def test_no_task_or_role_setting_names_forge_person():
         for line in forge_conf.splitlines()
         if "=" in line and not line.strip().startswith("{%")
     ]
-    assert keys == ["host", "name", "port", "git_port", "account"]
+    assert keys == ["host", "name", "port", "git_port", "account", "adapter"]

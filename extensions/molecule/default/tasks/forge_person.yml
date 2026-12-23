@@ -27,6 +27,11 @@
       asked for no person= line in /etc/porelo-host/forge.conf,
       got {{ (verify_person_forge_conf.content | b64decode).splitlines() }}
 
+- name: Assert forge.conf names the adapter Porelo reaches this forge through
+  ansible.builtin.assert:
+    that: "'adapter=forgejo' in (verify_person_forge_conf.content | b64decode).splitlines()"
+    fail_msg: "got {{ (verify_person_forge_conf.content | b64decode).splitlines() }}"
+
 - name: Ask Forgejo which users it has after up
   ansible.builtin.shell:
     cmd: >-

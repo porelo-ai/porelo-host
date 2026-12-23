@@ -15,7 +15,7 @@ that read or drive it: Porelo reads the records, porelo-frontend runs the entry 
 | Feature | What it is | Needs |
 |---|---|---|
 | `matrix` | the Matrix homeserver, its gate and group | – |
-| `forge` | the local forge behind its gate and its runner, with the people's forge-token rule; on a host also its build reader | – |
+| `forge` | the local forge behind its gate and its runner, with the people's forge-token rule and the adapter Porelo reaches it through | – |
 | `kvm` | KVM and libvirt | – |
 | `vm-pool` | the VM pool the forge's runner rents from | `forge`, `kvm` |
 | `filter` | the message filter, the package `porelo-message-sluice-filter` | – |

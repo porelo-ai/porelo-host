@@ -24,6 +24,7 @@
       port={{ forge_http_port }}
       git_port={{ forge_git_port }}
       account={{ forge_account }}
+      adapter={{ __porelo_host_forge_adapter }}
     owner: root
     group: root
     mode: "0644"

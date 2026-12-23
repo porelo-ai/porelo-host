@@ -41,7 +41,8 @@ for Git on the host, with the same gate in the same git mode; the gate reads no 
 modes refuse a connection that is not a Unix socket. Without `Authorization`, it answers `401` with
 `WWW-Authenticate: Basic`; Basic and token credentials pass to Forgejo, which checks their owner and rights.
 Token issuance and task-token isolation belong to the host's token lifecycle. Tasks receive neither socket nor a
-person's token. `/etc/porelo-host/forge.conf` records `host`, `name`, `port`, `git_port` and `account`, with no secret.
+person's token. `/etc/porelo-host/forge.conf` records `host`, `name`, `port`, `git_port`, `account` and
+`adapter`, the forge adapter Porelo reaches this forge through (`forgejo`), with no secret.
 Root's administration helpers reach the private upstream socket; a person's forge calls use `git.sock`.
 
 `up` creates no default forge user. Each person gets their own login at admission. Browser access needs no

@@ -154,11 +154,11 @@ HOST_ONLY = {
         "Name the published agents",
         "Refuse a repository that publishes no agent",
         "Install every published agent",
-        "Install the build reader",
+        "Install the adapter of the machine's own forge",
     ],
     "playbooks/up.yml": ["Write and print what the host's card needs"],
 }
-WITH_A_LOCAL_FORGE = {"Allow people their own commands"}
+WITH_A_LOCAL_FORGE = {"Allow people their own commands", "Install the adapter of the machine's own forge"}
 
 
 def probes(tmp_path):

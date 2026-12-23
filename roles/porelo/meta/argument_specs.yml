@@ -54,9 +54,13 @@ argument_specs:
         type: str
         default: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb
         description: Porelo's apt repository.
-  forge_reader:
-    short_description: Install the build reader of a host's own forge.
-    options: {}
+  forge_adapter:
+    short_description: Install the package of one forge adapter where it is missing.
+    options:
+      porelo_forge_adapter:
+        type: str
+        required: true
+        description: The adapter's name, such as forgejo; its package is porelo-adapter-<name>.
   down:
     short_description: The organization's follow, its keys and the setup's files removed before the host is given back.
     options:

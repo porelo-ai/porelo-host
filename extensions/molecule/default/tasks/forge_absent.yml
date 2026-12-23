@@ -33,6 +33,13 @@
     src: /etc/hosts
   register: forge_absent_hosts
 
+- name: Read what forge.conf says where no forge runs
+  ansible.builtin.command:
+    argv: [grep, -c, '^adapter=', /etc/porelo-host/forge.conf]
+  register: forge_absent_adapter
+  changed_when: false
+  failed_when: forge_absent_adapter.rc not in [0, 1]
+
 - name: Read whether any generated forge unit or its enablement link exists
   ansible.builtin.command:
     argv:
@@ -71,10 +78,11 @@
       - forge_absent_generated.stdout | from_json | length == 0
       - forge_absent_images.stdout_lines | select('search', '/forgejo/(forgejo|runner)$') | list | length == 0
       - forge_absent_ports.stdout | trim == ''
+      - forge_absent_adapter.stdout | trim == '0'
     fail_msg: >-
-      asked for no forge accounts, paths, /etc/hosts block, generated units, images or listeners;
+      asked for no forge accounts, paths, /etc/hosts block, generated units, images, listeners or adapter line;
       accounts {{ forge_absent_accounts.results | map(attribute='stdout') | list }},
       paths {{ forge_absent_paths.results | selectattr('stat.exists') | map(attribute='item') | list }},
       hosts {{ forge_absent_hosts.content | b64decode }},
       generated {{ forge_absent_generated.stdout }}, images {{ forge_absent_images.stdout_lines }},
-      listeners {{ forge_absent_ports.stdout_lines }}
+      listeners {{ forge_absent_ports.stdout_lines }}, adapter lines {{ forge_absent_adapter.stdout }}

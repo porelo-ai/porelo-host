@@ -1,0 +1,4 @@
+---
+# The adapter Porelo reaches the installed forge through: what /etc/porelo-host/forge.conf names and what the package
+# porelo-adapter-<name> brings, from this one name.
+__porelo_host_forge_adapter: forgejo

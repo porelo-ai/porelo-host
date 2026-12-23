@@ -1,7 +1,15 @@
 ---
-- name: forge_reader | Install the build reader for the host's forge
+- name: forge_adapter | Record what the adapter adds to a local installation
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: ["porelo-adapter-{{ porelo_forge_adapter }}"]
+  when: porelo_host_installation == 'local'
+
+- name: forge_adapter | Install the forge adapter
   ansible.builtin.apt:
-    name: porelo-adapter-forgejo
+    name: "porelo-adapter-{{ porelo_forge_adapter }}"
     state: present
   timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
   register: __porelo_host_apt_tried

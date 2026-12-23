@@ -6,7 +6,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml]
+  vars_files: [vars/limits.yml, vars/forge.yml]
   # The root entry names what this run changes and whether the set-up runs; a host's own up names neither and runs
   # whole. The filter comes with Porelo's packages here, and by the entry itself there.
   vars:
@@ -126,7 +126,7 @@
   hosts: localhost
   connection: local
   gather_facts: false
-  vars_files: [vars/limits.yml]
+  vars_files: [vars/limits.yml, vars/forge.yml]
   vars:
     __porelo_host_set_up: "{{ porelo_host_set_up | default(true) | bool }}"
     __porelo_host_changing: "{{ porelo_host_changing | default(porelo_host_features) }}"
@@ -160,12 +160,14 @@
           part: forge
       when: "'forge' in __porelo_host_changing"
 
-    # A set-up host gets the forge's build reader with Porelo's packages; a forge that comes later brings it.
-    - name: Install the build reader for a forge that comes after the set-up
+    # A set-up machine gets the forge's adapter with Porelo's packages; a forge that comes later brings it.
+    - name: Install the adapter of a forge that comes after the set-up
       ansible.builtin.include_role:
         name: porelo.host.porelo
-        tasks_from: forge_reader
-      when: porelo_host_installation == 'host' and 'forge' in __porelo_host_changing and not __porelo_host_set_up
+        tasks_from: forge_adapter
+      vars:
+        porelo_forge_adapter: "{{ __porelo_host_forge_adapter }}"
+      when: "'forge' in __porelo_host_changing and not __porelo_host_set_up"
 
     - name: Run the forge feature's handlers before it counts as installed
       ansible.builtin.meta: flush_handlers

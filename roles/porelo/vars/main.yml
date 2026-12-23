@@ -20,7 +20,8 @@ __porelo_test_mode_owner: root
 __porelo_test_known: [start-uncertified]
 __porelo_test_switches: "{{ porelo_host_test_switches }}"
 # Porelo's own programs: those whose version is named are installed exactly, the others as the newest the channel holds;
-# the planner, which the releases channel does not publish yet, only from the snapshots channel or by its version.
+# the planner, which the releases channel does not publish yet, only from the snapshots channel or by its version. The
+# adapter of the machine's own forge goes with a porelo nobody named.
 __porelo_pinned_programs: >-
   {{ (['porelo=' ~ porelo_version] if porelo_version | length > 0 else [])
      + (['porelo-host=' ~ porelo_host_version] if porelo_host_version | length > 0 else [])
@@ -28,7 +29,9 @@ __porelo_pinned_programs: >-
 __porelo_newest_programs: >-
   {{ ([] if porelo_version | length > 0 else ['porelo'])
      + ([] if porelo_host_version | length > 0 else ['porelo-host'])
-     + ([] if porelo_planner_version | length > 0 or porelo_distribution != 'snapshots' else ['porelo-planner']) }}
+     + ([] if porelo_planner_version | length > 0 or porelo_distribution != 'snapshots' else ['porelo-planner'])
+     + (['porelo-adapter-' ~ __porelo_host_forge_adapter]
+        if porelo_version | length == 0 and 'forge' in porelo_host_features | default([]) else []) }}
 # The oldest published host program whose verbs the collection calls (org follow-now, identity export and import for
 # a re-rented host, starts hold and release for down and up), whose follow and starts are refused while a down's hold
 # stands, and whose Porelo provides the agent protocol the published agents require (6); a newest one is held to it, so

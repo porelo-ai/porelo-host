@@ -190,7 +190,10 @@ See the [pool role](https://github.com/porelo-ai/porelo-host/blob/main/roles/vm_
 - Porelo reads build verdicts and failed-job logs through the `forgejo` build reader on the host, outside every task,
   and delivers them into the task's `/porelo/files`.
 - Where the forge is enabled, `up` installs `porelo-adapter-forgejo`, which provides
-  `/usr/libexec/porelo/builds/forgejo`.
+  `/usr/libexec/porelo/builds/forgejo`, on a host and on a local installation, and names it as `adapter=` in
+  `/etc/porelo-host/forge.conf`. Where the inventory names no `porelo_version`, `up` raises Porelo and the adapter in
+  one step, and stops with nothing removed while the channel holds a Porelo the installed adapter does not fit and no
+  newer adapter.
 - The host keeps no lasting token for it or for the task gates. Each task's gate pushes as `porelo-<login>`, a member
   of the project's `developers` team, with the token the host made for that task at its start.
 - That token also reads, and never writes, the packages of every organization `porelo-<login>` is in, so a task can

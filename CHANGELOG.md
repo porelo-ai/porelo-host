@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The local installation on a person's own Ubuntu 26.04 machine: inventory version 3's
   `porelo_host_installation: local` with `porelo_host_person`, a login of uid 1000 or more. `up` reads the machine's
   own name as one DNS label and never sets it; leaves out the SSH server and policy, the firewall, the rename, the
-  agents, the build reader, the host card and the people's part but, with a local forge, the forge-token sudo rule;
+  agents, the host card and the people's part but, with a local forge, the forge-token sudo rule;
   and puts the person into `porelo-people` as a step that says it takes effect at the next
   login. The check refuses a machine without systemd as PID 1 or without the person's delegated `cpu`, `memory` and
   `pids`, naming WSL's setting, and asks a local machine for no SSH host key.
@@ -75,6 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `/etc/porelo-host/forge.conf` of a machine with a forge names the adapter Porelo reaches it through,
+  `adapter=forgejo`, and a local installation's forge brings `porelo-adapter-forgejo` as a host's does. Where no
+  `porelo_version` is named, `up` raises that adapter together with Porelo and lets apt remove nothing there, so a
+  standing machine never keeps an adapter its new Porelo cannot use, nor loses the one it has.
 - The move rehearsal's `tasks` step starts its three pi tasks in the project's conversation `rehearsal`, and
   `busy-room` rehearses that conversation's room, since a project has no room of its own on the host.
 - The measuring report no longer carries the reading "developer's own homeserver", and its task step and raising no

@@ -123,6 +123,7 @@ def role_values(channel, features=("filter",), **given):
     defaults = yaml.safe_load((ROOT / "roles/porelo/defaults/main.yml").read_text())
     names = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())
     values = {"porelo_host_distribution": channel, "porelo_local_packages": "", "porelo_host_features": list(features)}
+    values |= yaml.safe_load((ROOT / "playbooks/vars/forge.yml").read_text())
     values["porelo_distribution"] = rendered(defaults["porelo_distribution"], values)
     for key in ("porelo_version", "porelo_host_version", "porelo_planner_version"):
         values[key] = given.get(key, rendered(defaults[key], values))
@@ -176,6 +177,51 @@ def test_the_snapshots_channel_without_versions_installs_its_newest():
     assert {"porelo", "porelo-host", "porelo-planner"} <= newest, installs
     named = [name for names, state in installs for name in names if "=" in name]
     assert not named, "no version may be pinned the inventory did not name"
+
+
+def test_the_forges_adapter_is_raised_in_one_call_with_porelo_and_nothing_goes():
+    """Prevent a standing machine whose porelo is raised beside an old adapter, or whose adapter apt takes off: every
+    push, pull and build reading at its forge would be refused."""
+    installs = program_installs(role_values("snapshots", features=("forge",)))
+    (newest,) = [names for names, state in installs if state == "latest"]
+    assert {"porelo", "porelo-adapter-forgejo"} <= set(newest), installs
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    calls = [
+        t["ansible.builtin.apt"] for t in tasks if "_programs" in str(t.get("ansible.builtin.apt", {}).get("name"))
+    ]
+    assert len(calls) == 2, "the named versions' call and the newest ones'"
+    assert all(call.get("fail_on_autoremove") is True for call in calls), "apt may take off an adapter porelo breaks"
+
+
+@pytest.mark.parametrize(
+    ("features", "given"),
+    [(("matrix",), {}), (("forge",), {"porelo_version": "0.5.1~snapshot.700"})],
+    ids=["no forge", "a named porelo"],
+)
+def test_no_adapter_is_raised_without_a_forge_or_past_a_named_porelo(features, given):
+    """Prevent an adapter newer than the porelo an inventory names, which that porelo refuses."""
+    names = {
+        n for names, state in program_installs(role_values("snapshots", features=features, **given)) for n in names
+    }
+    assert not [name for name in names if name.startswith("porelo-adapter-")], names
+
+
+@pytest.mark.parametrize("installation", ["host", "local"])
+def test_a_forge_brings_its_adapter_on_both_kinds_of_installation(installation):
+    """Prevent a local installation's forge without the adapter that Porelo needs to use a person's token there."""
+    install = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    up = yaml.safe_load((ROOT / "playbooks/up.yml").read_text())
+    with_set_up = [t for t in install if "forge_adapter.yml" in str(t.get("ansible.builtin.include_tasks"))]
+    later = [
+        t
+        for play in up
+        for t in play["tasks"]
+        if t.get("ansible.builtin.include_role", {}).get("tasks_from") == "forge_adapter"
+    ]
+    values = role_values("snapshots", features=("forge",)) | {"porelo_host_installation": installation}
+    values |= {"__porelo_host_changing": ["forge"], "__porelo_host_set_up": False}
+    assert len(with_set_up) == len(later) == 1
+    assert runs(with_set_up[0], values) and runs(later[0], values)
 
 
 def refusals(values):

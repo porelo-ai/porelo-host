@@ -125,9 +125,8 @@ below 1000, stops before anything runs.
   with the porelo-host package, the host settings, the features the inventory lists, and the person's login in the
   group `porelo-people`, as a step of its own that says it takes effect at the person's next login.
 - **`up` leaves out** the SSH server and the SSH policy, the firewall, renaming the machine and its `/etc/hosts` name,
-  the cloud-init setting, every agent package and the forge's build reader, the host card, and the people's part but
-  for the forge-token sudo rule (the forge's two token verbs and `org follow-now` alone), which comes with a local
-  forge.
+  the cloud-init setting, every agent package, the host card, and the people's part but for the forge-token sudo
+  rule (the forge's two token verbs and `org follow-now` alone), which comes with a local forge.
 - **With the Matrix feature**, the person's Matrix port: kept from `/etc/porelo-host/local.json` when it stands, else
   the lowest from 8448 to 8999 that no TCP listener holds on `127.0.0.1`, `::1` or a wildcard (`ss -Hltn`), read
   again right before it is written; none free stops `up`, naming the range. The drop-in

@@ -98,6 +98,29 @@
       register: verify_entry_forge
       changed_when: true
 
+    # Porelo uses a person's token at the forge through this adapter, on a local installation too.
+    - name: Read the forge's adapter, its name in forge.conf and the record of what was added
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          dpkg-query -W -f='${db:Status-Status}\n' porelo-adapter-forgejo
+          grep '^adapter=' /etc/porelo-host/forge.conf
+          cat /var/lib/porelo-host/added/packages
+      register: verify_forge_adapter
+      changed_when: false
+
+    - name: Assert the forge brought its adapter and the installation recorded it
+      ansible.builtin.assert:
+        that:
+          - verify_forge_adapter.stdout_lines[:2] == ['installed', 'adapter=forgejo']
+          - "'porelo-adapter-forgejo' in verify_forge_adapter.stdout_lines[2:]"
+        fail_msg: "got {{ verify_forge_adapter.stdout_lines }}"
+        quiet: true
+
+    - name: Keep the recorded packages with the forge's for after down
+      ansible.builtin.set_fact:
+        verify_added: "{{ verify_forge_adapter.stdout_lines[2:] }}"
+
     - name: Ask as the person what taking Matrix out would do
       ansible.builtin.command:
         argv: [runuser, -u, "{{ verify_person }}", --, /usr/libexec/porelo-host/installation, plan, remove, matrix]
