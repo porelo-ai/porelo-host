@@ -58,6 +58,31 @@ VM pool may take together, from 1 to 100, unset 50.
 - On a host the telemetry's part, 1.5 GiB and one processor, is taken off first; the share is of what is left.
 - Whether 2 and a half are right, and what happens to tasks past them, is "not measured".
 
+## Memory for each person
+
+On a host every person has a fixed bound on what all their logins, daemons and tasks take together, so one person's work
+never takes the memory of another or of the host's services. A person's own computer has none.
+
+- **`porelo_host_people`** says how many people the host is for, a whole number above 0. Unset, `up` works it out: as
+  many as get 4 GiB each, at least one.
+- **How it is divided:** 1 GiB for the system comes off first, then the bounds of the telemetry, the homeserver, the
+  forge and its runner with its jobs, and the VM pool. The rest is shared evenly. A host with `kvm` takes one share more,
+  for the VMs people start through the system's libvirt.
+- **What that gives,** calculated for a machine of exactly that memory with a homeserver, no pool and no number set:
+
+  | Memory | With a forge | Without |
+  |---|---|---|
+  | 8 GiB | too small, 1 person at 1 GiB | 1 person at 4.2 GiB |
+  | 16 GiB | 1 person | 3 people |
+  | 32 GiB | 2 people | 7 people |
+  | 64 GiB | 10 people | 15 people |
+
+- **It is a limit:** a full host makes no further account until the number is raised and `up` ran again. A number below
+  the people already there is refused; one worked out below them is raised to them, and `up` says so.
+- **A machine too small,** with less than 1 GiB for each person, is set up all the same. The check and `up` say that one
+  person's work can end another's there and that tasks may not start.
+- **At the bound** the kernel ends one of that person's processes, nobody else's. Files in `/tmp` lie in memory and count.
+
 ## Slow networks and slow machines
 
 Every time limit of the host is a default times one of four factors, each 1.0 unless the inventory sets it:

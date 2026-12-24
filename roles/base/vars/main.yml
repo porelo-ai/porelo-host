@@ -18,3 +18,10 @@ __base_install_packages: >-
   {{ (base_packages | reject('equalto', 'openssh-server') | list
       if porelo_host_installation == 'local' else base_packages)
      + __base_podman_packages }}
+
+# The accounts the host's services run as, each with the name the memory formula gives its bound.
+__base_service_accounts: >-
+  {{ {forge_account | default('porelo-forge'): 'forge', forge_runner_account | default('porelo-runner'): 'runner',
+      matrix_account | default('porelo-matrix'): 'matrix',
+      telemetry_account | default('porelo-telemetry'): 'telemetry'} }}
+__base_person_gib: "{{ '%.1f' | format(porelo_host_bounds.person_kib / 1048576) }}"

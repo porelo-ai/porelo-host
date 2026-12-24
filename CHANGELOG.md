@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- On a host each person has a fixed memory bound over all their logins, daemons and tasks, and so has each service
+  account, so one person's work cannot take the memory of the others. `porelo_host_people` says how many people the host
+  is for; unset, each gets 4 GiB. The number stands as `people=` in `/etc/porelo-host/forge.conf` (`doc/machines.md`).
 - A host keeps the traces, measures and log lines Porelo's parts send, 7 days (measures 30), under an account of its
   own, and shows them to `porelo-people` on a page nobody can change: the host's card names it as `telemetry` and the
   way to send a person's own data as `otlp`. The collector keeps only listed keys and masks known tokens. It takes

@@ -29,6 +29,32 @@ argument_specs:
         type: int
         default: 3600
         description: How old apt's last good index refresh may be before another is made; 0 refreshes always.
+  bounds:
+    short_description: Divide a host's memory by the check's formula and bound each person, each service and the VMs.
+    options:
+      porelo_host_people:
+        type: int
+        description: >-
+          How many people this host is for, a whole number above 0. Unset, as many as get 4 GiB each, at least one and
+          never fewer than are on the host.
+  bounds_account:
+    short_description: Bound a service's account that was just made, before anything of it starts.
+    options:
+      base_account:
+        type: str
+        required: true
+        description: The service's account.
+      base_account_uid:
+        type: int
+        required: true
+        description: Its uid, which names its slice.
+  down_bounds:
+    short_description: Take a service account's bound away, before the account goes.
+    options:
+      base_account_uid:
+        type: int
+        required: true
+        description: Its uid, which names its slice.
   controllers:
     short_description: Refuse an account without the delegated controllers its container bounds need.
     options:

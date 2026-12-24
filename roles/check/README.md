@@ -9,13 +9,18 @@ This pre-installation check is one of the permitted collection programs; it does
     ssh <machine> python3 - --limits "$(cat limits.json)" --choices '{"kvm": false, "forge": true}' < porelo-host-check
 
 Choices: `installation` (`local` or `host`, unset a host), `person_uid` (a local installation's person's uid), `kvm`,
-`forge`, `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `telemetry` (whether the host's telemetry takes its part, unset no), `share_percent`
+`forge`, `matrix`, `people` (`porelo_host_people`, unset worked out), `forge_memory` and `runner_memory` (their containers' bounds, unset the limits' own), `accounts` (the login of `forge` and `matrix`, whose memory counts wherever it is there), `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `telemetry` (whether the host's telemetry takes its part, unset no), `share_percent`
 (`porelo_host_work_share`, unset the limits' half). Each is optional.
 `--no-network` leaves the `reach_` findings `unknown`. `--time-limits <line>` takes Porelo's limits line, as `up` sends it: its probes and the reachability
 questions wait `services` times their 5 and 10 seconds, a failed connection is tried `retries` times 3 times, `retries` times 2 seconds
 apart (at least once), the one clock spanning all tries, and a held package lock is looked at every `polling` times 2
 seconds; left out, all four are 1.0. `files/limits.json`, in the tarball, holds the limits, for an interface comparing an
 offer before renting too. The form of the answer is in [What a program reads](../../doc/lines.md).
+
+`--bounds` with the same `--choices`, run on the machine itself, answers how its memory is divided: the bound of a person
+(`person_kib`), of all logins together (`user_kib`), of the VMs (`machine_kib`) and of each service account (`services`),
+the number of `people`, the one worked out (`meant`) and the people `there`, whether the bounds hold together (`holds`),
+and who uses more than their new bound (`above`). `base`'s `bounds` writes that answer.
 
 ## What it reads
 
@@ -37,6 +42,8 @@ offer before renting too. The form of the answer is in [What a program reads](..
 | `work_share` | only when asked: a whole number of percent from 1 to 100 |
 | `pool_shape`, `pool_kvm`, `pool_memory`, `jobs` | the pool and the jobs within the host's share |
 | `telemetry` | only with `telemetry`: its part, `limits.json`'s `telemetry`, is at most half of the host's memory; the pool and the jobs share what is left beside it |
+| `people` | only when asked: a whole number above 0, and no fewer than the people already on the host |
+| `people_memory` | a warning alone, where the machine is too small for everybody's memory bound; it stops nothing |
 | `ports` | what binds on the host itself is free, but for what this host's own forge or telemetry holds |
 
 ## What it cannot know

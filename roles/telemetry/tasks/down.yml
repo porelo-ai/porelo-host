@@ -64,6 +64,14 @@
   when: ansible_facts['getent_passwd'][telemetry_account] is not none
   changed_when: true
 
+- name: down | Take the account's bound away
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: down_bounds
+  vars:
+    base_account_uid: "{{ ansible_facts['getent_passwd'][telemetry_account][1] }}"
+  when: ansible_facts['getent_passwd'][telemetry_account] is not none
+
 - name: down | Remove the account and its home
   ansible.builtin.user:
     name: "{{ telemetry_account }}"

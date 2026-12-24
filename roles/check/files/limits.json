@@ -5,6 +5,10 @@
   "host_share_divisor": 2,
   "job": {"least_cpus": 1, "least_memory_mib": 768, "most_cpus": 4, "most_memory_mib": 8192, "automatic_jobs": 2},
   "telemetry": {"cpus": 1, "memory_mib": 1536},
+  "bounds": {
+    "system_mib": 1024, "person_mib": 4096, "least_person_mib": 1024, "account_mib": 256, "vm_mib": 256,
+    "forge_mib": 2048, "runner_mib": 512, "matrix_mib": 1024
+  },
   "disk_free_gib": null,
   "reach": {
     "always": ["fuinorg.jfrog.io:443"],

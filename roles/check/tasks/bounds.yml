@@ -1,0 +1,26 @@
+---
+- name: bounds | Ask how this host's memory is divided
+  ansible.builtin.script:
+    cmd: >-
+      {{ (role_path ~ '/files/porelo-host-check') | quote }}
+      --limits {{ lookup('ansible.builtin.file', role_path ~ '/files/limits.json') | from_json | to_json | quote }}
+      --choices {{ __check_choices | to_json | quote }}
+      --bounds
+    executable: python3
+  register: __check_bounds
+  changed_when: false
+  failed_when: __check_bounds.rc not in [0, 1]
+  check_mode: false
+
+# The check refused it before; people may have come since.
+- name: bounds | Stop on a number of people below those already here
+  ansible.builtin.assert:
+    that: (__check_bounds.stdout | from_json).ok
+    fail_msg: >-
+      porelo_host_people is {{ porelo_host_people | default('unset') }}, and
+      {{ (__check_bounds.stdout | from_json).there }} people are on this host; raise it or leave it unset
+    quiet: true
+
+- name: bounds | Keep the answer for the rest of this run
+  ansible.builtin.set_fact:
+    porelo_host_bounds: "{{ __check_bounds.stdout | from_json }}"  # noqa: var-naming[no-role-prefix]

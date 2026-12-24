@@ -48,12 +48,19 @@ entry of your own.
   telemetry, `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.
 - **`OMP_NUM_THREADS`** defaults to a job's CPU quota.
 
+- **Each person, each service account and the VMs** have a memory bound of their own, written as
+  `50-porelo-host.conf` for their systemd slices and worked out anew by every `up`; see
+  [Memory for each person](machines.md#memory-for-each-person). `down` takes them away; a feature taken out alone leaves
+  the people's bound until the next `up`.
+
 What `up` refuses or notes:
 
 - **Jobs above the share.** Before writing the runner's configuration, `up` refuses jobs that, with the VM pool, would
   take more than that share: capacity × CPUs per job above its part of the processors, or capacity × memory per job
   plus the pool's memory above its part of `MemTotal`, naming both sides and the setting.
 - **A share above 50.** `up` writes a note that the host's own work keeps less than half.
+- **Too few people.** The check refuses `porelo_host_people` below the people on the host.
+- **Memory in use above a new bound.** `up` names the people whose processes the lower bound will end.
 - **A share outside 1 to 100.** The check refuses it before anything is installed.
 - **Missing controllers.** `up` refuses Porelo's account, and the forge's two accounts where it runs, if their user
   managers lack any of `cpu`, `memory` and `pids`, naming the account and every missing controller.

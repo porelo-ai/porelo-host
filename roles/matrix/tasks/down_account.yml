@@ -74,6 +74,14 @@
   register: __matrix_down_cleanup
   changed_when: __matrix_down_cleanup.stdout == 'yes'
 
+- name: down_account | Take the bound of the homeserver's account away
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: down_bounds
+  vars:
+    base_account_uid: "{{ ansible_facts['getent_passwd'][matrix_account][1] }}"
+  when: ansible_facts['getent_passwd'][matrix_account] is not none
+
 - name: down_account | Remove the homeserver's account and its home
   ansible.builtin.user:
     name: "{{ matrix_account }}"

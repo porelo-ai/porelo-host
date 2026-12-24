@@ -83,7 +83,7 @@
 - name: organization | Name the host to the helper when no forge runs
   ansible.builtin.copy:
     dest: /etc/porelo-host/forge.conf
-    content: "host={{ porelo_host_name }}\naccount=\n"
+    content: "host={{ porelo_host_name }}\naccount=\npeople={{ porelo_host_bounds.people }}\n"
     owner: root
     group: root
     mode: "0644"

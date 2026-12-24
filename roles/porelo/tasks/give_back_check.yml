@@ -6,7 +6,7 @@
 # it while the host goes down; a refusal or a failed hold takes that hold back, since the host then stays up.
 - name: give_back_check | Check central work and people before changing the host
   block: &host_teardown_checks
-    # Asked afresh, since the follow's last answer may predate a merge; giving the host back anyway skips this.
+    # Asked afresh, since the follow's last answer may predate a merge.
     - name: give_back_check | Stop while any project's work on the host's forge is not at its central forge
       ansible.builtin.include_tasks: central_work.yml
 

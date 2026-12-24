@@ -25,6 +25,9 @@
       git_port={{ forge_git_port }}
       account={{ forge_account }}
       adapter={{ __porelo_host_forge_adapter }}
+      {% if porelo_host_installation | default('host') == 'host' %}
+      people={{ porelo_host_bounds.people }}
+      {% endif %}
     owner: root
     group: root
     mode: "0644"

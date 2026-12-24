@@ -6,6 +6,15 @@
     create_home: true
   register: __matrix_user
 
+- name: Bound the homeserver account's memory before anything runs in it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: bounds_account
+  vars:
+    base_account: "{{ matrix_account }}"
+    base_account_uid: "{{ __matrix_user.uid }}"
+  when: porelo_host_installation | default('host') == 'host' and not ansible_check_mode
+
 - name: Give the homeserver's account its linger
   ansible.builtin.command:
     cmd: "loginctl enable-linger {{ matrix_account }}"

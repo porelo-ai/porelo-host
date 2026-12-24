@@ -1,0 +1,7 @@
+---
+# After the account's processes ended and before it goes: its number may be given to a person later.
+- name: down_bounds | Take a service account's bound away
+  ansible.builtin.file:
+    path: "/etc/systemd/system/user-{{ base_account_uid }}.slice.d"
+    state: absent
+  notify: Reload systemd for the memory bounds

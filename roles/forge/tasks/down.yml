@@ -96,6 +96,17 @@
   register: __forge_down
   changed_when: __forge_down.stdout == 'yes'
 
+- name: down | Take the bounds of the forge's accounts away
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: down_bounds
+  vars:
+    base_account_uid: "{{ __forge_bound_account.stdout.split(':')[2] }}"
+  loop: "{{ __forge_down_accounts.results | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    loop_var: __forge_bound_account
+    label: "{{ __forge_bound_account.item }}"
+
 # A host given back keeps no account of the forge, so a later up on the same machine starts from none.
 - name: down | Remove the forge's accounts and their homes
   ansible.builtin.user:

@@ -35,6 +35,25 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local.yml"
   when: porelo_host_installation == 'local'
 
+# The file alone, and its folder only when nothing else lies there: a drop-in of the admin's own stays.
+- name: down | Take the bounds of the people, root and the virtual machines away
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d/50-porelo-host.conf"
+    state: absent
+  loop: &base_shared_slices [user-.slice, user-0.slice, user.slice, machine.slice]
+  register: __base_bounds_removed
+  notify: Reload systemd for the memory bounds
+
+- name: down | Remove their folders where nothing else lies there
+  ansible.builtin.command:
+    argv: [rmdir, --ignore-fail-on-non-empty, "/etc/systemd/system/{{ item }}.d"]
+    removes: "/etc/systemd/system/{{ item }}.d"
+  loop: *base_shared_slices
+  changed_when: false
+
+- name: down | Lift the bounds at once
+  ansible.builtin.meta: flush_handlers
+
 # Last: a way back that stopped before its end is run again from them.
 - name: down | Remove the settings kept for the installation's root entry
   ansible.builtin.file:

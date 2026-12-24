@@ -84,8 +84,8 @@ def tasks(path):
 
 
 def test_up_hands_the_setting_to_the_check_and_both_budgets():
-    check = tasks("roles/check/tasks/main.yml")[0]
-    assert "porelo_host_work_share" in check["vars"]["__check_choices"]["share_percent"]
+    choices = yaml.safe_load((ROOT / "roles/check/vars/main.yml").read_text())["__check_choices"]
+    assert "porelo_host_work_share" in choices["share_percent"]
     capacity = (ROOT / "roles/forge/tasks/capacity.yml").read_text()
     assert 'share_percent: "{{ porelo_host_work_share' in capacity
     assert "porelo_host_work_share" in capacity.split("Stop when the runner's jobs")[1]
@@ -166,7 +166,7 @@ def test_the_telemetrys_part_is_off_the_host_before_the_share():
     module.check_budgets(findings, LIMITS, choices, 4, 8 * 1024 * 1024)
     row = next(row for row in findings.rows if row["id"] == "pool_memory")
     assert row["state"] == "fail" and f"{part['memory_mib']} MiB" in json.dumps(row)
-    for path in ("roles/forge/tasks/capacity.yml", "roles/vm_pool/tasks/memory.yml", "roles/check/tasks/main.yml"):
+    for path in ("roles/forge/tasks/capacity.yml", "roles/vm_pool/tasks/memory.yml", "roles/check/vars/main.yml"):
         assert "__porelo_host_telemetry | default(false) | bool" in (ROOT / path).read_text(), path
 
 

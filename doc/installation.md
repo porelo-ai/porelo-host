@@ -100,7 +100,7 @@ set-up is `host up`'s.
 `up` keeps the settings its inventory gave in `/etc/porelo-host/inventory.json`, `root:root 0644`, one JSON object of
 the variables it names one by one: `porelo_host_installation`, `porelo_host_name`, `porelo_host_person`,
 `porelo_host_distribution`, `porelo_host_version`, `porelo_version`, `porelo_local_packages`, `porelo_host_vm_pool`,
-the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`,
+`porelo_host_people`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`,
 each only where the inventory set it; it holds no secret, since an inventory holds none. The root entry starts each
 action from it, setting `porelo_host_features` itself and, with the set-up, `porelo_host_person`, so a host's name and
 settings and a local installation's person stay as they were set; it refuses the file when it holds any other key.
@@ -253,7 +253,7 @@ other program reads. A removal leaves that and says so in a `note` line.
 | `porelo_host_vm_pool` | `systems` from `ubuntu` and `fedora`, each at most once, `accounts` 1 to 8 | only with `vm-pool` |
 
 - **Every other variable stays as version 2 reads it**: `porelo_host_distribution`, `porelo_host_version` and
-  `porelo_version`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and
+  `porelo_version`, `porelo_host_people`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and
   `forge_job_memory`, read only where `porelo_host_features` lists `forge`. No version but 3 is read.
 - **Version 2's switches are gone**: `porelo_host_forge`, `porelo_host_kvm` and `porelo_host_room` stop the run by
   name, as `porelo_host_vm_pool` does without `vm-pool`.

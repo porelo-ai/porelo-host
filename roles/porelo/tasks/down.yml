@@ -27,6 +27,30 @@
     - /var/lib/private/porelo-host-org-fetch
   register: __porelo_follow_removed
 
+# What the follow keeps while people wait for a place: sshd forgets the file before the text it names goes. The text
+# alone is what a run left whose reload failed.
+- name: down | Read whether the text for people who wait is here
+  ansible.builtin.stat:
+    path: /etc/porelo-host/waiting-banner
+  register: __porelo_waiting
+
+- name: down | Remove sshd's settings for the people who wait
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/20-porelo-host-waiting.conf
+    state: absent
+  register: __porelo_waiting_settings
+
+- name: down | Have sshd forget them
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded
+  when: __porelo_waiting_settings is changed or __porelo_waiting.stat.exists
+
+- name: down | Remove the text those people read
+  ansible.builtin.file:
+    path: /etc/porelo-host/waiting-banner
+    state: absent
+
 - name: down | Forget the follow's units
   ansible.builtin.systemd_service:
     daemon_reload: true

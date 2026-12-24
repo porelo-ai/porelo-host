@@ -7,6 +7,7 @@ the two cannot differ. Python's standard library alone, as Ansible is not there 
     python3 - --limits JSON --choices JSON      < porelo-host-check
     porelo-host-check [--limits-file FILE] --choices JSON
     porelo-host-check --fit JSON                the jobs a host of these sizes carries, as forge's capacity takes them
+    porelo-host-check --bounds --choices JSON   the memory each person and service may take, as base's bounds writes it
 
 Answers one JSON object: exit 0 when nothing fails, 1 when something does, 2 when the check itself could not run.
 """
@@ -111,6 +112,78 @@ def fit(request, limits):
     }
 
 
+def pool_kib_of(pool, limits):
+    """What a VM pool's VMs take: their memory alone, and with what each needs beside it."""
+    count = len(pool.get("systems", [])) * pool.get("accounts", 0) if pool else 0
+    memory = pool.get("memory", 1536) if pool else 0
+    return count * memory * 1024, count * (memory + limits["bounds"]["vm_mib"]) * 1024
+
+
+def people_valid(people):
+    """The number of people as porelo_host_people takes it: unset, or a whole number above 0."""
+    return people is None or (type(people) is int and people > 0)
+
+
+def fit_of(limits, choices, cpus, kib, pool_kib):
+    """What fit answers for these choices on a host of these sizes."""
+    return fit(
+        {
+            "host_cpus": cpus,
+            "host_kib": kib,
+            "pool_kib": pool_kib,
+            "capacity": choices.get("jobs"),
+            "job_cpus": choices.get("job_cpus"),
+            "job_memory": choices.get("job_memory"),
+            "share_percent": choices.get("share_percent"),
+            "telemetry": bool(choices.get("telemetry")),
+        },
+        limits,
+    )
+
+
+def bounds(limits, choices, cpus, kib, there):
+    """How a host's memory is divided: each service's bound and the system's part come off first, the VMs' too, and
+    the rest is shared evenly by the people the host is for. KVM takes one share more, for the VMs people start."""
+    own = {name: size * 1024 for name, size in limits["bounds"].items()}
+    pool_kib, machines = pool_kib_of(choices.get("pool"), limits)
+    services = {}
+    if choices.get("telemetry"):
+        services["telemetry"] = limits["telemetry"]["memory_mib"] * 1024 + own["account_mib"]
+    if choices.get("matrix"):
+        services["matrix"] = own["matrix_mib"]
+    if choices.get("forge"):
+        jobs = fit_of(limits, choices, cpus, kib, pool_kib)
+        # A container's bound as the forge's role writes it, where the inventory changes it.
+        forge, runner = (job_kib(choices.get(name) or "") for name in ("forge_memory", "runner_memory"))
+        services["forge"] = (forge or own["forge_mib"]) + own["account_mib"]
+        services["runner"] = (runner or own["runner_mib"]) + own["account_mib"] + jobs["capacity"] * jobs["job_kib"]
+    rest = kib - own["system_mib"] - sum(services.values()) - machines
+    beside = 1 if choices.get("kvm") else 0
+    meant = max(1, rest // own["person_mib"] - beside)
+    asked = choices.get("people")
+    people = max(meant, there) if asked is None else asked
+    share = rest // (people + beside)
+    person = max(own["least_person_mib"], share)
+    machines += beside * person
+    return {
+        "ok": people >= there,
+        "holds": person == share,
+        "people": people,
+        "meant": meant,
+        "there": there,
+        "person_kib": person,
+        # Every login, the service accounts' and root's among them; root's gets half of the system's part.
+        "user_kib": max(kib - own["system_mib"] // 2 - machines, person),
+        "machine_kib": machines,
+        "services": services,
+    }
+
+
+def gib(kib):
+    """A size for people."""
+    return f"{kib / 1024**2:.1f} GiB"
+
+
 def factors(line):
     """The four factors of Porelo's limits line; a name left out is 1.0, and anything Porelo refuses is refused."""
     found = dict.fromkeys(FACTOR_NAMES, 1.0)
@@ -213,6 +286,31 @@ class Machine:
         host, port = target.rsplit(":", 1)
         with socket.create_connection((host.strip("[]"), int(port)), timeout=self.probe_seconds()):
             return True
+
+    def people(self):
+        """The login and uid of each person of the host, as the organization's follow counts them: a record whose
+        account is there, a locked and a pending one too, until the account is purged."""
+        try:
+            names = os.listdir(self.path("/etc/porelo-host/people"))
+        except FileNotFoundError:
+            return {}
+        recorded = {name[: -len(".conf")] for name in names if name.endswith(".conf") and not name.startswith(".")}
+        rows = (line.split(":") for line in (self.read("/etc/passwd") or "").splitlines())
+        return {row[0]: int(row[2]) for row in rows if len(row) == 7 and row[0] in recorded}
+
+    def standing(self, choices):
+        """The choices with each service whose account is here: one an inventory leaves out runs on and keeps its
+        memory."""
+        here = {line.split(":")[0] for line in (self.read("/etc/passwd") or "").splitlines()}
+        return choices | {name: True for name, login in (choices.get("accounts") or {}).items() if login in here}
+
+    def in_use(self, uid):
+        """The KiB an account holds that the kernel cannot give back without ending something: no file's pages, but
+        those of files in memory; 0 for an account with nothing running."""
+        below = f"/sys/fs/cgroup/user.slice/user-{uid}.slice/"
+        stat = dict(re.findall(r"(?m)^(\w+) ([0-9]+)$", self.read(below + "memory.stat") or ""))
+        files = int(stat.get("file", 0)) - int(stat.get("shmem", 0))
+        return max(0, int(self.read(below + "memory.current") or 0) - files) // 1024
 
     def has(self, name):
         """Whether a file of the machine is there."""
@@ -623,19 +721,7 @@ def check_budgets(findings, limits, choices, cpus, kib):
         )
     if not choices.get("forge") or not cpus or not kib:
         return
-    answer = fit(
-        {
-            "host_cpus": cpus,
-            "host_kib": kib,
-            "pool_kib": pool_kib,
-            "capacity": choices.get("jobs"),
-            "job_cpus": choices.get("job_cpus"),
-            "job_memory": choices.get("job_memory"),
-            "share_percent": percent,
-            "telemetry": telemetry,
-        },
-        limits,
-    )
+    answer = fit_of(limits, choices, cpus, kib, pool_kib)
     findings.check(
         "jobs",
         answer["ok"],
@@ -643,6 +729,53 @@ def check_budgets(findings, limits, choices, cpus, kib):
         f"within {answer['share_cpus']} CPUs and {answer['share_kib'] - answer['pool_kib']} KiB{part}",
         "Ask for fewer or smaller jobs, or take a larger machine.",
     )
+
+
+def check_people(machine, findings, limits, choices, cpus, kib):
+    """The number of people a host is for, and whether its memory holds everybody's bound; a local installation has
+    none of it."""
+    asked = choices.get("people")
+    if not people_valid(asked):
+        findings.add(
+            "people", "fail", asked, None, "a whole number above 0", "Set porelo_host_people so, or leave it unset."
+        )
+        return
+    if choices.get("installation") == "local" or not cpus or not kib:
+        return
+    answer = bounds(limits, machine.standing(choices), cpus, kib, len(machine.people()))
+    if asked is not None:
+        findings.check(
+            "people",
+            answer["ok"],
+            asked,
+            f"at least the {answer['there']} people on this host" if answer["there"] else "a whole number above 0",
+            "Raise porelo_host_people, or leave it unset.",
+        )
+    if not answer["holds"]:
+        findings.add(
+            "people_memory",
+            "warn",
+            gib(kib),
+            None,
+            f"{gib(limits['bounds']['least_person_mib'] * 1024)} for each of {answer['people']} people beside the"
+            " host's services",
+            "This machine is too small to keep people's memory apart: one person's work can end another's, and tasks"
+            f" may not start. Take a larger machine{'' if asked is None else ', fewer people'} or fewer features.",
+        )
+
+
+def bounds_of(machine, limits, choices):
+    """The answer of --bounds on this machine: the division, and whose memory in use is above their new bound."""
+    if choices.get("installation") == "local" or not people_valid(choices.get("people")):
+        raise ValueError("bounds are a host's, for a whole number of people above 0")
+    cpus, kib = sizes(machine, Findings())
+    if not cpus or not kib:
+        raise ValueError("the machine names no processor or no memory")
+    people = machine.people()
+    answer = bounds(limits, machine.standing(choices), cpus, kib, len(people))
+    used = {login: machine.in_use(uid) for login, uid in sorted(people.items())}
+    above = [{"login": login, "kib": size} for login, size in used.items() if size > answer["person_kib"]]
+    return {"v": VERSION, **answer, "above": above}
 
 
 def check_ports(machine, findings, choices):
@@ -684,6 +817,7 @@ def run(machine, limits, choices, wait_packages=0):
         lambda: check_reach(machine, findings, limits, choices),
         lambda: check_disk(machine, findings, limits),
         lambda: check_budgets(findings, limits, choices, cpus, kib),
+        lambda: check_people(machine, findings, limits, choices, cpus, kib),
         lambda: check_ports(machine, findings, choices),
     )
     complete = True
@@ -711,6 +845,7 @@ def answer_from_arguments():
     parser.add_argument("--limits-file")
     parser.add_argument("--choices", default="{}")
     parser.add_argument("--fit")
+    parser.add_argument("--bounds", action="store_true")
     parser.add_argument("--root", default="")
     parser.add_argument("--no-network", action="store_true")
     parser.add_argument("--wait-packages", type=int, default=0)
@@ -724,6 +859,8 @@ def answer_from_arguments():
             limits = json.load(stream)
     if arguments.fit:
         answer = fit(json.loads(arguments.fit), limits)
+    elif arguments.bounds:
+        answer = bounds_of(Machine(arguments.root, False), limits, json.loads(arguments.choices))
     else:
         machine = Machine(arguments.root, not arguments.no_network, factors(arguments.time_limits))
         answer = run(machine, limits, json.loads(arguments.choices), arguments.wait_packages)

@@ -1,0 +1,93 @@
+---
+# A fixed bound for each person, all their logins, daemons and tasks together, so nobody takes the memory of the others
+# or of the host's services. One formula, the check's, and one file name: systemd lets the drop-in of the more exact
+# slice win over an equally named one of a prefix. A person's slice is not ended as a whole: the kernel ends one process
+# in it, so Porelo can spare its daemon there.
+- name: bounds | Divide this host's memory
+  ansible.builtin.include_role:
+    name: porelo.host.check
+    tasks_from: bounds
+
+- name: bounds | Say that this machine is too small to keep people's memory apart
+  ansible.builtin.debug:
+    msg: >-
+      this machine is too small to keep people's memory apart: each of {{ porelo_host_bounds.people }} may take
+      {{ __base_person_gib }} GiB, so one person's work can end another's, and tasks may not start
+  when: not porelo_host_bounds.holds
+  tags: [porelo_host_note]
+
+- name: bounds | Say that more people are here than this machine is meant for
+  ansible.builtin.debug:
+    msg: >-
+      {{ porelo_host_bounds.there }} people are on this host, whose memory is meant for {{ porelo_host_bounds.meant }};
+      each may now take {{ __base_person_gib }} GiB, and nobody further gets an account
+  when: porelo_host_people is not defined and porelo_host_bounds.there > porelo_host_bounds.meant
+  tags: [porelo_host_note]
+
+- name: bounds | Name the people who use more than they may from now on
+  ansible.builtin.debug:
+    msg: >-
+      {{ porelo_host_bounds.above | map(attribute='login') | join(', ') }} use more memory than the
+      {{ __base_person_gib }} GiB each person may take from now on: the system ends some of their processes
+  when: porelo_host_bounds.above | length > 0
+  tags: [porelo_host_note]
+
+- name: bounds | Read which service accounts are here
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ item }}"]
+  loop: "{{ __base_service_accounts.keys() }}"
+  register: __base_services_here
+  changed_when: false
+  failed_when: __base_services_here.rc not in [0, 2]
+  check_mode: false
+
+# Also of a service this run does not touch: without its own it would fall under a person's at the reload below.
+- name: bounds | Bound each service account that is here
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/slice.yml"
+  vars:
+    __base_slice:
+      name: "user-{{ item.stdout.split(':')[2] }}.slice"
+      max: "{{ porelo_host_bounds.services[__base_service_accounts[item.item]] }}K"
+  loop: "{{ __base_services_here.results | selectattr('rc', 'equalto', 0) }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: __base_service_accounts[item.item] in porelo_host_bounds.services
+
+- name: bounds | Bound root's own login, the people's, and all of them together
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/slice.yml"
+  loop:
+    - {name: user-0.slice, max: infinity, swap: infinity}
+    - {name: user.slice, max: "{{ porelo_host_bounds.user_kib }}K"}
+    - {name: user-.slice, max: "{{ porelo_host_bounds.person_kib }}K", swap: 0}
+  loop_control:
+    loop_var: __base_slice
+    label: "{{ __base_slice.name }}"
+
+- name: bounds | Bound the virtual machines, where this host makes any
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/slice.yml"
+  vars:
+    __base_slice: {name: machine.slice, max: "{{ porelo_host_bounds.machine_kib }}K"}
+  when: porelo_host_bounds.machine_kib > 0
+
+- name: bounds | Leave virtual machines alone, where this host makes none
+  ansible.builtin.file:
+    path: /etc/systemd/system/machine.slice.d/50-porelo-host.conf
+    state: absent
+  notify: Reload systemd for the memory bounds
+  when: porelo_host_bounds.machine_kib == 0
+
+# Only in a file that stands: a set-up writes it whole later, and without its other lines nothing can read it.
+- name: bounds | Read whether the host's helpers have their settings
+  ansible.builtin.stat:
+    path: /etc/porelo-host/forge.conf
+  register: __base_forge_conf
+
+- name: bounds | Name the number of people to the host's helpers
+  ansible.builtin.lineinfile:
+    path: /etc/porelo-host/forge.conf
+    regexp: '^people='
+    line: "people={{ porelo_host_bounds.people }}"
+  when: __base_forge_conf.stat.exists
+
+- name: bounds | Put the bounds into force
+  ansible.builtin.meta: flush_handlers

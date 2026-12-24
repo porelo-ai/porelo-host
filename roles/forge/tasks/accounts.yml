@@ -9,6 +9,19 @@
   loop: ["{{ forge_account }}", "{{ forge_runner_account }}"]
   register: __forge_users
 
+- name: accounts | Bound each account's memory before anything runs in it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: bounds_account
+  vars:
+    base_account: "{{ __forge_bound_account.name }}"
+    base_account_uid: "{{ __forge_bound_account.uid }}"
+  loop: "{{ __forge_users.results }}"
+  loop_control:
+    loop_var: __forge_bound_account
+    label: "{{ __forge_bound_account.name }}"
+  when: porelo_host_installation | default('host') == 'host' and not ansible_check_mode
+
 - name: accounts | Give each its linger
   ansible.builtin.command:
     cmd: loginctl enable-linger {{ item }}

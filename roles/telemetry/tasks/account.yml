@@ -7,6 +7,15 @@
     create_home: true
   register: __telemetry_user
 
+- name: account | Bound its memory before anything runs in it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: bounds_account
+  vars:
+    base_account: "{{ telemetry_account }}"
+    base_account_uid: "{{ __telemetry_user.uid }}"
+  when: porelo_host_installation | default('host') == 'host' and not ansible_check_mode
+
 - name: account | Give it its linger
   ansible.builtin.command:
     cmd: loginctl enable-linger {{ telemetry_account }}

@@ -1,0 +1,6 @@
+{{ ansible_managed | comment }}
+[Slice]
+MemoryMax={{ __base_slice.max }}
+{% if __base_slice.swap is defined %}
+MemorySwapMax={{ __base_slice.swap }}
+{% endif %}

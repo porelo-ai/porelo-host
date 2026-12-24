@@ -22,7 +22,7 @@
   vars:
     __porelo_host_kept: >-
       {{ query('ansible.builtin.varnames',
-               '^(porelo_host_(installation|name|person|distribution|version|vm_pool|work_share|certificate_days'
+               '^(porelo_host_(installation|name|person|distribution|version|vm_pool|work_share|people|certificate_days'
                ~ '|lent_token_days|limits_[a-z_]+)|porelo_version|porelo_local_packages'
                ~ '|forge_(runner_capacity|job_cpus|job_memory))$')
          | reject('equalto', 'porelo_host_name' if porelo_host_installation == 'local' else '')
