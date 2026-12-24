@@ -21,7 +21,8 @@ and then `http://127.0.0.1:3310/`. It opens on the first of four dashboards, lin
 - **Where the time goes**: calls and their times, by service, outside service and route, and for each part of Porelo.
 - **Errors and limits**: what failed, who answered 429, and how many calls are left before a service's limit.
 - **The slowest calls**: the 20 slowest kinds of call of the last hour and the last day; a row leads to its 20 longest
-  traces.
+  traces. Calls that stay open by design, such as watching for news, are left out by their names, never by their length,
+  so a call that hangs is shown. The names stand once, in the dashboard's constant `no_wait`.
 - **One trace**: a trace by its id with the log lines of all parts, by time; a log line's trace id leads here too.
 
 ### On a developer's own machine

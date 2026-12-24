@@ -6,6 +6,7 @@ usage: telemetry_proof.py <role's files> <intake> <page>   each a Unix socket's 
 """
 
 import http.client
+import itertools
 import json
 import os
 import re
@@ -25,6 +26,9 @@ SHORT = f"short-{os.urandom(4).hex()}"
 CALL = 'GET /invented/{plan} "quoted" & more'
 # Minutes, since a store may leave a call out that began long before it arrived.
 LONGEST, OTHERS = 240.0, 200.0
+# Calls that stay open by design, which the slowest calls leave out, and one of the same name that a part may be slow in.
+WAITING = ((OWN, "TaskControl/Watch"), ("porelod", "pasta"))
+ORDINARY = (OWN, "pasta")
 # What each question of a panel must answer for this run's own data: 10 calls of 0.3 s, all of them answered 429.
 SENT = {
     "Failures and limits by target": {"A": 10, "B": 1, "C": 10, "D": 1, "E": 10, "F": 90},
@@ -170,10 +174,13 @@ def send_token(name, token, trace):
 
 
 def send_slow_calls():
-    """One call that took longest, sent first, and more of nearly its length than a table shows."""
+    """One call that took longest, sent first, more of nearly its length than a table shows, and calls that wait."""
     for seconds in (LONGEST, *[OTHERS] * 40):
         slow = span(os.urandom(16).hex(), CALL, seconds)
         post("traces", {"resourceSpans": [{"resource": resource(OWN), "scopeSpans": [{"spans": [slow]}]}]})
+    for service, name in (*WAITING, ORDINARY):
+        long = span(os.urandom(16).hex(), name, OTHERS if (service, name) == ORDINARY else LONGEST * 2)
+        post("traces", {"resourceSpans": [{"resource": resource(service), "scopeSpans": [{"spans": [long]}]}]})
 
 
 def send_short_processes():
@@ -209,7 +216,10 @@ def panels():
             faults.append(f"the page has no dashboard {file.stem}: {status} {said[:200]}")
             continue
         dashboard = json.loads(said)["dashboard"]
+        constants = [v for v in dashboard.get("templating", {}).get("list", []) if v["type"] == "constant"]
         for panel in dashboard["panels"]:
+            for target, constant in itertools.product(panel.get("targets", []), constants):
+                target["query"] = target["query"].replace(f"${constant['name']}", constant["query"])
             if panel["type"] != "row":
                 yield dashboard["title"], panel
 
@@ -264,6 +274,10 @@ def wrong(title, panel, trace):
             got = numbers(frames, *([OWN, CALL] if "$call" not in target["query"] else []))
             if not got or max(got) != LONGEST:
                 said[ref] = f"the longest took {LONGEST} s, reads {got}"
+            if "$call" not in target["query"]:
+                waits = [names for names in WAITING if numbers(frames, *names)]
+                if waits or not numbers(frames, *ORDINARY):
+                    said[ref] = f"calls that wait are in it: {waits}; {ORDINARY}, which does not wait, reads {numbers(frames, *ORDINARY)}"
         elif kind == "loki" and f"{OWN}: an invented line" not in json.dumps(frames):
             said[ref] = f"the log line does not name its part: {json.dumps(frames)[:300]}"
     return said

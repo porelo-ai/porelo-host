@@ -71,6 +71,20 @@
         },
         "options": [],
         "hide": 0
+      },
+      {
+        "name": "no_wait",
+        "label": "Calls that do not wait",
+        "description": "Leaves out the calls that stay open by design: what watches, follows or polls. In this form alone: Tempo loses whole services when the same is written as one negation.",
+        "type": "constant",
+        "query": "name !~ `TaskControl/(Watch|Tail)|Projects/WatchProjects|Gate/WatchPullRequests|Egress/Prompts|Messaging/Talk|Vault/Authorizations|(GET )?/projects/[{]project[}]/events|(GET )?/plans/events|GET /_matrix/client/v3/sync` && (resource.service.name !~ `porelo-transport-.+` || name != `poll`) && (resource.service.name != `porelod` || name != `pasta`) && (resource.service.name != `porelo-window` || name != `watch`)",
+        "current": {
+          "text": "name !~ `TaskControl/(Watch|Tail)|Projects/WatchProjects|Gate/WatchPullRequests|Egress/Prompts|Messaging/Talk|Vault/Authorizations|(GET )?/projects/[{]project[}]/events|(GET )?/plans/events|GET /_matrix/client/v3/sync` && (resource.service.name !~ `porelo-transport-.+` || name != `poll`) && (resource.service.name != `porelod` || name != `pasta`) && (resource.service.name != `porelo-window` || name != `watch`)",
+          "value": "name !~ `TaskControl/(Watch|Tail)|Projects/WatchProjects|Gate/WatchPullRequests|Egress/Prompts|Messaging/Talk|Vault/Authorizations|(GET )?/projects/[{]project[}]/events|(GET )?/plans/events|GET /_matrix/client/v3/sync` && (resource.service.name !~ `porelo-transport-.+` || name != `poll`) && (resource.service.name != `porelod` || name != `pasta`) && (resource.service.name != `porelo-window` || name != `watch`)"
+        },
+        "options": [],
+        "hide": 2,
+        "skipUrlSync": true
       }
     ]
   },
@@ -84,8 +98,8 @@
         "y": 0
       },
       "type": "table",
-      "title": "The last hour",
-      "description": "The 20 slowest kinds of call, each with its longest. A click on a row lists its longest traces below.",
+      "title": "The last hour, without calls that wait by design",
+      "description": "The 20 slowest kinds of call, each with its longest, without those that stay open by design, such as watching for news. A click on a row lists its longest traces below.",
       "datasource": {
         "type": "tempo",
         "uid": "traces"
@@ -100,7 +114,7 @@
             "uid": "traces"
           },
           "queryType": "traceql",
-          "query": "{} | max_over_time(duration) by (resource.service.name, name) | topk(20)",
+          "query": "{$no_wait} | max_over_time(duration) by (resource.service.name, name) | topk(20)",
           "metricsQueryType": "instant",
           "tableType": "traces",
           "filters": [],
@@ -283,8 +297,8 @@
         "y": 0
       },
       "type": "table",
-      "title": "The last day",
-      "description": "The 20 slowest kinds of call, each with its longest. A click on a row lists its longest traces below.",
+      "title": "The last day, without calls that wait by design",
+      "description": "The 20 slowest kinds of call, each with its longest, without those that stay open by design, such as watching for news. A click on a row lists its longest traces below.",
       "datasource": {
         "type": "tempo",
         "uid": "traces"
@@ -299,7 +313,7 @@
             "uid": "traces"
           },
           "queryType": "traceql",
-          "query": "{} | max_over_time(duration) by (resource.service.name, name) | topk(20)",
+          "query": "{$no_wait} | max_over_time(duration) by (resource.service.name, name) | topk(20)",
           "metricsQueryType": "instant",
           "tableType": "traces",
           "filters": [],
