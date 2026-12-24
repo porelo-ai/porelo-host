@@ -29,6 +29,15 @@ LONGEST, OTHERS = 240.0, 200.0
 # Calls that stay open by design, which the slowest calls leave out, and one of the same name that a part may be slow in.
 WAITING = ((OWN, "TaskControl/Watch"), ("porelod", "pasta"))
 ORDINARY = (OWN, "pasta")
+# What a reader of the page must not be able to save, each refused with 403, and a history of questions, which is off.
+WRITES = {
+    "/api/dashboards/db": {"dashboard": {"title": OWN}, "overwrite": True},
+    "/api/folders": {"title": OWN},
+    "/api/datasources": {"name": OWN, "type": "loki", "access": "proxy", "url": "http://127.0.0.1:1"},
+    "/api/annotations": {"text": OWN},
+    "/api/datasources/uid/traces/correlations": {"targetUID": "logs", "label": OWN, "type": "query", "config": {"field": "x", "target": {}}},
+}
+HISTORY = {"datasourceUid": "traces", "queries": [{"refId": "A"}]}
 # What each question of a panel must answer for this run's own data: 10 calls of 0.3 s, all of them answered 429.
 SENT = {
     "Failures and limits by target": {"A": 10, "B": 1, "C": 10, "D": 1, "E": 10, "F": 90},
@@ -308,6 +317,17 @@ def judge(trace, planted):
         said = wrong(title, panel, trace)
         if said:
             seen.append(f"{title} / {panel['title']}: {said}")
+    # A call's link to another trace leads to this page, which sends a reader without the right home.
+    status, said = call(PAGE, "GET", "/explore")
+    if status != 200:
+        seen.append(f"a reader does not reach the page a link between traces opens: {status} {said[:200]}")
+    for path, body in WRITES.items():
+        status, said = call(PAGE, "POST", path, body)
+        if status != 403:
+            seen.append(f"a reader's write to {path} is not refused with 403: {status} {said[:200]}")
+    status, said = call(PAGE, "POST", "/api/query-history", HISTORY)
+    if status < 400:
+        seen.append(f"the page keeps a history of a reader's questions: {status} {said[:200]}")
     if number < 20:
         seen.append(f"only {number} panels were asked")
     return seen, number

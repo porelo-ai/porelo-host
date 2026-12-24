@@ -23,7 +23,8 @@ and then `http://127.0.0.1:3310/`. It opens on the first of four dashboards, lin
 - **The slowest calls**: the 20 slowest kinds of call of the last hour and the last day; a row leads to its 20 longest
   traces. Calls that stay open by design, such as watching for news, are left out by their names, never by their length,
   so a call that hangs is shown. The names stand once, in the dashboard's constant `no_wait`.
-- **One trace**: a trace by its id with the log lines of all parts, by time; a log line's trace id leads here too.
+- **One trace**: a trace by its id with the log lines of all parts, by time; a log line's trace id leads here too. A chain
+  sign on a call opens the trace it waited for, in Grafana's *Explore*.
 
 ### On a developer's own machine
 
