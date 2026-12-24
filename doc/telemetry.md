@@ -78,6 +78,8 @@ once a minute.
   the cache back when one of them needs the room.
 - **The programs' own files** are a good half of that and are read from the disk after a reboot. So no container is held
   close to its own need: with 384 MiB Grafana read its files again without an end and never answered.
+- **Tempo clears its unused memory at 400 MiB**, so a person who reads many traces does not end it: 24 readers at once
+  got every answer. In the one container of a person's own machine the figure is 800 MiB.
 - **Processor time** of all five was 19 seconds in the seven minutes, a twentieth of one processor.
 - **Nothing sent was refused.** With 70,000 series Prometheus held 159 MiB.
 - **The page answers** some 15 seconds after the host's start.

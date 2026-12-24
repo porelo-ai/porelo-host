@@ -496,7 +496,7 @@
         "y": 12
       },
       "type": "table",
-      "title": "The longest traces of $call in $service",
+      "title": "The longest traces of the call chosen above",
       "description": "The 20 longest, filled by a click on a row above. A click on a trace opens it with its log lines.",
       "datasource": {
         "type": "tempo",

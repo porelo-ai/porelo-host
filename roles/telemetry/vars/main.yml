@@ -46,6 +46,10 @@ __telemetry_settings: /etc/porelo-host/telemetry
 __telemetry_containers:
   - name: tempo
     memory: 512m
+    # Go clears what Tempo no longer uses before this. Unset, it lets that grow past the container's memory, and one
+    # person who reads some hundred traces ends the store.
+    environment:
+      GOMEMLIMIT: 400MiB
     exec: -config.file=/etc/tempo.yaml
     volumes: ["porelo-telemetry-tempo:/data", "{{ __telemetry_settings }}/tempo.yaml:/etc/tempo.yaml:ro"]
   - name: loki

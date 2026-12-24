@@ -24,6 +24,8 @@ Volume={{ __telemetry_local_settings }}/dashboards.yaml:/otel-lgtm/grafana/conf/
 Volume={{ __telemetry_local_settings }}/dashboards:/etc/grafana/dashboards:ro
 Environment="PROMETHEUS_EXTRA_ARGS={{ __telemetry_prometheus_options }}"
 Environment=PYROSCOPE_EXTRA_ARGS=-usage-stats.enabled=false
+# For each of its programs: Tempo alone comes near it, and unset it ends the whole container when many traces are read.
+Environment=GOMEMLIMIT=800MiB
 {% for name, value in __telemetry_grafana.items() %}
 Environment={{ name }}={{ value }}
 {% endfor %}

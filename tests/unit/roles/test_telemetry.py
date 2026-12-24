@@ -179,6 +179,16 @@ def test_the_containers_take_what_the_check_takes_off_the_host(rendered):
     assert {f"CPUQuota={PART['cpus'] * 100}%", f"MemoryMax={PART['memory_mib']}M"} <= set(limits)
 
 
+@pytest.mark.parametrize("unit", ["porelo-telemetry-tempo.container", "porelo-telemetry.container"])
+def test_the_trace_store_clears_its_garbage_before_the_kernel_ends_it(rendered, unit):
+    """Prevent a person who reads many traces from ending the store, and calls sent meanwhile from being lost."""
+    lines = (rendered / unit).read_text().splitlines()
+    held = [int(line[len("Memory=") : -1]) for line in lines if line.startswith("Memory=")]
+    told = [line.split("=")[2] for line in lines if line.startswith("Environment=GOMEMLIMIT=")]
+    assert len(held) == len(told) == 1 and told[0].endswith("MiB")
+    assert int(told[0].removesuffix("MiB")) <= held[0] * 0.8
+
+
 def test_every_store_forgets_in_time_and_has_a_bound(rendered):
     """Prevent the telemetry filling the host's disk."""
     tempo = yaml.safe_load((ROLE / "files/tempo.yaml").read_text())
