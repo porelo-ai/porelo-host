@@ -79,7 +79,8 @@ What `up` refuses or notes:
     - A project whose first repository is not yet on the forge has none either.
     - It is not asked again after a run that closed the forge's gates and then stopped: nobody has pushed since, and the
       copies to compare may be gone. An `up` in between makes it asked again.
-    - `porelo-host down --give-back-anyway` gives the host back knowingly, its work lost.
+    - *Remove it from the lists only* in the window takes the machine off the lists instead and runs nothing on it:
+      Porelo, the accounts and all work stay there.
 3. **Refuses while any person record in `/etc/porelo-host/people/` still holds a project membership** (a host admin's
    own does not count), naming each person and their memberships with `"Take the project off"` and `"Purge"`.
 4. **Once no membership remains**, it takes out every feature `up` set up, the VM pool, KVM, the forge and the
