@@ -137,6 +137,19 @@
         mode: "0600"
       when: side_effect_forge == 'on'
 
+    # As the follow writes them while people wait for a place.
+    - name: Give sshd the settings for people who wait
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          echo 'This host is full.' > /etc/porelo-host/waiting-banner
+          printf 'Match Group molwaiting\n    Banner /etc/porelo-host/waiting-banner\n' \
+              > /etc/ssh/sshd_config.d/20-porelo-host-waiting.conf
+          sshd -t
+          systemctl reload ssh
+        executable: /bin/bash
+      changed_when: true
+
     - name: Run down on the host itself with the v3 inventory, its steps as JSON lines
       # Each line stamped with when it came, beside the output, so the steps' usual durations can be read.
       ansible.builtin.shell:
@@ -272,6 +285,23 @@
         fail_msg: >-
           asked for no service home, linger file, host.json or forge file after down;
           left {{ side_effect_paths_after.results | selectattr('stat.exists') | map(attribute='item') | list }}
+
+    - name: Read which memory bounds, slices and settings for waiting people are left
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          find /etc/systemd/system -name 50-porelo-host.conf -o -name 'system-porelo-*.slice'
+          find /etc/ssh/sshd_config.d/20-porelo-host-waiting.conf /etc/porelo-host/waiting-banner 2>/dev/null || true
+          grep -vx max /sys/fs/cgroup/user.slice/memory.max || true
+          grep -vx 0 /sys/fs/cgroup/system.slice/memory.min || true
+        executable: /bin/bash
+      register: side_effect_memory_after
+      changed_when: false
+
+    - name: Assert down took every memory bound and the waiting people's settings away
+      ansible.builtin.assert:
+        that: side_effect_memory_after.stdout == ''
+        fail_msg: "left {{ side_effect_memory_after.stdout_lines }}"
 
     - name: Read /etc/hosts after down
       ansible.builtin.slurp:

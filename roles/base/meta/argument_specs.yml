@@ -37,6 +37,9 @@ argument_specs:
         description: >-
           How many people this host is for, a whole number above 0. Unset, as many as get 4 GiB each, at least one and
           never fewer than are on the host.
+  service_slices:
+    short_description: Write the bounded slices the host's own services run in, before the first role that names one.
+    options: {}
   bounds_account:
     short_description: Bound a service's account that was just made, before anything of it starts.
     options:

@@ -108,7 +108,7 @@ def test_the_host_program_judges_each_push_behind_its_socket_before_forgejo_star
     assert "RuntimeMaxSec=310\n" in service, "a judge that hangs holds its connection for ever"
     assert "--max-time 300 " in rendered(FORGE / "templates/porelo-forge-pre-receive.j2"), "the judge outlasts it"
     assert "SocketUser={{ forge_account }}\n" in socket and "SocketMode=0600\n" in socket, "anyone may connect"
-    assert "MaxConnections=4096\n" in socket
+    assert "MaxConnections={{ porelo_host_connections.judge }}\n" in socket
 
 
 def test_a_new_hook_reaches_forgejo_and_its_directory_is_made_first():

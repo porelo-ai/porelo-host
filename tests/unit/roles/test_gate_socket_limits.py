@@ -1,6 +1,7 @@
 """Keep every connection-per-process gate socket listening under a burst, as move 3's forge page did not."""
 
 import configparser
+import re
 from pathlib import Path
 
 import pytest
@@ -39,8 +40,8 @@ def test_a_burst_of_connections_never_fails_the_socket_for_good(path):
 
 @pytest.mark.parametrize("path", GATE_SOCKETS, ids=lambda path: path.name)
 def test_the_connections_at_once_are_bounded_explicitly(path):
-    """Not systemd's default 64, nor a bound a project's pushes, pages and jobs reach at once: one guard for all."""
-    assert socket_section(path).get("MaxConnections") == "4096"
+    """Not systemd's default 64: as many as the memory of the gate's slice holds, which the base role works out."""
+    assert re.fullmatch(r"\{\{ porelo_host_connections\.[a-z]+ \}\}", socket_section(path).get("MaxConnections"))
 
 
 def listening_check(tasks_file, name, after):

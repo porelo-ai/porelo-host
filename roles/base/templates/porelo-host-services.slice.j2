@@ -1,0 +1,7 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's {{ item.value.what }} on this host
+
+[Slice]
+MemoryMax={{ item.value.mib }}M
+MemorySwapMax=0

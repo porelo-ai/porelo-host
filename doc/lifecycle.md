@@ -43,6 +43,11 @@ entry of your own.
 | Its runner daemon | 1 CPU | 512 MiB | 256 |
 | Each job | | | 2048 |
 | The telemetry's five containers together | 1 CPU | 1.5 GiB | 512 each |
+| The forge's gates together | | 896 MiB and 168 MiB for each person | |
+| The homeserver's gate | | 128 MiB and 128 MiB for each person | |
+| The telemetry's sockets | | 128 MiB | |
+| The push judge | | 512 MiB and 128 MiB for each person, 192 MiB a run | |
+| The follow, the token sweep and the VM pool's revert | | 512 MiB, 192 MiB a run of the follow | |
 
 - **The runner's unset job count, CPU and memory bounds** fit the host's share for work beside the VM pool and the
   telemetry, `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.
@@ -52,6 +57,14 @@ entry of your own.
   `50-porelo-host.conf` for their systemd slices and worked out anew by every `up`; see
   [Memory for each person](machines.md#memory-for-each-person). `down` takes them away; a feature taken out alone leaves
   the people's bound until the next `up`.
+
+- **The last five rows** are the slices `system-porelo-<name>.slice`, on a person's own computer too, where they count
+  one person. They are limits, reached in a flood alone, and nothing is set aside for them.
+- **Connections at once:** 48 and 16 for each person at the forge's page, 16 and 8 at its Git gate, 64 at its runner's,
+  32 and 32 at the homeserver's, 8 and 2 pushes being judged. One more is refused until another closes. A push whose
+  judgement takes more than a run may is refused, and the pushes beside it go on.
+- **What nobody can take:** on a host 64 MiB for SSH, 256 MiB for the system's services with it, 256 MiB for the forge
+  and 192 MiB for the homeserver stay theirs while memory is short.
 
 What `up` refuses or notes:
 

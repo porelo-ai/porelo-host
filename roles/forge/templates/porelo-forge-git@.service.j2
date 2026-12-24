@@ -1,8 +1,11 @@
 {{ ansible_managed | comment }}
 [Unit]
+# One ended by its slice's bound leaves nothing behind.
+CollectMode=inactive-or-failed
 Description=The host's forge git connection
 
 [Service]
+Slice=system-porelo-forge.slice
 User={{ forge_account }}
 Group={{ forge_account }}
 ExecStart=/usr/sbin/porelo-host forge gate --git --upstream {{ __forge_socket }}

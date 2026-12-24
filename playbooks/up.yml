@@ -85,6 +85,12 @@
         tasks_from: bounds
       when: porelo_host_installation == 'host'
 
+    # On a person's own computer too: the gates and the push judge of its forge are the same.
+    - name: Bound the host's own services
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: service_slices
+
     # Before Porelo's programs, so the first of them already finds where to send.
     - name: Run the host's telemetry
       ansible.builtin.include_role:

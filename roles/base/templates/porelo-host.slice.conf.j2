@@ -1,6 +1,11 @@
 {{ ansible_managed | comment }}
-[Slice]
+[{{ 'Slice' if __base_slice.name.endswith('.slice') else 'Service' }}]
+{% if __base_slice.max is defined %}
 MemoryMax={{ __base_slice.max }}
+{% endif %}
+{% if __base_slice.min | default(0) | int > 0 %}
+MemoryMin={{ __base_slice.min }}M
+{% endif %}
 {% if __base_slice.swap is defined %}
 MemorySwapMax={{ __base_slice.swap }}
 {% endif %}

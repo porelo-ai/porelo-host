@@ -6,6 +6,7 @@ After=porelo-telemetry-{{ item.name }}.socket
 StartLimitIntervalSec=0
 
 [Service]
+Slice=system-porelo-telemetry.slice
 User={{ telemetry_account }}
 ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 /run/user/{{ __telemetry_uid }}/porelo-telemetry/{{ item.to }}
 NoNewPrivileges=yes

@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- While a host's memory is short, SSH, the forge and the homeserver keep a minimum of it, and the gates, the push judge
+  and the follow each have a bound of their own: a flood of connections or one crafted push ends only itself.
 - On a host each person has a fixed memory bound over all their logins, daemons and tasks, and so has each service
   account, so one person's work cannot take the memory of the others. `porelo_host_people` says how many people the host
   is for; unset, each gets 4 GiB. The number stands as `people=` in `/etc/porelo-host/forge.conf` (`doc/machines.md`).

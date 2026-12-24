@@ -25,3 +25,39 @@ __base_service_accounts: >-
       matrix_account | default('porelo-matrix'): 'matrix',
       telemetry_account | default('porelo-telemetry'): 'telemetry'} }}
 __base_person_gib: "{{ '%.1f' | format(porelo_host_bounds.person_kib / 1048576) }}"
+
+# The units bounds writes a drop-in for beside the accounts' slices.
+__base_shared_units: [user-.slice, user-0.slice, user.slice, machine.slice, system.slice, ssh.service]
+
+# What no pressure takes from a service's account, in MiB; the runner and the telemetry lose no work when they end.
+__base_service_minimum: {forge: 256, matrix: 192}
+
+# How many connections each gate answers at once, a process each, and past which it refuses one at once. More than their
+# slice holds never get in: there the kernel would look for memory without end and stall every other service.
+__base_people: "{{ porelo_host_bounds.people if porelo_host_bounds is defined else 1 }}"
+__base_connections:
+  web: "{{ 48 + 16 * __base_people | int }}"
+  git: "{{ 16 + 8 * __base_people | int }}"
+  runner: "{{ 64 }}"
+  matrix: "{{ 32 + 32 * __base_people | int }}"
+  judge: "{{ 8 + 2 * __base_people | int }}"
+
+# The slices of the host's own services, in MiB. Measured, a connection takes 6 MiB at the forge's gates and 2.5 MiB at
+# the homeserver's, a push being judged about 50.
+__base_service_slices:
+  forge:
+    what: gates of the forge
+    mib: "{{ 7 * (__base_connections.web | int + __base_connections.git | int + __base_connections.runner | int) }}"
+  matrix: {what: gate of the homeserver, mib: "{{ 4 * __base_connections.matrix | int }}"}
+  telemetry: {what: telemetry sockets, mib: 128}
+  judge: {what: judge of pushes and task certificates, mib: "{{ 64 * __base_connections.judge | int }}"}
+  follow: {what: follow of the organization and helpers, mib: 512}
+
+# What one run may take of its slice, in MiB, and the units the host program starts itself through systemd-run, by their
+# name or its prefix, each with its slice.
+__base_service_run_mib: 192
+__base_transient_units:
+  porelo-host-verify-.service: judge
+  porelo-host-task-check.service: judge
+  porelo-host-org-.service: follow
+  porelo-host-project-file.service: follow

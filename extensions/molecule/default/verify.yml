@@ -169,6 +169,9 @@
     - name: Verify the containers' resource bounds and the host's refusals
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/resources.yml"
 
+    - name: Verify the memory bounds of people and services
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/memory.yml"
+
     - name: Verify the host's telemetry
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/telemetry.yml"
 

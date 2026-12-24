@@ -1,8 +1,13 @@
 {{ ansible_managed | comment }}
 [Unit]
+# One ended by its slice's bound leaves nothing behind.
+CollectMode=inactive-or-failed
 Description=The host's judgement of one push to its forge
 
 [Service]
+Slice=system-porelo-judge.slice
+MemoryMax=192M
+OOMPolicy=kill
 # The host program reads the forge hook's one request and answers it on the same connection.
 ExecStart=/usr/sbin/porelo-host judge-push
 StandardInput=socket

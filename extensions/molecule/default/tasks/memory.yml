@@ -1,0 +1,78 @@
+---
+# The host's memory as the kernel holds it, not as a file names it: a person, each service, SSH and the gates.
+- name: memory | Make a person who is logged in
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      id molmemory >/dev/null 2>&1 || useradd --create-home molmemory
+      loginctl enable-linger molmemory
+      systemctl start "user@$(id -u molmemory).service"
+    executable: /bin/bash
+  changed_when: true
+
+- name: memory | Read what is in force
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -c
+      - |
+        import json, pathlib, pwd, subprocess, sys
+        top = pathlib.Path("/sys/fs/cgroup")
+        def read(where, name):
+            text = (top / where / name).read_text().strip()
+            return None if text == "max" else int(text)
+        def person(login):
+            return f"user.slice/user-{pwd.getpwnam(login).pw_uid}.slice"
+        def shown(unit, name):
+            asked = ["systemctl", "show", "--value", "-p", name, unit]
+            return subprocess.run(asked, text=True, capture_output=True).stdout.strip()
+        services = [a for a in ("porelo-forge", "porelo-runner", "porelo-matrix", "porelo-telemetry")
+                    if subprocess.run(["getent", "passwd", a], capture_output=True).returncode == 0]
+        names = ("forge", "matrix", "telemetry", "judge", "follow")
+        slices = {n: shown(f"system-porelo-{n}.slice", "MemoryMax") for n in names}
+        print(json.dumps({
+            "person": read(person("molmemory"), "memory.max"),
+            "swap": read(person("molmemory"), "memory.swap.max"),
+            "services": {a: read(person(a), "memory.max") for a in services},
+            "kept": {a: read(person(a), "memory.min") for a in services},
+            "users": [read("user.slice", "memory.min"), read("user.slice", "memory.max")],
+            "ssh": read("system.slice/ssh.service", "memory.min"),
+            "system": read("system.slice", "memory.min"),
+            "slices": slices,
+            "gate": shown("porelo-matrix-gate.socket", "MaxConnections"),
+            "proxy": shown("porelo-telemetry-web.service", "ControlGroup"),
+            "people": [line for line in pathlib.Path("/etc/porelo-host/forge.conf").read_text().splitlines()
+                       if line.startswith("people=")],
+        }))
+  register: memory_read
+  changed_when: false
+
+- name: memory | Assert everybody has a bound of their own and the services keep theirs
+  ansible.builtin.assert:
+    that:
+      - memory.person >= 1024 ** 3 and memory.swap == 0
+      - memory.services | length == (4 if verify_forge == 'on' else 2)
+      - memory.services.values() | select('none') | list == []
+      - memory.services['porelo-telemetry'] > 1536 * 1024 ** 2
+      - memory.kept['porelo-matrix'] > 0 and memory.users[0] >= memory.kept.values() | sum
+      - memory.kept['porelo-forge'] | default(1) > 0
+      - memory.users[1] is not none
+      - memory.ssh > 0 and memory.system >= memory.ssh
+      - "memory.slices.values() | select('match', '^[0-9]+$') | list | length == 5"
+      - memory.gate | int < 4096
+      - memory.proxy is search('/system-porelo-telemetry.slice/')
+      - memory.people | length == 1
+    fail_msg: "got {{ memory }}"
+    quiet: true
+  vars:
+    memory: "{{ memory_read.stdout | from_json }}"
+
+- name: memory | Take the person off again
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      loginctl disable-linger molmemory
+      systemctl stop "user@$(id -u molmemory).service"
+      userdel --remove molmemory
+    executable: /bin/bash
+  changed_when: true

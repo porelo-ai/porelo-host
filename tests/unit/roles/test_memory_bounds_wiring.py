@@ -116,6 +116,10 @@ def test_the_way_back_takes_every_shared_bound_away():
         if "__base_slice" in task.get("vars", {}) and "{{" not in task["vars"]["__base_slice"]["name"]
     }
     rows = tasks("roles/base/tasks/down.yml")
+    shared = tasks("roles/base/vars/main.yml")["__base_shared_units"]
     gone = rows[at(rows, lambda task: "50-porelo-host.conf" in str(task.get("ansible.builtin.file", "")))]
-    assert written == set(gone["loop"]) == {"user-.slice", "user-0.slice", "user.slice", "machine.slice"}
+    assert "__base_shared_units" in gone["loop"] and written == set(shared)
+    assert {"user-.slice", "user.slice", "machine.slice", "system.slice", "ssh.service"} <= written
+    folders = [row["ansible.builtin.file"]["path"] for row in rows if "ansible.builtin.file" in row]
+    assert not [path for path in folders if path.endswith(".d")], "a drop-in of the admin's own goes with the folder"
     assert "inventory.json" in str(rows[-1]), "a way back that stopped before its end is run again from the settings"

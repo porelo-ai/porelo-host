@@ -6,6 +6,7 @@
     __base_slice:
       name: "user-{{ base_account_uid }}.slice"
       max: "{{ porelo_host_bounds.services[__base_service_accounts[base_account]] }}K"
+      min: "{{ __base_service_minimum[__base_service_accounts[base_account]] | default(0) }}"
 
 - name: bounds_account | Put its bound into force
   ansible.builtin.meta: flush_handlers

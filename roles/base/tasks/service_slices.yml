@@ -1,0 +1,43 @@
+---
+# The host's own services run in slices of their own below system.slice, each with a bound, so none of them can take the
+# host's memory and a flood at one gate leaves the others and the push judge alone. Before the first role that names
+# one: systemd makes an unknown slice by itself, without any bound.
+- name: service_slices | Keep how many connections each gate answers, for the roles that write the gates
+  ansible.builtin.set_fact:
+    porelo_host_connections: "{{ __base_connections }}"  # noqa: var-naming[no-role-prefix]
+
+- name: service_slices | Write the slices of the host's services
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-host-services.slice.j2"
+    dest: "/etc/systemd/system/system-porelo-{{ item.key }}.slice"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ __base_service_slices | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Reload systemd for the memory bounds
+
+- name: service_slices | Make the folders for the units the host program starts itself
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ item }}.d"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ __base_transient_units.keys() }}"
+
+- name: service_slices | Bound each unit the host program starts itself
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-host.transient.conf.j2"
+    dest: "/etc/systemd/system/{{ item.key }}.d/50-porelo-host.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ __base_transient_units | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Reload systemd for the memory bounds
+
+- name: service_slices | Put them into force
+  ansible.builtin.meta: flush_handlers

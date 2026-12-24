@@ -5,6 +5,7 @@ After=libvirtd.service
 Requires=libvirtd.service
 
 [Service]
+Slice=system-porelo-follow.slice
 ExecStart=/usr/sbin/porelo-host pool revert {{ __vm_pool_etc }}/vms
 RuntimeDirectory=porelo-pool-revert
 RuntimeDirectoryPreserve=yes

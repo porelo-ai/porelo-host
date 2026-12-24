@@ -48,6 +48,7 @@
     __base_slice:
       name: "user-{{ item.stdout.split(':')[2] }}.slice"
       max: "{{ porelo_host_bounds.services[__base_service_accounts[item.item]] }}K"
+      min: "{{ __base_service_minimum[__base_service_accounts[item.item]] | default(0) }}"
   loop: "{{ __base_services_here.results | selectattr('rc', 'equalto', 0) }}"
   loop_control:
     label: "{{ item.item }}"
@@ -57,8 +58,21 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/slice.yml"
   loop:
     - {name: user-0.slice, max: infinity, swap: infinity}
-    - {name: user.slice, max: "{{ porelo_host_bounds.user_kib }}K"}
+    # Its minimum carries those of the accounts below it, which the kernel hands down only through every level.
+    - name: user.slice
+      max: "{{ porelo_host_bounds.user_kib }}K"
+      min: "{{ porelo_host_bounds.services | map('extract', __base_service_minimum) | select('defined') | sum }}"
     - {name: user-.slice, max: "{{ porelo_host_bounds.person_kib }}K", swap: 0}
+  loop_control:
+    loop_var: __base_slice
+    label: "{{ __base_slice.name }}"
+
+# So a person can still log in while memory is short. The minimum of system.slice carries that of SSH.
+- name: bounds | Keep memory for SSH and the system's services
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/slice.yml"
+  loop:
+    - {name: system.slice, min: 256}
+    - {name: ssh.service, min: 64}
   loop_control:
     loop_var: __base_slice
     label: "{{ __base_slice.name }}"

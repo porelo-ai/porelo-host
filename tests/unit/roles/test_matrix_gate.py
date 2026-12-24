@@ -38,7 +38,9 @@ def test_the_gate_is_prepared_without_adopting():
 def test_gate_socket_and_service_keep_the_peer_boundary():
     """Prevent nonmembers reaching the gate or the gate inheriting a person's identity."""
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(ROLE / "templates"), undefined=jinja2.StrictUndefined)
-    socket = env.get_template("porelo-matrix-gate.socket.j2").render(matrix_account="porelo-matrix", __matrix_uid=1201)
+    socket = env.get_template("porelo-matrix-gate.socket.j2").render(
+        matrix_account="porelo-matrix", __matrix_uid=1201, porelo_host_connections={"matrix": 64}
+    )
     service = env.get_template("porelo-matrix-gate@.service.j2").render(
         matrix_account="porelo-matrix",
         __matrix_uid=1201,

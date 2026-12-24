@@ -82,6 +82,9 @@ never takes the memory of another or of the host's services. A person's own comp
 - **A machine too small,** with less than 1 GiB for each person, is set up all the same. The check and `up` say that one
   person's work can end another's there and that tasks may not start.
 - **At the bound** the kernel ends one of that person's processes, nobody else's. Files in `/tmp` lie in memory and count.
+- **SSH and the services keep theirs:** while memory is short, SSH, the system's services, the forge and the homeserver
+  each keep a minimum no person's work can take, and the gates, the push judge and the follow are bounded themselves;
+  see [Resource bounds](lifecycle.md#resource-bounds).
 
 ## Slow networks and slow machines
 

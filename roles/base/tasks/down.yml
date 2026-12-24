@@ -36,20 +36,34 @@
   when: porelo_host_installation == 'local'
 
 # The file alone, and its folder only when nothing else lies there: a drop-in of the admin's own stays.
-- name: down | Take the bounds of the people, root and the virtual machines away
+- name: down | Take the bounds of the people, the system and the units the host program started away
   ansible.builtin.file:
     path: "/etc/systemd/system/{{ item }}.d/50-porelo-host.conf"
     state: absent
-  loop: &base_shared_slices [user-.slice, user-0.slice, user.slice, machine.slice]
-  register: __base_bounds_removed
+  loop: "{{ __base_shared_units + __base_transient_units.keys() | list }}"
   notify: Reload systemd for the memory bounds
 
 - name: down | Remove their folders where nothing else lies there
   ansible.builtin.command:
     argv: [rmdir, --ignore-fail-on-non-empty, "/etc/systemd/system/{{ item }}.d"]
     removes: "/etc/systemd/system/{{ item }}.d"
-  loop: *base_shared_slices
+  loop: "{{ __base_shared_units + __base_transient_units.keys() | list }}"
   changed_when: false
+
+# After the follow and every feature: nothing of theirs runs in them any more.
+- name: down | Stop the slices of the host's services
+  ansible.builtin.command:
+    argv: [systemctl, stop, "system-porelo-{{ item }}.slice"]
+    removes: "/etc/systemd/system/system-porelo-{{ item }}.slice"
+  loop: "{{ __base_service_slices.keys() }}"
+  changed_when: true
+
+- name: down | Remove them
+  ansible.builtin.file:
+    path: "/etc/systemd/system/system-porelo-{{ item }}.slice"
+    state: absent
+  loop: "{{ __base_service_slices.keys() }}"
+  notify: Reload systemd for the memory bounds
 
 - name: down | Lift the bounds at once
   ansible.builtin.meta: flush_handlers

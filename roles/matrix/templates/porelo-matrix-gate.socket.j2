@@ -12,8 +12,8 @@ RemoveOnStop=yes
 # A burst of connections must not stop the socket for good: systemd's trigger limit would fail it, RemoveOnStop
 # deletes the path, and every request through the window's forward is then empty, as the forge page once was.
 TriggerLimitIntervalSec=0
-# One process each, under a guard no real load reaches; without the line, systemd would refuse past 64.
-MaxConnections=4096
+# One process each, as many as the memory of their slice holds; one more is refused at once.
+MaxConnections={{ porelo_host_connections.matrix }}
 
 [Install]
 WantedBy=sockets.target
