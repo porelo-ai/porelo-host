@@ -40,6 +40,16 @@ def check(fact, asked, seen=""):
         WRONG.append(f"asked {asked}; got {seen}")
 
 
+def broken_off(kind, error, trace):
+    """An act that breaks off names what was wrong before, since the error usually follows from it."""
+    for wrong in WRONG:
+        print("WRONG:", wrong, file=sys.stderr)
+    sys.__excepthook__(kind, error, trace)
+
+
+sys.excepthook = broken_off
+
+
 def helper(*words, given="", expected=0):
     done = run(HELPER, *words, given=given)
     check(done.returncode == expected, f"porelo-host {' '.join(words)} to answer {expected}", done.stdout + done.stderr)
