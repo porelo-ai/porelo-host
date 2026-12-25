@@ -200,6 +200,9 @@
               porelo_version: {{ converge_porelo_version | to_json }}
           {% endif %}
               porelo_host_features: {{ converge_features | to_json }}
+              # Everybody the acts admit, the locked ones too, who keep their accounts: this VM's memory alone is worth
+              # one person, and a full host makes no further account.
+              porelo_host_people: 8
           {% if converge_forge == 'on' %}
               # Lets Forgejo migrate from the stand-in central organization on the host's own forge.
               forge_migrations_allow_local: true

@@ -55,3 +55,33 @@ def test_fixture_installation_and_execution_share_restoration():
     assert any("dpkg-divert" in str(t) and "--remove" in str(t) for t in restore)
     for block in blocks:
         assert any("org_standin_restore.yml" in str(t) for t in block.get("always", [])), block["name"]
+
+
+def test_the_scenario_s_host_is_for_everybody_its_acts_admit():
+    """Prevent a full host, where the follow makes no account, on a VM whose memory alone is worth one person."""
+    import re
+
+    scenario = ROOT / "extensions/molecule/default"
+    acts = "".join(path.read_text() for path in sorted((scenario / "files").glob("*_act.py")))
+    # The command ps has the shape of a login and is none.
+    logins = {"hostadmin"} | set(re.findall(r'"([fp][a-z])"', acts)) - {"ps"}
+    assert logins == {"hostadmin", "fa", "fb", "fc", "pa", "pb", "pc"}
+    named = re.search(r"(?m)^ +porelo_host_people: ([0-9]+)$", (scenario / "converge.yml").read_text())
+    assert named, "the inventory names no number of people"
+    # A locked person keeps the account, and so the place, until the purge.
+    assert int(named.group(1)) >= len(logins)
+
+
+def test_a_follow_act_that_breaks_off_names_the_wrong_answers_before_it(tmp_path):
+    """Prevent a crash from hiding the first wrong answer, which is what it follows from."""
+    import subprocess
+    import sys
+
+    source = (ROOT / "extensions/molecule/default/files/follow_act.py").read_text()
+    head = source[: source.index("def helper(")]
+    act = tmp_path / "act.py"
+    act.write_text(head + 'check(False, "fa to be active", "no account")\nint("")\n')
+    done = subprocess.run([sys.executable, str(act), "off"], capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    assert "WRONG: asked fa to be active; got no account" in done.stderr
+    assert "ValueError" in done.stderr
