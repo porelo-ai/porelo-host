@@ -70,7 +70,7 @@
           seconds: 25
 
     # Every feature this collection sets up, in the reverse of the install order, each refused while held; the filter
-    # stays with Porelo, which a host given back keeps.
+    # and gVisor stay with Porelo, which a host given back keeps.
     - name: Take the VM pool, KVM, the forge and the homeserver out, their locks this run's
       ansible.builtin.include_tasks: tasks/remove_feature.yml
       loop: [vm-pool, kvm, forge, matrix]
@@ -106,3 +106,8 @@
       ansible.builtin.include_role:
         name: porelo.host.base
         tasks_from: down
+
+    - name: Say that gVisor stays, where it stands
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: gvisor_kept

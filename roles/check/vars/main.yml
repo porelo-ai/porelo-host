@@ -6,6 +6,7 @@ __check_choices:
   kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
   forge: "{{ 'forge' in porelo_host_features | default([]) }}"
   matrix: "{{ 'matrix' in porelo_host_features | default([]) }}"
+  gvisor: "{{ 'gvisor' in porelo_host_features | default([]) }}"
   telemetry: "{{ __porelo_host_telemetry | default(false) | bool }}"
   jobs: "{{ forge_runner_capacity | int if forge_runner_capacity is defined else none }}"
   job_cpus: "{{ forge_job_cpus | int if forge_job_cpus is defined else none }}"

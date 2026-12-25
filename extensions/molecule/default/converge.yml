@@ -17,9 +17,9 @@
     converge_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='on') }}"
     converge_forge: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_FORGE', default='on') }}"
     converge_kvm_asked: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_KVM', default='on') }}"
-    # The features the inventory lists: the filter beside the homeserver, as every host takes it.
+    # The features the inventory lists: the filter beside the homeserver, as every host takes it, and gVisor.
     converge_features: >-
-      {{ ['matrix', 'filter'] + (['forge'] if converge_forge == 'on' else [])
+      {{ ['matrix', 'filter', 'gvisor'] + (['forge'] if converge_forge == 'on' else [])
          + (['kvm'] if converge_kvm_asked == 'on' else [])
          + (['vm-pool'] if converge_vm_pool == 'on' else []) }}
     # The shared download scripts of this checkout, which no host gets.

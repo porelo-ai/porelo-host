@@ -43,3 +43,8 @@ __porelo_adapter_packages: >-
 # the agent protocol the published agents require (8), and which takes a host's card with the telemetry's intake; a
 # newest one is held to it, so a host with an older one is refused at install.
 __porelo_host_floor: "0.5.1~snapshot.718"
+# The first porelo that brings gVisor's script and knows gvisor as a feature. The collection's package depends on it,
+# and a host that lists gvisor is refused an older one by it.
+__porelo_gvisor_floor: "0.5.1~snapshot.735"
+# Porelo's own script, which alone holds the release and its digest; the unit tests name a stand-in in its place.
+__porelo_gvisor_script: /usr/share/porelo/setup/porelo-gvisor.sh

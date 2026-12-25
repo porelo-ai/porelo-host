@@ -56,6 +56,15 @@ def unpack(source, destination):
     return version.replace("-snapshot", "~snapshot")
 
 
+def first_porelo(collection):
+    """The first porelo with every feature this collection knows, from the one place that names it."""
+    names = yaml.safe_load((collection / "roles/porelo/vars/main.yml").read_text(encoding="utf-8"))
+    version = str(names["__porelo_gvisor_floor"])
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:~snapshot\.[0-9]+)?", version):
+        raise ValueError(f"__porelo_gvisor_floor is no version of porelo: {version}")
+    return version
+
+
 def copy(source, destination, mode):
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, destination)
@@ -142,7 +151,11 @@ def build(source, output):
         control = stage / "DEBIAN/control"
         control.parent.mkdir()
         control.write_text(
-            (PACKAGE / "control").read_text(encoding="utf-8").replace("@VERSION@", version), encoding="utf-8"
+            (PACKAGE / "control")
+            .read_text(encoding="utf-8")
+            .replace("@VERSION@", version)
+            .replace("@PORELO@", first_porelo(collection)),
+            encoding="utf-8",
         )
         control.chmod(0o644)
         for directory in (stage, *(path for path in stage.rglob("*") if path.is_dir())):

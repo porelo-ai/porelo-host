@@ -33,7 +33,7 @@ and every push to `main` that builds also publishes one as a snapshot on the pre
 `https://github.com/porelo-ai/porelo-host/releases/download/snapshot/`: `porelo-host-<version>.<run>.tar.gz`, its
 `SHA256SUMS` over the newest five, and `latest.json` naming the newest file, its `sha256` and its `commit`;
 `build/check-snapshot.py <directory>` checks the three agree. The collection follows Porelo in the version of its own
-(`0.5.13-snapshot`, Porelo 0.5.0 with its host program 0.5.1, a snapshot until Porelo releases it; from the snapshots
+(`0.5.14-snapshot`, Porelo 0.5.0 with its host program 0.5.1, a snapshot until Porelo releases it; from the snapshots
 channel the newest of both unless the inventory names versions).
 
 **How it works.** `up` checks the machine once, read-only, then installs packages, the SSH policy, a firewall, Porelo

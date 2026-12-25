@@ -316,13 +316,21 @@ class Machine:
         """Whether a file of the machine is there."""
         return os.path.isfile(self.path(name))
 
-    def free_gib(self, name):
+    def free_bytes(self, name):
         """The free space of the file system holding this path, for root."""
         path = self.path(name)
         while not os.path.exists(path):
             path = os.path.dirname(path)
         stat = os.statvfs(path)
-        return round(stat.f_bavail * stat.f_frsize / 1024**3, 1)
+        return stat.f_bavail * stat.f_frsize
+
+    def free_gib(self, name):
+        """The same in GiB, to one decimal."""
+        return round(self.free_bytes(name) / 1024**3, 1)
+
+    def processor(self):
+        """The processor's architecture as the kernel names it; a test says so in a file."""
+        return (self.read("/processor") or os.uname().machine).strip() if self.root else os.uname().machine
 
     def package_lock_held(self):
         """Whether a package run holds dpkg's lock, asked of the kernel with no lock taken; None where it cannot say."""
@@ -528,6 +536,8 @@ def targets(machine, limits, choices):
         wanted += reach["forge"]
     if choices.get("telemetry"):
         wanted += reach["telemetry"]
+    if choices.get("gvisor"):
+        wanted += reach["gvisor"]
     for system in (choices.get("pool") or {}).get("systems", []):
         wanted += reach.get(system, [])
     return sorted(set(wanted))
@@ -660,6 +670,22 @@ def check_disk(machine, findings, limits):
         findings.add("disk", "pass", free, "GiB", "no limit measured yet")
     else:
         findings.check("disk", free >= wanted, free, wanted, "Take a larger disk, or free this one.", "GiB")
+
+
+def check_gvisor(machine, findings, limits, choices):
+    """What a gVisor release needs of this machine, only where the host asks for it."""
+    if not choices.get("gvisor"):
+        return
+    processor = machine.processor()
+    findings.check(
+        "gvisor_processor",
+        processor == "x86_64",
+        processor,
+        "x86_64",
+        "Porelo's gVisor release is for x86-64 alone: leave gvisor out here.",
+    )
+    free, wanted = machine.free_bytes("/usr") // 1024**2, limits["gvisor_free_mib"]
+    findings.check("gvisor_disk", free >= wanted, free, wanted, "Free this much under /usr for gVisor.", "MiB")
 
 
 def check_budgets(findings, limits, choices, cpus, kib):
@@ -816,6 +842,7 @@ def run(machine, limits, choices, wait_packages=0):
         lambda: check_network(machine, findings, choices),
         lambda: check_reach(machine, findings, limits, choices),
         lambda: check_disk(machine, findings, limits),
+        lambda: check_gvisor(machine, findings, limits, choices),
         lambda: check_budgets(findings, limits, choices, cpus, kib),
         lambda: check_people(machine, findings, limits, choices, cpus, kib),
         lambda: check_ports(machine, findings, choices),

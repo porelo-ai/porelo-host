@@ -128,7 +128,7 @@ as it stands ([the installation and its features](installation.md)). Each featur
    checked, or an installed feature whose lock file is missing, ends it with an `unchecked` line saying why.
 2. **Its own refusals**: the forge's while any project's work on it is not at its central forge, asked as `down` asks
    it but without pausing the follow; KVM's while any libvirt domain exists, the pool's included. The message filter
-   is no feature of this playbook: the root entry takes its package out, which takes its lock itself.
+   and gVisor are no features of this playbook: the root entry takes them out, and each takes its lock itself.
 3. **Then it goes**: its record reads `removing`, its role's own removal runs (KVM's stops and disables libvirt and
    keeps its packages), and its lock file's lines, lock file, holders' records and record are taken away last.
 

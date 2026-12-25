@@ -208,6 +208,29 @@
       vars:
         side_effect_down_lines: "{{ side_effect_down.stdout_lines | select | map('from_json') | list }}"
 
+    # Porelo stays on a host given back, and so does what its tasks can run on, until somebody takes it out.
+    - name: Take gVisor out after down, which left it
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          script=/usr/share/porelo/setup/porelo-gvisor.sh
+          echo "after down: $("$script" status --json)"
+          # The root entry is no part of this scenario; the local one removes gVisor through it.
+          "$script" remove
+          echo "after remove: $("$script" status --json)"
+          test ! -e /usr/lib/porelo-gvisor
+        executable: /bin/bash
+      register: side_effect_gvisor
+      changed_when: true
+
+    - name: Assert down kept gVisor and said so, and its removal took it out
+      ansible.builtin.assert:
+        that:
+          - side_effect_down.stdout is search('gVisor stays on this host')
+          - side_effect_gvisor.stdout_lines[0] is search('installed')
+          - side_effect_gvisor.stdout_lines | last is search('absent')
+        fail_msg: "asked gVisor kept by down, said, and gone after remove; got {{ side_effect_gvisor.stdout_lines }}"
+
     - name: Verify down held the starts of the people it kept, and the release takes that hold alone
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/starts_hold.yml"
       vars:

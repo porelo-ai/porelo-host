@@ -9,7 +9,7 @@ This pre-installation check is one of the permitted collection programs; it does
     ssh <machine> python3 - --limits "$(cat limits.json)" --choices '{"kvm": false, "forge": true}' < porelo-host-check
 
 Choices: `installation` (`local` or `host`, unset a host), `person_uid` (a local installation's person's uid), `kvm`,
-`forge`, `matrix`, `people` (`porelo_host_people`, unset worked out), `forge_memory` and `runner_memory` (their containers' bounds, unset the limits' own), `accounts` (the login of `forge` and `matrix`, whose memory counts wherever it is there), `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `telemetry` (whether the host's telemetry takes its part, unset no), `share_percent`
+`forge`, `matrix`, `people` (`porelo_host_people`, unset worked out), `forge_memory` and `runner_memory` (their containers' bounds, unset the limits' own), `accounts` (the login of `forge` and `matrix`, whose memory counts wherever it is there), `jobs`, `job_cpus`, `job_memory`, `pool` (`systems`, `accounts`, `memory`), `ports`, `telemetry` (whether the host's telemetry takes its part, unset no), `gvisor` (whether gVisor is asked for, unset no), `share_percent`
 (`porelo_host_work_share`, unset the limits' half). Each is optional.
 `--no-network` leaves the `reach_` findings `unknown`. `--time-limits <line>` takes Porelo's limits line, as `up` sends it: its probes and the reachability
 questions wait `services` times their 5 and 10 seconds, a failed connection is tried `retries` times 3 times, `retries` times 2 seconds
@@ -39,6 +39,7 @@ and who uses more than their new bound (`above`). `base`'s `bounds` writes that 
 | `reach_<host>` with a file `limits.json` names in `reach.held` | also passes while the host does not answer when that file is already on the machine, and its finding says so |
 | `reach_mirror+file:<list>`, one for each | the mirrors an apt mirror list in the sources names, on the same clock; it passes when one answers, as apt goes on to the next, and fails when the list is missing or names none |
 | `disk` | reported, refusing nothing until a limit is measured |
+| `gvisor_processor`, `gvisor_disk` | only with `gvisor`: an x86-64 processor, and `limits.json`'s `gvisor_free_mib` free under `/usr` |
 | `work_share` | only when asked: a whole number of percent from 1 to 100 |
 | `pool_shape`, `pool_kvm`, `pool_memory`, `jobs` | the pool and the jobs within the host's share |
 | `telemetry` | only with `telemetry`: its part, `limits.json`'s `telemetry`, is at most half of the host's memory; the pool and the jobs share what is left beside it |

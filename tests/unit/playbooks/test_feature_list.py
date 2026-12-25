@@ -24,7 +24,7 @@ def read(variables):
 
 @pytest.mark.parametrize(
     "features, pool",
-    [([], None), (["matrix", "filter"], None), (["matrix", "forge", "kvm", "vm-pool", "filter"], {"systems": []})],
+    [([], None), (["gvisor"], None), (["matrix", "forge", "kvm", "vm-pool", "filter", "gvisor"], {"systems": []})],
 )
 def test_a_list_of_known_features_is_taken(features, pool):
     variables = {"porelo_host_features": features} | ({"porelo_host_vm_pool": pool} if pool is not None else {})

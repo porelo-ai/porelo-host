@@ -385,6 +385,11 @@
         fail_msg: "asked host.yml's installation host; got {{ verify_host_settings.content | b64decode }}"
         quiet: true
 
+    - name: Start a container under gVisor as an ordinary account
+      ansible.builtin.script:
+        cmd: files/gvisor-container.sh
+      changed_when: false
+
     - name: Read each feature's record, lock file and holders' directory
       ansible.builtin.stat:
         path: "{{ item.1 | format(item.0) }}"

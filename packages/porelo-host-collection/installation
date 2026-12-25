@@ -18,9 +18,14 @@ from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
-FEATURES = ("matrix", "forge", "kvm", "vm-pool", "filter")
+FEATURES = ("matrix", "forge", "kvm", "vm-pool", "filter", "gvisor")
 # The filter is one package of Porelo's channel: it needs no set-up, has no record and never keeps the set-up standing.
 FILTER, FILTER_PACKAGE = "filter", "porelo-message-sluice-filter"
+# gVisor is what Porelo's own script installs, takes out and answers for; it holds the release and its digest.
+GVISOR, GVISOR_SCRIPT = "gvisor", "usr/share/porelo/setup/porelo-gvisor.sh"
+GVISOR_STATES = ("installed", "absent", "partial", "unread")
+# These stand on Porelo alone: no set-up, no login, no record, and no playbook takes them out.
+ALONE = (FILTER, GVISOR)
 # The order the playbooks take them in: an install's, and a removal's.
 UP, DOWN = ("kvm", "forge", "vm-pool", "matrix"), ("vm-pool", "kvm", "forge", "matrix")
 NEEDS = {"vm-pool": ("forge", "kvm")}
@@ -85,10 +90,17 @@ PARTS = {
 # Parts every machine may have without the feature: alone they are no sign of it.
 SHARED = {"group", "device"}
 WHOLE = {"kvm"}
-WORDS = {"matrix": "Matrix", "forge": "The forge", "kvm": "KVM", "vm-pool": "The VM pool", FILTER: "The message filter"}
+WORDS = {
+    "matrix": "Matrix",
+    "forge": "The forge",
+    "kvm": "KVM",
+    "vm-pool": "The VM pool",
+    FILTER: "The message filter",
+    GVISOR: "gVisor",
+}
 VOLUME = ".local/share/containers/storage/volumes/porelo-matrix-homeserver"
 SERVER_UNIT = "porelo-matrix-homeserver.service"
-# The entry's own steps, which Ansible cannot take: Ansible itself, and the filter, which must need no set-up.
+# The entry's own steps, which Ansible cannot take: Ansible itself, and what must need no set-up.
 ANSIBLE_IN = {"task": "Install ansible-core", "text": "Installing Ansible", "seconds": 20, "part": "setup"}
 FILTER_IN = {
     "task": "Install the message filter's package",
@@ -102,6 +114,8 @@ FILTER_OUT = {
     "seconds": 10,
     "part": FILTER,
 }
+GVISOR_IN = {"task": "Install the gVisor release", "text": "Installing gVisor", "seconds": 30, "part": GVISOR}
+GVISOR_OUT = {"task": "Remove the gVisor release", "text": "Removing gVisor", "seconds": 5, "part": GVISOR}
 PACKAGES_OUT = {
     "task": "Remove the packages nothing needs any more",
     "text": "Removing the packages nothing needs any more",
@@ -514,7 +528,7 @@ class Installation:
         self.trusted(directory, directory=True)
         names = []
         for path in sorted(directory.iterdir()):
-            if path.suffix != ".json" or path.stem not in FEATURES[:-1]:
+            if path.suffix != ".json" or path.stem not in FEATURES or path.stem in ALONE:
                 raise Refusal(f"Unknown feature record: {path.name}")
             names.append(path.stem)
         return {name: self.recorded_state(name) for name in names}
@@ -661,6 +675,9 @@ class Installation:
             if self.remains(FILTER_PACKAGE):
                 return {**answer, "state": "partial", "missing": ["the rest of the message filter's package"]}
             return answer
+        if name == GVISOR:
+            said = self.gvisor()
+            return {**answer, "state": said["state"], "missing": said.get("missing", [])}
         record = self.recorded_state(name)
         answer["before"] = self.before_whole(name, record, kind, person)
         if record == "installed" or record is None and answer["before"]:
@@ -671,7 +688,8 @@ class Installation:
         return {**answer, "state": "partial", "missing": found.missing} if found.parts else answer
 
     def features(self, output):
-        """Says each feature's state, as the caller's own account: it runs nothing and asks no Ansible."""
+        """Says each feature's state, as the caller's own account: it asks the package database and gVisor's script,
+        changes nothing and needs no Ansible."""
         kind = self.kind()
         person = unread = None
         try:
@@ -746,7 +764,7 @@ class Installation:
         records = self.records()
         installed = {name for name, state in records.items() if state == "installed"}
         person = call.person or kept.get("porelo_host_person")
-        asked = {name for name in call.features if name != FILTER}
+        asked = {name for name in call.features if name not in ALONE}
         standing = [
             name for name in FEATURES if name in asked and self.before_whole(name, records.get(name), kind, person)
         ]
@@ -806,6 +824,9 @@ class Installation:
         if FILTER in call.features:
             steps.append(FILTER_IN)
             stages.append(lambda lines: self.own(FILTER_IN, lines, lambda: self.filter_in(lines)))
+        if GVISOR in call.features:
+            steps.append(GVISOR_IN)
+            stages.append(lambda lines: self.own(GVISOR_IN, lines, lambda: self.gvisor_in(lines)))
         return Work(steps, stages, notes, None)
 
     @staticmethod
@@ -813,11 +834,11 @@ class Installation:
         """The step under other words where its feature is one of the names."""
         return {**step, "text": text} if step["part"] in names else step
 
-    def staying(self, call, records, kind, person):
+    def staying(self, call, records, kind, person, alone):
         """What is said of each asked feature that has nothing of Porelo's to take out."""
         for name in call.features:
-            if name == FILTER:
-                if not self.remains(FILTER_PACKAGE):
+            if name in ALONE:
+                if name not in alone:
                     yield f"{WORDS[name]} is not installed: nothing to take out"
             elif self.before_whole(name, records.get(name), kind, person):
                 yield f"{WORDS[name]} stood on this machine before Porelo and stays"
@@ -838,8 +859,8 @@ class Installation:
         person = kept.get("porelo_host_person")
         whole = [name for name in records if self.before_whole(name, records[name], kind, person)]
         going = [name for name in call.features if name in records and name not in whole]
-        without = FILTER in call.features and self.remains(FILTER_PACKAGE)
-        notes = list(self.staying(call, records, kind, person))
+        alone = [name for name in ALONE if name in call.features and self.stands_alone(name)]
+        notes = list(self.staying(call, records, kind, person, alone))
         # What stood here before has a record only for the features that need it, and loses it with the last of them.
         needing = [name for name in records if name not in going and name not in whole]
         released = {
@@ -882,11 +903,15 @@ class Installation:
             steps += own
             stages.append(lambda lines: self.play("remove", inventory, own, lines))
             stages.append(lambda _unused: self.forget(taken))
-        if without:
-            # Asked before anything changes; the package's own hook refuses a holder that comes later.
-            stages.insert(0, self.filter_free)
+        if alone:
+            # Asked before anything changes; the filter's hook and gVisor's script refuse a holder that comes later.
+            stages.insert(0, lambda lines: self.free(alone, lines))
+        if FILTER in alone:
             steps.append(FILTER_OUT)
             stages.append(lambda lines: self.own(FILTER_OUT, lines, lambda: self.filter_out(lines)))
+        if GVISOR in alone:
+            steps.append(GVISOR_OUT)
+            stages.append(lambda lines: self.own(GVISOR_OUT, lines, lambda: self.gvisor_out(lines)))
         if setup:
             # Asked before anything changes, and again when it is their turn.
             stages.insert(0, self.packages_free)
@@ -1062,12 +1087,18 @@ class Installation:
         return 0
 
     def apt(self, step, lines, *args):
-        """Runs apt-get as root, its log shown as the step's output, and fails with its own last words."""
+        """Runs apt-get as root and fails with its own last words."""
+        options = ["-y", "-q", "-o", f"DPkg::Lock::Timeout={LOCKED}"]
+        code, said = self.watched(step, lines, "usr/bin/apt-get", *options, *args)
+        if code != 0:
+            raise Refusal(f"apt-get {args[0]} ended with {code}: {said}")
+
+    def watched(self, step, lines, program, *args):
+        """Runs a program as root, dpkg's log shown as the step's output; its exit code and its own last words."""
         words = []
         log = self.package_log()
-        command = [str(self.trusted(self.path("usr/bin/apt-get"))), "-y", "-q", "-o", f"DPkg::Lock::Timeout={LOCKED}"]
         with subprocess.Popen(
-            [*command, *args],
+            [str(self.trusted(self.path(program))), *args],
             env=dict(self.environment, LC_ALL="C", DEBIAN_FRONTEND="noninteractive"),
             cwd=self.root,
             stdin=subprocess.DEVNULL,
@@ -1075,8 +1106,7 @@ class Installation:
             stderr=subprocess.PIPE,
         ) as child:
             code = self.follow_child(child, child.stderr, log, lambda: step["task"], lines, words.append)
-        if code != 0:
-            raise Refusal(f"apt-get {args[0]} ended with {code}: " + "\n".join(words).strip()[-1000:])
+        return code, "\n".join(words).strip()[-1000:]
 
     def index(self, step, lines):
         """The package index read anew, tried again while a server does not answer."""
@@ -1108,28 +1138,99 @@ class Installation:
         self.index(FILTER_IN, lines)
         self.apt(FILTER_IN, lines, "install", FILTER_PACKAGE)
 
-    def filter_holders(self):
-        """Who holds the filter, as Porelo reads them."""
-        done = self.ask("usr/bin/porelo", "feature", "holders", FILTER, "--json")
+    def gvisor(self):
+        """What gVisor's script says of it; an answer this entry does not understand is unchecked, never absent."""
+        try:
+            done = self.ask(GVISOR_SCRIPT, "status", "--json")
+        except FileNotFoundError as error:
+            raise self.unsure(self.scriptless()) from error
+        try:
+            said = json.loads(done.stdout)
+        except ValueError:
+            said = None
+        if not self.understood(said, done.returncode):
+            words = (done.stderr or done.stdout).strip()[-1000:]
+            raise self.unsure(f"porelo-gvisor.sh status ended with {done.returncode}: {words}")
+        if said["state"] == "unread":
+            raise self.unsure(said["msg"])
+        return said
+
+    @staticmethod
+    def understood(said, code):
+        """Whether an answer of the script's status has the form Porelo defines for it."""
+        if not isinstance(said, dict) or said.get("v") is True or said.get("v") != 1:
+            return False
+        if said.get("state") not in GVISOR_STATES:
+            return False
+        texts = {"state", "release", "named", "oldest", "msg"}
+        if set(said) - texts - {"v", "missing"} or not all(isinstance(said[key], str) for key in texts & set(said)):
+            return False
+        missing = said.get("missing", [])
+        if not isinstance(missing, list) or not all(isinstance(part, str) for part in missing):
+            return False
+        needed = {"installed": ("release", "named"), "partial": ("missing",), "unread": ("msg",)}.get(said["state"], ())
+        return code == (69 if said["state"] == "unread" else 0) and all(said.get(key) for key in needed)
+
+    def scriptless(self):
+        return f"the installed porelo has no {self.path(GVISOR_SCRIPT)}: update porelo"
+
+    @staticmethod
+    def unsure(msg):
+        return Refusal(msg, STOPS["unchecked"], "unchecked", feature=GVISOR, msg=msg)
+
+    def stands_alone(self, name):
+        """Whether anything of the filter or of gVisor is there to take out."""
+        return self.remains(FILTER_PACKAGE) if name == FILTER else self.gvisor()["state"] != "absent"
+
+    def gvisor_in(self, lines):
+        """Installs or raises gVisor, and believes only the script's own reading of what then stands."""
+        self.gvisor_run(GVISOR_IN, lines, "install")
+        found = self.gvisor()
+        if found["state"] != "installed" or found["release"] != found["named"]:
+            raise Refusal(f"gVisor is not the release this Porelo names after its install: {json.dumps(found)}")
+
+    def gvisor_out(self, lines):
+        self.gvisor_run(GVISOR_OUT, lines, "remove")
+
+    def gvisor_run(self, step, lines, action):
+        """The script takes gVisor's lock itself, and ends 75 while it is held, 69 when unsure."""
+        try:
+            code, said = self.watched(step, lines, GVISOR_SCRIPT, action, "--json")
+        except FileNotFoundError as error:
+            raise Refusal(self.scriptless()) from error
+        msg = f"porelo-gvisor.sh {action} ended with {code}: {said}"
+        holders = self.holders(GVISOR) if code == STOPS["held"] else None
+        if holders:
+            raise Refusal(msg, code, "held", holders=holders, feature=GVISOR)
+        # Held a moment ago and by nobody now: unsure, since a held line names who holds.
+        if code in (STOPS["held"], STOPS["unchecked"]):
+            raise self.unsure(msg)
+        if code != 0:
+            raise Refusal(msg)
+
+    def holders(self, feature):
+        """Who holds a feature, as Porelo reads them."""
+        done = self.ask("usr/bin/porelo", "feature", "holders", feature, "--json")
         try:
             if done.returncode == 0:
                 return json.loads(done.stdout)["features"][0]["holders"]
         except (ValueError, LookupError, TypeError):
             pass
         said = (done.stderr or done.stdout).strip()[-1000:]
-        msg = f"porelo feature holders {FILTER} ended with {done.returncode}: {said}"
-        raise Refusal(msg, STOPS["unchecked"], "unchecked", feature=FILTER, msg=msg)
+        msg = f"porelo feature holders {feature} ended with {done.returncode}: {said}"
+        raise Refusal(msg, STOPS["unchecked"], "unchecked", feature=feature, msg=msg)
 
-    def filter_free(self, lines):
-        """Stops the run before its first change while anybody holds the filter."""
-        try:
-            holders = self.filter_holders()
-        except Refusal as error:
-            lines.say(state=error.state, **error.fields)
-            return error.code
-        if holders:
-            lines.say(state="held", feature=FILTER, holders=holders)
-            return STOPS["held"]
+    def free(self, features, lines):
+        """Stops the run before its first change while anybody holds one of the features."""
+        for feature in features:
+            try:
+                holders = self.holders(feature)
+            except Refusal as error:
+                lines.say(state=error.state, **error.fields)
+                return error.code
+            if holders:
+                lines.say(state="held", feature=feature, holders=holders)
+                return STOPS["held"]
         return 0
 
     def filter_out(self, lines):
@@ -1138,7 +1239,7 @@ class Installation:
             self.apt(FILTER_OUT, lines, "remove", FILTER_PACKAGE)
         except Refusal as error:
             try:
-                holders = self.filter_holders()
+                holders = self.holders(FILTER)
             except Refusal:
                 # apt's own words below say more than that Porelo cannot answer either.
                 holders = None

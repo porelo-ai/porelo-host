@@ -154,8 +154,8 @@ def test_an_absent_feature_is_left_alone(tmp_path):
 
 @pytest.mark.parametrize(
     "features",
-    [["printer"], ["filter"], ["forge", "forge"], [], "forge"],
-    ids=["unknown", "filter", "twice", "empty", "string"],
+    [["printer"], ["filter"], ["gvisor"], ["forge", "forge"], [], "forge"],
+    ids=["unknown", "filter", "gvisor", "twice", "empty", "string"],
 )
 def test_the_remove_playbook_refuses_a_feature_list_it_cannot_mean_before_any_feature(features):
     done = subprocess.run(

@@ -1,0 +1,19 @@
+---
+# Before anything changes, where the inventory names the version; an unnamed one is the newest, asked at its step.
+- name: gvisor_version | Compare the named porelo with the first that brings gVisor
+  ansible.builtin.command:
+    argv: [dpkg, --compare-versions, "{{ porelo_version }}", ge, "{{ __porelo_gvisor_floor }}"]
+  register: __porelo_gvisor_comparison
+  changed_when: false
+  failed_when: __porelo_gvisor_comparison.rc not in [0, 1]
+  check_mode: false
+  when: porelo_version | length > 0
+
+- name: gvisor_version | Refuse a porelo that brings no gVisor
+  ansible.builtin.assert:
+    that: __porelo_gvisor_comparison.rc == 0
+    fail_msg: >-
+      porelo_host_features lists gvisor, which porelo {{ porelo_version }} does not bring: name
+      {{ __porelo_gvisor_floor }} or newer, or leave gvisor out
+    quiet: true
+  when: porelo_version | length > 0

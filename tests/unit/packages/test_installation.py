@@ -145,8 +145,31 @@ print(json.dumps({'version': 1, 'features': [{'feature': sys.argv[3], 'holders':
 """
 
 
+# gVisor's script: status answers the file's text with the file's exit, install and remove write what then stands and log
+# their call; a file gvisor-fails makes them end with its exit and words.
+GVISOR = """import os
+state, action = root / 'gvisor.json', sys.argv[1]
+assert sys.argv[2:] == ['--json']
+if action == 'status':
+    sys.stdout.write(state.read_text())
+    raise SystemExit(int((root / 'gvisor-exit').read_text()) if (root / 'gvisor-exit').exists() else 0)
+with open(root / 'gvisor.log', 'a') as log:
+    log.write(action + '\\n')
+if (root / 'gvisor-fails').exists():
+    code, words = (root / 'gvisor-fails').read_text().split(' ', 1)
+    sys.stderr.write(words)
+    raise SystemExit(int(code))
+if (root / 'gvisor-lies').exists():
+    raise SystemExit(0)
+after = {'install': {'state': 'installed', 'release': 'B', 'named': 'B', 'oldest': 'A'},
+         'remove': {'state': 'absent', 'named': 'B', 'oldest': 'A'}}[action]
+state.write_text(json.dumps({'v': 1, **after}))
+print(json.dumps({'v': 1, 'changed': True, 'release': 'B'}))
+"""
+
+
 def program(machine, name, body):
-    script = machine / "usr/bin" / name
+    script = machine / name if "/" in name else machine / "usr/bin" / name
     script.write_text(
         body if body.startswith("#!") else PROGRAM.replace("{root!r}", repr(str(machine)), 1).replace("{body}", body)
     )
@@ -180,6 +203,7 @@ def machine(tmp_path):
         "etc/porelo-host/features",
         "root",
         "usr/share/porelo-host/collection",
+        "usr/share/porelo/setup",
         "var/lib/porelo-host",
     ):
         (tmp_path / name).mkdir(parents=True, exist_ok=True)
@@ -192,6 +216,8 @@ def machine(tmp_path):
     standing(tmp_path, "porelo", "porelo-message-sluice-filter")
     for name, body in (("dpkg", DPKG), ("dpkg-query", QUERY), ("porelo", PORELO)):
         program(tmp_path, name, body)
+    program(tmp_path, "usr/share/porelo/setup/porelo-gvisor.sh", GVISOR)
+    gvisor(tmp_path)
     program(tmp_path, "apt-get", APT.format(root=str(tmp_path)))
     policy(tmp_path, POLICY.format(suites="snapshots/main"))
     for directory in tmp_path.rglob("*"):
@@ -216,6 +242,18 @@ def apt(machine):
     log = machine / "apt.log"
     calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
     return [call[4:] for call in calls if "--simulate" not in call]
+
+
+def gvisor(machine, state="absent", code=0, **fields):
+    """What gVisor's script answers when asked for its status."""
+    (machine / "gvisor.json").write_text(json.dumps({"v": 1, "state": state, "named": "B", "oldest": "A", **fields}))
+    (machine / "gvisor-exit").write_text(str(code))
+
+
+def gvisor_calls(machine):
+    """Each call of gVisor's script that changes something."""
+    log = machine / "gvisor.log"
+    return log.read_text().split() if log.exists() else []
 
 
 def fresh(machine):
@@ -1173,7 +1211,14 @@ def server(machine):
 def state(entry, machine, name):
     code, lines, errors = ask(entry, machine, ["features"], STRANGER)
     assert code == 0 and len(lines) == 1, (lines, errors)
-    assert [item["feature"] for item in lines[0]["features"]] == ["matrix", "forge", "kvm", "vm-pool", "filter"]
+    assert [item["feature"] for item in lines[0]["features"]] == [
+        "matrix",
+        "forge",
+        "kvm",
+        "vm-pool",
+        "filter",
+        "gvisor",
+    ]
     return next(item for item in lines[0]["features"] if item["feature"] == name)
 
 
@@ -1217,7 +1262,7 @@ def test_features_needs_no_set_up_and_no_ansible(entry, machine):
     fresh(machine)
     code, lines, _unused = ask(entry, machine, ["features"], STRANGER)
     assert code == 0 and lines[0]["kind"] == "minimal" and lines[0]["setup"] == "absent"
-    assert [item["state"] for item in lines[0]["features"]] == ["absent"] * 4 + ["installed"]
+    assert [item["state"] for item in lines[0]["features"]] == ["absent"] * 4 + ["installed", "absent"]
     assert not (machine / "observed.json").exists() and not runs(machine).exists()
 
 
@@ -1382,3 +1427,140 @@ def test_a_home_that_cannot_be_read_gives_unread_and_never_absent(entry, machine
         assert state(entry, machine, "matrix")["state"] == "unread"
     finally:
         home.chmod(0o755)
+
+
+# gVisor needs no set-up, no login and no Ansible, and is believed installed only as its own script reads it.
+def test_gvisor_comes_and_goes_on_a_machine_that_is_not_set_up(entry, machine):
+    fresh(machine)
+    code, lines, errors = ask(entry, machine, ["install", "gvisor"])
+    assert code == 0 and parts(lines) == ["gvisor"], (lines, errors)
+    assert state(entry, machine, "gvisor")["state"] == "installed"
+    code, lines, errors = ask(entry, machine, ["remove", "gvisor"])
+    assert code == 0 and parts(lines) == ["gvisor"], (lines, errors)
+    assert gvisor_calls(machine) == ["install", "remove"] and apt(machine) == []
+    assert not (machine / "observed.json").exists() and not (machine / "var/lib/porelo-host/added").exists()
+    code, lines, errors = ask(entry, machine, ["remove", "gvisor"])
+    assert code == 0 and "not installed" in notes(lines)[0] and gvisor_calls(machine) == ["install", "remove"], lines
+
+
+# up would do nothing with it, and its check would refuse the forge for an address and room only gVisor needs.
+def test_a_later_feature_leaves_gvisor_out_of_what_up_is_asked(entry, machine):
+    gvisor(machine, "installed", release="B")
+    code, lines, errors = ask(entry, machine, ["install", "forge"])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_features"] == ["forge", "filter"] and gvisor_calls(machine) == []
+
+
+# A task would lose the kernel it runs on: nothing at all changes while one holds gVisor.
+def test_held_gvisor_stops_the_removal_before_any_feature_goes(entry, machine):
+    feature(machine, "matrix")
+    gvisor(machine, "installed", release="B")
+    (machine / "holders").write_text('[{"holder":"porelod","pid":4242}]')
+    code, lines, _unused = ask(entry, machine, ["remove", "gvisor", "matrix"])
+    assert code == 75
+    assert lines[-2] == {
+        "v": 1,
+        "state": "held",
+        "feature": "gvisor",
+        "holders": [{"holder": "porelod", "pid": 4242}],
+    }
+    assert gvisor_calls(machine) == [] and not (machine / "observed.json").exists()
+
+
+def test_a_failed_install_of_gvisor_says_why(entry, machine):
+    (machine / "gvisor-fails").write_text("5 echo marker\n")
+    code, lines, _unused = ask(entry, machine, ["install", "gvisor"])
+    assert code == 1 and any("echo marker" in line.get("msg", "") for line in lines), lines
+
+
+# A task would start under another release than the one this Porelo was tested with.
+def test_an_install_that_leaves_another_release_in_use_fails(entry, machine):
+    gvisor(machine, "installed", release="A")
+    (machine / "gvisor-lies").write_text("")
+    code, lines, _unused = ask(entry, machine, ["install", "gvisor"])
+    assert code == 1 and any("not the release" in line.get("msg", "") for line in lines), lines
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ({"state": "installed", "release": "B"}, ("installed", [])),
+        ({"state": "installed", "release": "A"}, ("installed", [])),
+        ({"state": "partial", "release": "0", "missing": ["the release B"]}, ("partial", ["the release B"])),
+        ({"state": "absent"}, ("absent", [])),
+    ],
+)
+def test_gvisor_reads_as_its_script_says(entry, machine, answer, expected):
+    gvisor(machine, **answer)
+    item = state(entry, machine, "gvisor")
+    assert (item["state"], item["missing"], item["before"]) == (*expected, False)
+
+
+# Taken for absent, gVisor that stands would be offered for installing and never taken out.
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"state": "unread", "msg": "echo marker", "code": 69},
+        {"state": "absent", "code": 69},
+        {"state": "absent", "code": 5},
+        {"state": "installed"},
+        {"state": "partial"},
+        {"state": "gone"},
+        {"state": "absent", "v": 2},
+        {"state": "absent", "v": True},
+        {"state": "absent", "echo": "marker"},
+        {"state": "partial", "missing": "echo marker"},
+    ],
+)
+def test_an_answer_about_gvisor_it_cannot_take_is_unread_and_never_absent(entry, machine, answer):
+    gvisor(machine, **answer)
+    item = state(entry, machine, "gvisor")
+    assert item["state"] == "unread" and item["msg"], item
+    code, lines, _unused = ask(entry, machine, ["remove", "gvisor"])
+    assert code == 69 and gvisor_calls(machine) == [], lines
+
+
+def test_a_porelo_without_gvisor_s_script_reads_unread_for_it_alone(entry, machine):
+    (machine / "usr/share/porelo/setup/porelo-gvisor.sh").unlink()
+    item = state(entry, machine, "gvisor")
+    assert item["state"] == "unread" and "update porelo" in item["msg"]
+    assert state(entry, machine, "filter")["state"] == "installed"
+
+
+# The filter and gVisor have no record: one under their name is somebody else's, never a state.
+@pytest.mark.parametrize("name", ["filter", "gvisor"])
+def test_a_record_of_what_stands_on_porelo_alone_is_refused(entry, machine, name):
+    feature(machine, name)
+    code, lines, _unused = ask(entry, machine, ["install", "matrix"])
+    assert code == 1 and "Unknown feature record" in lines[-1]["msg"], lines
+
+
+# A task runs on the release in use: raising it says held with who holds it, and never held by nobody.
+@pytest.mark.parametrize("action", ["install", "remove"])
+@pytest.mark.parametrize(
+    "exit_code, holders, expected, said",
+    [
+        (75, '[{"holder":"porelod","pid":4242}]', 75, "held"),
+        (75, "[]", 69, "unchecked"),
+        (69, "[]", 69, "unchecked"),
+        (5, "[]", 1, "failed"),
+    ],
+)
+def test_gvisor_s_script_refusing_ends_the_run_with_its_reason(
+    entry, machine, monkeypatch, action, exit_code, holders, expected, said
+):
+    gvisor(machine, "installed", release="A")
+    (machine / "gvisor-fails").write_text(f"{exit_code} echo marker\n")
+    (machine / "holders").write_text(holders)
+    # Taken between the check before the first change and the script's own lock.
+    monkeypatch.setattr(entry.Installation, "free", lambda *_unused: 0)
+    code, lines, _unused = ask(entry, machine, [action, "gvisor"])
+    assert code == expected and said in [line["state"] for line in lines], lines
+    assert all(line["holders"] for line in lines if line["state"] == "held"), lines
+
+
+# "No such file" tells a person nothing; that porelo is too old tells them what to do.
+def test_an_install_of_gvisor_beside_a_porelo_without_its_script_says_to_update_porelo(entry, machine):
+    (machine / "usr/share/porelo/setup/porelo-gvisor.sh").unlink()
+    code, lines, _unused = ask(entry, machine, ["install", "gvisor"])
+    assert code == 1 and any("update porelo" in line.get("msg", "") for line in lines), lines

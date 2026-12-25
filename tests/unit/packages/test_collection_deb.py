@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 BUILD = Path(__file__).parents[3] / "build/build-collection-deb.py"
+FIRST = "0.5.1~snapshot.4711"
 
 
 def archive(tmp_path, extra=None):
@@ -25,6 +26,7 @@ def archive(tmp_path, extra=None):
         "LICENSE": "License\n",
         "meta/runtime.yml": "requires_ansible: '>=2.19.0'\n",
         "plugins/callback/lines.py": "# callback\n",
+        "roles/porelo/vars/main.yml": f'__porelo_gvisor_floor: "{FIRST}"\n',
     }
     files.update(
         {
@@ -85,7 +87,10 @@ def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path
     assert f"Version: {version}\n" in control
     depends = next(line for line in control.splitlines() if line.startswith("Depends:"))
     # porelo's package brings this one onto every machine, so ansible-core must not come with it.
-    assert {value.strip() for value in depends.split(":", 1)[1].split(",")} == {"porelo", "python3"}
+    assert {value.strip() for value in depends.split(":", 1)[1].split(",")} == {
+        f"porelo (>= {FIRST})",
+        "python3",
+    }
     with tarfile.open(fileobj=io.BytesIO(members["data.tar.gz"])) as payload:
         members = payload.getmembers()
         assert all(member.uid == 0 and member.gid == 0 and not member.mode & 0o022 for member in members)
@@ -97,7 +102,15 @@ def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path
         for playbook in ("up", "remove"):
             tasks = [step["task"] for step in steps[playbook]]
             assert tasks and len(tasks) == len(set(tasks)), tasks
-        assert {step["part"] for step in steps["up"]} == {"setup", "matrix", "forge", "kvm", "vm-pool", "host"}
+        assert {step["part"] for step in steps["up"]} == {
+            "setup",
+            "matrix",
+            "forge",
+            "kvm",
+            "vm-pool",
+            "gvisor",
+            "host",
+        }
         assert {step["part"] for step in steps["remove"]} == {"locks", "matrix", "forge", "kvm", "vm-pool", "setup"}
         actions_path = "./usr/share/polkit-1/actions/org.porelo.host.installation.policy"
         policy = ET.fromstring(payload.extractfile(actions_path).read())
@@ -109,6 +122,15 @@ def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path
             "org.freedesktop.policykit.exec.allow_gui": "true",
         }
         assert [node.text for node in actions[0].find("defaults")] == ["auth_admin"] * 3
+
+
+# A package without the porelo it needs, or with words in its place, could stand beside one that knows fewer features.
+@pytest.mark.parametrize("floor", ['"0.5.1), other (= 1"', '""', "null"])
+def test_a_first_porelo_that_is_no_version_makes_no_package(tmp_path, floor):
+    source = archive(tmp_path, {"roles/porelo/vars/main.yml": f"__porelo_gvisor_floor: {floor}\n"})[0]
+    done = build(tmp_path, source)
+    assert done.returncode != 0 and "REFUSED" in done.stderr
+    assert not list(tmp_path.rglob("*.deb"))
 
 
 # A collection archive must never overwrite the builder's files or install a symlink to caller-owned code.

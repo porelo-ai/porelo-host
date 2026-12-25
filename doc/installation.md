@@ -19,16 +19,24 @@ that read or drive it: Porelo reads the records, porelo-frontend runs the entry 
 | `kvm` | KVM and libvirt | – |
 | `vm-pool` | the VM pool the forge's runner rents from | `forge`, `kvm` |
 | `filter` | the message filter, the package `porelo-message-sluice-filter` | – |
+| `gvisor` | gVisor, the kernel of its own a task's container can run on | an x86-64 processor, 500 MiB under `/usr` |
 
 `up` installs them in the order `kvm`, `forge`, `vm-pool`, `matrix`; a removal takes them out in the order `vm-pool`,
-`kvm`, `forge`, `matrix`, so `vm-pool` goes before `kvm` and `forge`. The root entry installs the filter after the
-others and takes it out after them. A removal takes the lock of every other feature it names before it changes any of
-them, and asks first who holds the filter, so a refusal leaves all of them as they were; the filter's package takes its
-own lock when its turn comes. A removal of `kvm` is refused while any libvirt domain exists.
+`kvm`, `forge`, `matrix`, so `vm-pool` goes before `kvm` and `forge`. The root entry installs the filter and then
+gVisor after the others and takes them out after them. A removal takes the lock of every other feature it names before
+it changes any of them, and asks first who holds the filter or gVisor, so a refusal leaves all of them as they were;
+the filter's package and gVisor's script take their own lock when their turn comes. A removal of `kvm` is refused
+while any libvirt domain exists.
 
 **A host's telemetry is no feature**: every `up` on a `host` sets it up with the base and `down` takes it out, so no
 inventory lists it and no record names it. A `local` installation has none; [Telemetry](telemetry.md) says what a
 developer runs instead.
+
+**gVisor comes and goes by Porelo's own script**, `/usr/share/porelo/setup/porelo-gvisor.sh`, which holds the release
+and its digest and fetches it from `storage.googleapis.com`; the collection names neither. An install raises an older
+release. On a host `up` installs it where `porelo_host_features` lists it, after a check that asks for the processor,
+the room and the address, and refuses a named porelo that is too old to bring it. `up` without it in the list leaves
+it as it stands, and so does `down`, which says so.
 
 ## The records
 
@@ -60,6 +68,8 @@ line, UTF-8, ending in a newline, written whole by a rename.
 - **`filter` has no record here**: its package is the record. It is installed when `porelo-message-sluice-filter`
   stands installed in the package database, partial in any other state the package database names for it, absent
   otherwise.
+- **`gvisor` has none either**: Porelo's script says what stands, and an answer the entry does not understand reads
+  `unread`, never absent.
 
 ### The lock files
 
@@ -70,8 +80,8 @@ Each installed feature has its lock file and its holders' directory, as Porelo's
 
 - **The installation writes these two lines into `/etc/tmpfiles.d/porelo-feature-<feature>.conf`** for `matrix`,
   `forge`, `kvm` and `vm-pool`, before `installing` turns into `installed`, and has `systemd-tmpfiles --create` make
-  them at once. The filter's package ships its own in `/usr/lib/tmpfiles.d/porelo-feature-filter.conf`; porelo's
-  package ships the base directory `/run/porelo-features`.
+  them at once. The filter's package ships its own in `/usr/lib/tmpfiles.d/porelo-feature-filter.conf`, and
+  gVisor's script keeps gVisor's; porelo's package ships the base directory `/run/porelo-features`.
 - **A removal takes the lock exclusively without waiting** before it changes anything, as Porelo's feature locks say.
   Held, it removes nothing and exits 75, naming every holder and why; cannot check, it exits 69 and removes nothing.
   Holding the lock to its end, it removes the feature, then its `tmpfiles.d` file, then the lock file and the holders'
@@ -91,9 +101,9 @@ installation lock: the feature's lock is kept until the run ends, and at most an
 ### The set-up
 
 The set-up is the host's packages, Porelo machine-wide, the person in `porelo-people` and the people's commands.
-`matrix`, `forge`, `kvm` and `vm-pool` need it, `filter` does not. On a `local` machine its last step leaves the file
-`/var/lib/porelo-host/set-up`; without that file one that began is partial, and the next install runs it again. A host's
-set-up is `host up`'s.
+`matrix`, `forge`, `kvm` and `vm-pool` need it, `filter` and `gvisor` do not. On a `local` machine its last step
+leaves the file `/var/lib/porelo-host/set-up`; without that file one that began is partial, and the next install runs
+it again. A host's set-up is `host up`'s.
 
 ### The inventory last run
 
@@ -119,7 +129,7 @@ collection with `-c local`.
 | `install <feature>... [--person <login>]` | sets up what the features need where it is missing, then the features and those they need; nothing else runs again |
 | `remove <feature>... [--unsafe-confirmed] [--with-setup]` | takes the features out, and with `--with-setup` the set-up after them |
 | `remove --with-setup` | takes out a set-up no feature needs any more |
-| `features` | prints each feature's state in one line and runs nothing |
+| `features` | prints each feature's state in one line and changes nothing |
 | `plan <install or remove as above>` | prints what the call would do and runs nothing |
 | `follow <run>` | prints a run's lines from its first and follows it to its end |
 
@@ -131,7 +141,7 @@ collection with `-c local`.
   Where no channel lists the installed version, an older one or one installed from a file, the channel that lists
   porelo's other versions counts. It refuses when apt names none, or two.
 - **The first step brings `ansible-core`** without its recommendations where it is missing. The package itself depends
-  on porelo and python3 alone, and `plan` and the filter need no Ansible.
+  on porelo and python3 alone, and `plan`, the filter and gVisor need no Ansible.
 - **`install vm-pool` brings `forge` and `kvm`** where they are missing. Where no pool size was ever given it takes one
   Ubuntu VM and says so in a `note` line.
 - **What another feature stands on stays**: `remove forge` or `remove kvm` beside an unnamed `vm-pool`, and
@@ -148,7 +158,7 @@ collection with `-c local`.
 
   These are parts the set-up added, as `/var/lib/porelo-host/added/` records them, and apt's own autoremove, simulated,
   says which packages nothing else needs. `--with-setup` takes them out once Ansible has ended, `ansible-core` among
-  them. Porelo, the filter and `porelo-host-collection` stay.
+  them. Porelo, the filter, gVisor and `porelo-host-collection` stay.
 - **A set-up left standing is taken out by hand** with `remove --with-setup`.
 
 - **`plan`, `features` and `follow` need no root**: `plan` and `features` run as any account, `follow` as an
@@ -193,12 +203,13 @@ collection with `-c local`.
 
 ## What `features` says
 
-`features` prints one line and exits 0. It runs no Ansible, so a program may ask it every few seconds.
+`features` prints one line and exits 0. It runs no Ansible and changes nothing, so a program may ask it
+every few seconds.
 
     {"v": 1, "state": "features", "kind": "local", "setup": "installed", "features": [{"feature": "kvm", "state": "installed", "before": true, "missing": []}, ...]}
 
-`kind` is `minimal`, `local` or `host`, `setup` is `installed`, `partial` or `absent`, and all five features stand in
-the order `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
+`kind` is `minimal`, `local` or `host`, `setup` is `installed`, `partial` or `absent`, and all six features stand in
+the order `matrix`, `forge`, `kvm`, `vm-pool`, `filter`, `gvisor`.
 
 | `state` | When |
 |---|---|
@@ -210,7 +221,7 @@ the order `matrix`, `forge`, `kvm`, `vm-pool`, `filter`.
 | `unread` | its state cannot be known; `msg` says why |
 
 - **`before`** is true when every part of the feature stood here before Porelo. Only `kvm` can read so: the other
-  features have parts only Porelo makes, and the filter's package is Porelo's own.
+  features have parts only Porelo makes, and the filter's package and gVisor's release are Porelo's own.
 - **Parts several features share**, such as podman, do not make a feature `partial` on their own, and neither do
   packages the set-up added.
 - **Only a homeserver of the package `porelo-matrix-homeserver` in the person's account counts** as a part of `matrix`,

@@ -10,6 +10,7 @@
     "forge_mib": 2048, "runner_mib": 512, "matrix_mib": 1024
   },
   "disk_free_gib": null,
+  "gvisor_free_mib": 500,
   "reach": {
     "always": ["fuinorg.jfrog.io:443"],
     "forge": [
@@ -17,6 +18,7 @@
       "central.sonatype.com:443"
     ],
     "telemetry": ["registry-1.docker.io:443"],
+    "gvisor": ["storage.googleapis.com:443"],
     "ubuntu": ["cloud-images.ubuntu.com:443"],
     "fedora": ["dl.fedoraproject.org:443"],
     "held": {

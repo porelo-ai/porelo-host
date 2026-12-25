@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -612,3 +613,33 @@ def test_the_telemetrys_ports_must_be_free_until_its_own_sockets_hold_them(tmp_p
     assert found["ports"]["state"] == "pass"
     _, _, found = ask(machine(tmp_path, {unit: None}), kvm=False)
     assert "ports" not in found and "telemetry" not in found
+
+
+# A host that cannot take gVisor learns it before up changes anything; one that does not ask for it learns nothing new.
+@pytest.mark.parametrize(
+    "processor, room, failed",
+    [("x86_64", 1, set()), ("aarch64", 1, {"gvisor_processor"}), ("x86_64", 10**9, {"gvisor_disk"})],
+)
+def test_what_gvisor_needs_is_asked_only_where_it_is_listed(tmp_path, processor, room, failed):
+    root = machine(tmp_path, {"processor": processor})
+    limits = json.dumps(LIMITS | {"gvisor_free_mib": room})
+    for choices in ({"gvisor": True}, {"gvisor": False}, {}):
+        command = ["python3", str(SCRIPT), "--root", str(root), "--no-network", "--limits", limits]
+        done = subprocess.run([*command, "--choices", json.dumps(choices)], capture_output=True, text=True, check=False)
+        found = {row["id"]: row for row in json.loads(done.stdout)["findings"]}
+        asked = {"gvisor_processor", "gvisor_disk", "reach_storage.googleapis.com"}
+        assert asked & found.keys() == (asked if choices.get("gvisor") else set()), found.keys()
+        assert {name for name, row in found.items() if row["state"] == "fail"} == (
+            failed if choices.get("gvisor") else set()
+        )
+
+
+# Rounded up, up would change the host before gVisor's own script refuses the room.
+@pytest.mark.parametrize("free, state", [(499, "fail"), (500, "pass")])
+def test_the_room_for_gvisor_is_never_rounded_up(monkeypatch, free, state):
+    module = load()
+    sizes = types.SimpleNamespace(f_bavail=free * 256, f_frsize=4096)
+    monkeypatch.setattr(module.os, "statvfs", lambda _unused: sizes)
+    findings = module.Findings()
+    module.check_gvisor(module.Machine("", False), findings, {"gvisor_free_mib": 500}, {"gvisor": True})
+    assert {row["id"]: row["state"] for row in findings.rows}["gvisor_disk"] == state

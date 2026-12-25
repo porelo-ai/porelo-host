@@ -1,0 +1,41 @@
+---
+# gVisor, by Porelo's own script: it holds the release, its digest and its address, and raises an older one. A dry run
+# has neither raised porelo nor installed gVisor, so it asks for neither.
+- name: gvisor | Look for the script the installed porelo brings
+  ansible.builtin.stat:
+    path: "{{ __porelo_gvisor_script }}"
+  register: __porelo_gvisor_there
+
+- name: gvisor | Refuse a porelo without it
+  ansible.builtin.assert:
+    that: __porelo_gvisor_there.stat.exists
+    fail_msg: >-
+      porelo_host_features lists gvisor, but the installed porelo has no {{ __porelo_gvisor_script }}: take porelo
+      {{ __porelo_gvisor_floor }} or newer, or leave gvisor out
+    quiet: true
+  when: not ansible_check_mode
+
+# The script's own words are the reason a person reads; its answer on standard output says whether anything changed.
+- name: gvisor | Install the release this porelo names
+  ansible.builtin.command:
+    argv: ["{{ __porelo_gvisor_script }}", install, --json]
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_gvisor_install
+  changed_when: __porelo_gvisor_install.rc == 0 and (__porelo_gvisor_install.stdout | from_json).changed
+
+- name: gvisor | Ask which release is in use
+  ansible.builtin.command:
+    argv: ["{{ __porelo_gvisor_script }}", status, --json]
+  register: __porelo_gvisor_status
+  changed_when: false
+
+- name: gvisor | Stop unless it is the release this porelo names
+  ansible.builtin.assert:
+    that:
+      - __porelo_gvisor_said.state == 'installed'
+      - __porelo_gvisor_said.release == __porelo_gvisor_said.named
+    fail_msg: "gVisor is not the release this porelo names after its install: {{ __porelo_gvisor_status.stdout }}"
+    quiet: true
+  when: not ansible_check_mode
+  vars:
+    __porelo_gvisor_said: "{{ __porelo_gvisor_status.stdout | from_json }}"

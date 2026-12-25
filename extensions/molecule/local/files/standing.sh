@@ -96,6 +96,16 @@ else
     echo 'NOTE no /dev/kvm on this machine: what stands of KVM is not checked'
 fi
 
+# gVisor needs no set-up and no login, and leaves nothing of its own behind.
+entry_does install gvisor
+ok 'gVisor installs on a machine that is not set up' reads gvisor installed new
+ok 'nothing of the set-up came with it' test ! -e /etc/porelo-host/host.yml -a ! -e /var/lib/porelo-host/set-up
+entry_does install gvisor
+ok 'a second install keeps it' reads gvisor installed new
+entry_does remove gvisor
+ok 'gVisor is taken out' reads gvisor absent new
+ok 'nothing of its release is left' test ! -e /usr/lib/porelo-gvisor -a ! -e /run/porelo-features/gvisor.lock
+
 # The person's own homeserver: its volume is what the entry finds of it.
 volume=$home/.local/share/containers/storage/volumes/porelo-matrix-homeserver
 as_person mkdir -p "$volume/_data"

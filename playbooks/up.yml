@@ -55,6 +55,12 @@
       ansible.builtin.include_role:
         name: porelo.host.check
 
+    - name: Stop on a named porelo that brings no gVisor, where the host asks for it
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: gvisor_version
+      when: "'gvisor' in __porelo_host_changing"
+
     # After the check, which refuses before anything changes: the settings the root entry starts its next action from.
     - name: Keep the settings this run reads, for the installation's root entry
       ansible.builtin.include_tasks: tasks/keep.yml
@@ -112,6 +118,18 @@
           seconds: 50
           part: setup
       when: __porelo_host_set_up
+
+    # The root entry installs it by itself, as it does the filter; up raises an older release too.
+    - name: Install gVisor, where the host asks for it
+      ansible.builtin.include_role:
+        name: porelo.host.porelo
+        tasks_from: gvisor
+      vars:
+        porelo_host_step:
+          text: Installing gVisor
+          seconds: 30
+          part: gvisor
+      when: "'gvisor' in __porelo_host_changing"
 
     - name: Put the person into the group porelo-people
       ansible.builtin.include_role:
