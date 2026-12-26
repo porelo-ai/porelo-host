@@ -33,6 +33,7 @@ def test_every_account_uses_root_owned_keys_and_revocations():
     # sshd keeps the first value it reads, so neither forwarding keyword may stand before the Match blocks.
     assert directives == {
         "Port": "22",
+        "HostKey": "/etc/ssh/ssh_host_ed25519_key",
         "PasswordAuthentication": "no",
         "KbdInteractiveAuthentication": "no",
         "AuthorizedKeysFile": "/etc/ssh/authorized_keys/%u",
@@ -57,7 +58,7 @@ def test_every_account_uses_root_owned_keys_and_revocations():
 
 
 def test_sshd_accepts_the_policy_and_only_people_can_forward_sockets(tmp_path):
-    """Prevent invalid Match settings breaking logins or allowing nonmembers to forward sockets."""
+    """Prevent invalid Match settings breaking logins, nonmembers forwarding sockets or a second host key served."""
     sshd = shutil.which("sshd")
     if sshd is None:
         pytest.skip("sshd is not installed")
@@ -70,7 +71,8 @@ def test_sshd_accepts_the_policy_and_only_people_can_forward_sockets(tmp_path):
     group = grp.getgrgid(os.getgid()).gr_name
     config = tmp_path / "sshd_config"
     for match, expected in [(group, "yes"), ("porelo-nonmember-fixture", "no")]:
-        config.write_text(f"HostKey {key}\n" + drop_in().replace("Group porelo-people", f"Group {match}"))
+        policy = drop_in().replace("/etc/ssh/ssh_host_ed25519_key", str(key))
+        config.write_text(policy.replace("Group porelo-people", f"Group {match}"))
         result = subprocess.run(
             [sshd, "-T", "-f", str(config), "-C", f"user={user},host=example.org,addr=192.0.2.1"],
             capture_output=True,
@@ -78,6 +80,8 @@ def test_sshd_accepts_the_policy_and_only_people_can_forward_sockets(tmp_path):
             check=False,
         )
         assert result.returncode == 0, result.stderr
+        served = [line for line in result.stdout.splitlines() if line.startswith("hostkey ")]
+        assert served == [f"hostkey {key}"]
         settings = dict(line.split(None, 1) for line in result.stdout.splitlines())
         assert settings["allowstreamlocalforwarding"] == expected
         assert settings["allowtcpforwarding"] == expected

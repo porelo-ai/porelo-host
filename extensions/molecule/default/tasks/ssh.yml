@@ -25,3 +25,72 @@
     cmd: "{{ playbook_dir }}/files/verify-ssh.py"
     executable: /usr/bin/python3
   changed_when: false
+
+# The second converge changed nothing with the three files there, so what is missing here an up took away.
+- name: ssh | List the host key files every up left
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ssh_host_*_key
+  register: verify_ssh_keys_kept
+
+- name: ssh | Verify up kept the host key files sshd does not serve
+  ansible.builtin.assert:
+    that: verify_ssh_keys_kept.files | map(attribute='path') | sort == verify_ssh_keys_expected
+    fail_msg: >-
+      asked for {{ verify_ssh_keys_expected }}, got {{ verify_ssh_keys_kept.files | map(attribute='path') | sort }}
+  vars:
+    verify_ssh_keys_expected:
+      - /etc/ssh/ssh_host_ecdsa_key
+      - /etc/ssh/ssh_host_ed25519_key
+      - /etc/ssh/ssh_host_rsa_key
+
+- name: ssh | Verify every up kept the three host keys themselves
+  ansible.builtin.command:
+    argv: [sha256sum, --check, --strict, /root/host-keys.sha256]
+  changed_when: false
+
+- name: ssh | Take the ecdsa and rsa host keys away
+  ansible.builtin.file:
+    path: "/etc/ssh/ssh_host_{{ item }}"
+    state: absent
+  loop: [ecdsa_key, ecdsa_key.pub, rsa_key, rsa_key.pub]
+
+# Runs the package's own script, as an upgrade does; tried again while Ubuntu's daily package run holds the lock.
+- name: ssh | Configure openssh-server again
+  ansible.builtin.command:
+    argv: [dpkg-reconfigure, --frontend=noninteractive, openssh-server]
+  register: verify_ssh_reconfigured
+  until: verify_ssh_reconfigured.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: true
+
+- name: ssh | Verify the ed25519 host key is still the same
+  ansible.builtin.command:
+    argv: [sha256sum, --check, --strict, --ignore-missing, /root/host-keys.sha256]
+  changed_when: false
+
+- name: ssh | List the host key files after the package's configuration
+  ansible.builtin.find:
+    paths: /etc/ssh
+    patterns: ssh_host_*_key
+  register: verify_ssh_keys_after
+
+# Asked of the running server, whose answer is what a client pins; none at all is an empty list, refused below.
+- name: ssh | Read the host keys sshd serves
+  ansible.builtin.command:
+    argv: [ssh-keyscan, -T, "10", -t, "ecdsa,ed25519,rsa", 127.0.0.1]
+  register: verify_ssh_scan
+  changed_when: false
+
+- name: ssh | Verify the ed25519 host key is the only one made and served
+  ansible.builtin.assert:
+    that:
+      - verify_ssh_keys_after.files | map(attribute='path') | list == ['/etc/ssh/ssh_host_ed25519_key']
+      - verify_ssh_served == ['ssh-ed25519']
+    fail_msg: >-
+      asked for the ed25519 host key alone, got the files
+      {{ verify_ssh_keys_after.files | map(attribute='path') | sort }} and served {{ verify_ssh_served }}
+  vars:
+    verify_ssh_served: >-
+      {{ verify_ssh_scan.stdout_lines | reject('match', '#') | map('split') | map(attribute=1) | list }}

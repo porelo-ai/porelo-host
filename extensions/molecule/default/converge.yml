@@ -291,6 +291,20 @@
       register: converge_admin_key
       changed_when: "'changed' in converge_admin_key.stdout"
 
+    # The run's seed brings the ed25519 key alone; a host that has all three keeps their files through every up.
+    - name: Give the host an ecdsa and an rsa host key beside its ed25519 one
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, "{{ item }}", -N, "", -f, "/etc/ssh/ssh_host_{{ item }}_key"]
+        creates: "/etc/ssh/ssh_host_{{ item }}_key"
+      loop: [ecdsa, rsa]
+
+    # Read again by verify: a key made anew at the same path is another identity.
+    - name: Note the three host keys before the first up
+      ansible.builtin.shell:
+        cmd: sha256sum /etc/ssh/ssh_host_{ecdsa,ed25519,rsa}_key.pub > /root/host-keys.sha256
+        executable: /bin/bash
+        creates: /root/host-keys.sha256
+
     # Once: the first up, before Porelo's handed-over packages are installed over the published ones.
     - name: Read whether the first up ran
       ansible.builtin.stat:

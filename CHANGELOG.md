@@ -97,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A host's sshd serves its ed25519 host key alone, so an upgrade of `openssh-server` makes no further host key. Existing
+  ecdsa and rsa key files stay. Whoever pinned only one of those two is refused with a changed host identification until
+  they pin the ed25519 key instead, which the host's card names and `/etc/ssh/ssh_host_ed25519_key.pub` holds.
 - `up` installs the adapter a host's organization names for its central forge (`settings.forge_adapter`), so the first
   refresh adds the read keys with no package put in by hand. A name that is no adapter's is refused, and so is a
   `porelo` or `porelo-host` too old to read it, before any file of the organization is written; settings without it

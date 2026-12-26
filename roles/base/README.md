@@ -11,6 +11,9 @@ with the room enabled `transport` (port `8448` by default), whose socket is the 
 reports; on every host `telemetry` and `otlp` (ports `3310` and `3311`), the telemetry's page and intake. An entry out of shape (its name, port, `opens`, socket or `settings`), a `describe` that names not exactly one
 socket, or two entries sharing a name or a port stops `up`.
 
+sshd serves the ed25519 host key alone, so an upgrade of `openssh-server` makes no other; ecdsa and rsa key files a
+host already has stay where they are.
+
 On a local installation (`porelo_host_installation: local`) it installs no SSH server and sets neither the SSH policy
 nor the firewall; `tasks_from: added` records what a role is about to add, `tasks_from: local_person` puts the person
 into `porelo-people`, and `tasks_from: down` takes the person out again and removes the groups the record names, as

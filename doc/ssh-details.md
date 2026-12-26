@@ -8,6 +8,8 @@ How the host's SSH policy, key files, revocation list and socket forwarding work
 - **Port.** The host's public interfaces accept SSH on TCP port 22.
 - **Drop-in.** The base role installs `/etc/ssh/sshd_config.d/10-porelo-host.conf` before cloud-init's drop-in,
   validates the daemon configuration and reloads it before continuing.
+- **Host key.** sshd serves the ed25519 host key alone, so an upgrade of `openssh-server` makes no other. Files of
+  other host keys stay, unserved.
 - **Authentication.** Password and keyboard-interactive authentication are disabled.
 - **Key files.** Every account uses `/etc/ssh/authorized_keys/%u`, owned by root, and `/etc/ssh/porelo-revoked.krl`.
 

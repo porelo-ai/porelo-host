@@ -78,10 +78,13 @@
 # sshd keeps the first value it reads, so forwarding is set only in the Match blocks. OpenSSH forwards no Unix
 # socket while AllowTcpForwarding is no, and PermitOpen none refuses socket paths too: a person may forward local
 # TCP, which reaches nothing their shell does not, and PermitListen none refuses every remote TCP listener.
+# Without a HostKey line openssh-server makes each missing host key at its upgrade, and the host's kept identity no
+# longer fits.
 - name: ssh | Restrict forwarding before cloud-init's SSH configuration
   ansible.builtin.copy:
     content: |
       Port 22
+      HostKey /etc/ssh/ssh_host_ed25519_key
       PasswordAuthentication no
       KbdInteractiveAuthentication no
       AuthorizedKeysFile /etc/ssh/authorized_keys/%u
