@@ -367,27 +367,17 @@ jobs:
                       || { echo "::error::${debs[0]} names another package"; exit 1; }
                   echo "DEB=${debs[0]}" >> "$GITHUB_ENV"
 
-            # An index that cannot be read ends the step: whether the version is released is then unknown.
+            # The shared rule reads the pool, then the index. Any answer that says neither published nor not published
+            # ends the step. One package, so a release is never half uploaded.
             - name: A released version is never replaced
               if: github.ref_type == 'tag'
               env:
                   JF_URL: ${{ vars.JF_URL }}
               run: |
-                  set -euo pipefail
-                  . .github/actions/porelo-fetch/pinned.sh
-                  [ -n "$JF_URL" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
-                  index=$RUNNER_TEMP/released
-                  pinned_retry "the releases index" curl -fsSL --proto '=https' --proto-redir '=https' \
-                      -o "$index" "${JF_URL%/}/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages"
-                  [ -s "$index" ] || { echo "::error::the releases index is empty"; exit 1; }
-                  if grep -qxF "Filename: $POOL/$DEB" "$index"; then
-                      echo "::error::$DEB is released already"
-                      exit 1
-                  fi
-                  # An upload whose indexing failed stands in the pool alone.
-                  code=$(pinned_retry "the pool" curl -sSIL --proto '=https' --proto-redir '=https' --max-time 60 -o /dev/null \
-                      -w '%{http_code}' "${JF_URL%/}/artifactory/porelo-dist-deb/$POOL/$DEB")
-                  [ "$code" = 404 ] || { echo "::error::$DEB in the pool answered $code, not 404"; exit 1; }
+                  set -eu
+                  tools=("$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" org.fuin.porelo.release.Main)
+                  "${tools[@]}" artifactory left "release/$DEB" "porelo-dist-deb/$POOL/"
+                  "${tools[@]}" artifactory unreleased "release/$DEB"
 
             - name: The package in Porelo's apt channel
               env:
