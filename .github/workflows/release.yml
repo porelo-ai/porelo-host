@@ -389,7 +389,6 @@ jobs:
                       -w '%{http_code}' "${JF_URL%/}/artifactory/porelo-dist-deb/$POOL/$DEB")
                   [ "$code" = 404 ] || { echo "::error::$DEB in the pool answered $code, not 404"; exit 1; }
 
-            # Marked amd64 although its name says all, as porelo-providers is: the one architecture porelo is built for.
             - name: The package in Porelo's apt channel
               env:
                   JF_URL: ${{ vars.JF_URL }}
@@ -400,27 +399,36 @@ jobs:
                   [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
                   "$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" org.fuin.porelo.release.Main \
                       artifactory put "release/$DEB" "porelo-dist-deb/$POOL/" \
-                      "deb.distribution=$CHANNEL;deb.component=main;deb.architecture=amd64"
+                      "deb.distribution=$CHANNEL;deb.component=main;deb.architecture=all"
 
             # Artifactory indexes after the upload, by itself and without a word when it fails, so the index is read back
-            # without a token, as apt reads it, until it names the very file just uploaded.
+            # without a token, as apt reads it, until it names the very file just uploaded. A package for every architecture
+            # stands in the index of its own name and in amd64's; one that is not there yet names nothing.
             - name: The package is indexed, not merely stored
               env:
                   JF_URL: ${{ vars.JF_URL }}
               run: |
                   set -euo pipefail
                   . .github/actions/porelo-fetch/pinned.sh
-                  index=$RUNNER_TEMP/Packages
+                  missing=
                   for i in $(seq 60); do
-                      pinned_retry "the $CHANNEL index" curl -fsSL --proto '=https' --proto-redir '=https' \
-                          -o "$index" "${JF_URL%/}/artifactory/porelo-dist-deb/dists/$CHANNEL/main/binary-amd64/Packages"
-                      if grep -qxF "Filename: $POOL/$DEB" "$index"; then
-                          echo "indexed after about $(( (i - 1) * 10 )) s"
+                      missing=
+                      for architecture in all amd64; do
+                          index=$RUNNER_TEMP/Packages-$architecture
+                          code=$(pinned_retry "the $CHANNEL index of $architecture" curl -sSL --proto '=https' \
+                              --proto-redir '=https' --max-time 60 -o "$index" -w '%{http_code}' \
+                              "${JF_URL%/}/artifactory/porelo-dist-deb/dists/$CHANNEL/main/binary-$architecture/Packages")
+                          code=${code: -3} # each attempt prints its own, the last one counts
+                          [ "$code" = 200 ] && grep -qxF "Filename: $POOL/$DEB" "$index" \
+                              || missing+=" $architecture ($code)"
+                      done
+                      if [ -z "$missing" ]; then
+                          echo "indexed for all and amd64 after about $(( (i - 1) * 10 )) s"
                           exit 0
                       fi
                       sleep 10
                   done
-                  echo "::error::$DEB is uploaded, but not in the $CHANNEL index after ten minutes"
+                  echo "::error::$DEB is uploaded, but after ten minutes not in the $CHANNEL index of$missing"
                   exit 1
 
             # Even after a failure, so what the job fetched is not asked of Central again.

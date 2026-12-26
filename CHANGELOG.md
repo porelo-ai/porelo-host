@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The package `porelo-host-collection` is offered to arm64 machines too, from the same apt channel as on x86-64.
 - gVisor is a feature, `gvisor`: the root entry installs, raises and removes it by Porelo's own script, `features` says
   its state, and `up` installs it where `porelo_host_features` lists it, after a check of the processor, the room under
   `/usr` and the address it comes from. It needs the porelo that brings the script (`doc/installation.md`).
