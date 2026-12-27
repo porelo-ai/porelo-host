@@ -99,7 +99,10 @@ It does what `host up` does on a host: Ubuntu's own `ansible-core`, the collecti
 - Local packages arrive before the first up.
 - The run's machine file is uploaded into the host's setup directory as the interface does; no removed stop wrapper
   is invoked.
-- A second converge must change nothing.
+- A second converge must change nothing. Once the first `up` is through, apt keeps every installed package at its version
+  for the rest of the run, so one published meanwhile changes nothing either.
+- A red run names its cause: each step a repeated `up` changed, and, when an act on the host's people fails, what those
+  people's accounts and the follow logged since it began, without a line that holds a token.
 - `verify` reads on the machine what `up` promises.
 
 ### In the Build

@@ -1,0 +1,31 @@
+---
+# What the host's people and the follow logged since people_journal_since, for an act that failed: at most 200 lines
+# each. The job's log is public, so a line that holds a token's shape is left out: the act's own, the forge's 40
+# hexadecimal characters, which a line naming a commit shares, and the homeserver's 32 letters and digits.
+- name: Read the people's journal since the act began
+  ansible.builtin.shell:
+    cmd: |
+      set -uo pipefail
+      since={{ people_journal_since.split('.') | first | quote }}
+      least=$(awk '$1 == "UID_MIN" {print $2}' /etc/login.defs)
+      most=$(awk '$1 == "UID_MAX" {print $2}' /etc/login.defs)
+      log() { journalctl --quiet --no-pager --output=short-precise --since="$since" --lines=200 "$@"; }
+      {
+          # Those the act purged too, by the uids the journal knows.
+          { getent passwd | cut -d: -f3; journalctl --field=_UID; } | sort -nu \
+              | awk -v least="$least" -v most="$most" '$1 >= least && $1 <= most' | while read -r uid; do
+                  echo "== uid $uid $(getent passwd "$uid" | cut -d: -f1)"
+                  log "_UID=$uid" + "_SYSTEMD_UNIT=user@$uid.service"
+              done
+          echo '== porelo-host-follow.service'
+          log --unit=porelo-host-follow.service
+      } 2>&1 | grep -vP \
+          'molecule-central-token-|[0-9a-fA-F]{40}|(?<![A-Za-z0-9])[A-Za-z0-9]{32}(?![A-Za-z0-9])'
+    executable: /bin/bash
+  register: people_journal
+  changed_when: false
+  failed_when: false
+
+- name: Show the people's journal
+  ansible.builtin.debug:
+    msg: "{{ people_journal.stdout_lines + people_journal.stderr_lines }}"

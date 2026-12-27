@@ -16,6 +16,12 @@
   changed_when: verify_planner_phase != 'check'
   failed_when: false
 
+- name: Show the people's journal of an act that failed
+  ansible.builtin.include_tasks: people_journal.yml
+  vars:
+    people_journal_since: "{{ verify_planner.start }}"
+  when: verify_planner.rc != 0
+
 - name: Assert the planner's act ran to its end
   ansible.builtin.assert:
     that: verify_planner.rc == 0

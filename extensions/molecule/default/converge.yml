@@ -417,6 +417,19 @@
         mode: "0600"
       when: not converge_first_seen.stat.exists
 
+    # Every up refreshes the index and takes the newest published version, so one published during the run would turn
+    # the idempotence step red. Held above the channel's 500 for this run's later ups; handed-over files go by path.
+    - name: Hold every package at the version the first up left
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          dpkg-query -W -f='${db:Status-Status}\t${Package}\t${Version}\n' | awk -F'\t' '
+              $1 == "installed" { print "Package: " $2 "\nPin: version " $3 "\nPin-Priority: 990\n" }
+          ' > /etc/apt/preferences.d/porelo-molecule
+        executable: /bin/bash
+      changed_when: true
+      when: not converge_first_seen.stat.exists
+
     - name: Run up on the host itself again, its steps as JSON lines
       # Each line stamped with when it came, beside the output, so the steps' usual durations can be read.
       ansible.builtin.shell:
@@ -430,6 +443,12 @@
       register: converge_up
       changed_when: >-
         converge_up.stdout is search('"state": "changed"')
+
+    - name: Name each step the repeated up changed
+      ansible.builtin.debug:
+        msg: >-
+          {{ converge_up.stdout_lines | select | map('from_json') | selectattr('state', 'equalto', 'changed')
+             | map(attribute='task') | list }}
 
     - name: Print the installation time measured around the complete successful up
       ansible.builtin.debug:

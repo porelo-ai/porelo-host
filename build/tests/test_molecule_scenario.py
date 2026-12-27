@@ -85,3 +85,35 @@ def test_a_follow_act_that_breaks_off_names_the_wrong_answers_before_it(tmp_path
     assert done.returncode == 1
     assert "WRONG: asked fa to be active; got no account" in done.stderr
     assert "ValueError" in done.stderr
+
+
+def test_every_later_up_takes_the_versions_the_first_up_left():
+    """Prevent a package published during the run from turning the idempotence step red."""
+    tasks = yaml.safe_load((ROOT / "extensions/molecule/default/converge.yml").read_text())[0]["tasks"]
+    names = [task["name"] for task in tasks]
+    (held,) = [i for i, task in enumerate(tasks) if "/etc/apt/preferences.d/" in str(task.get("ansible.builtin.shell"))]
+    again = names.index("Run up on the host itself again, its steps as JSON lines")
+    assert names.index("Run the first up") < held < again
+    assert tasks[held]["when"] == tasks[names.index("Run the first up")]["when"]
+    written = tasks[held]["ansible.builtin.shell"]["cmd"]
+    assert "dpkg-query" in written and "Pin: version" in written and "Pin-Priority: 990" in written, written
+
+
+def test_the_repeated_up_names_what_it_changed():
+    """Prevent a red idempotence step whose log says only that something changed."""
+    tasks = yaml.safe_load((ROOT / "extensions/molecule/default/converge.yml").read_text())[0]["tasks"]
+    names = [task["name"] for task in tasks]
+    shown = tasks[names.index("Run up on the host itself again, its steps as JSON lines") + 1]
+    assert "converge_up.stdout_lines" in shown["ansible.builtin.debug"]["msg"], shown
+    assert "attribute='task'" in shown["ansible.builtin.debug"]["msg"]
+
+
+def test_a_failed_act_on_people_shows_their_journal_before_its_assert():
+    """Prevent a failed act whose cause went with the VM."""
+    for name in ("follow", "planner", "starts_hold"):
+        tasks = yaml.safe_load((ROOT / f"extensions/molecule/default/tasks/{name}.yml").read_text())
+        journal = next(i for i, task in enumerate(tasks) if "people_journal.yml" in str(task))
+        act = next(i for i, task in enumerate(tasks) if "_act.py" in str(task.get("ansible.builtin.command")))
+        ends = next(i for i, task in enumerate(tasks) if "ansible.builtin.assert" in task)
+        assert act < journal < ends, name
+        assert tasks[journal]["when"] == f"{tasks[act]['register']}.rc != 0", name

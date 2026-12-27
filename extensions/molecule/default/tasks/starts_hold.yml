@@ -32,6 +32,12 @@
   changed_when: true
   failed_when: false
 
+- name: Show the people's journal of an act that failed
+  ansible.builtin.include_tasks: people_journal.yml
+  vars:
+    people_journal_since: "{{ verify_starts_hold.start }}"
+  when: verify_starts_hold.rc != 0
+
 - name: Assert the starts hold's act ran to its end
   ansible.builtin.assert:
     that: verify_starts_hold.rc == 0
