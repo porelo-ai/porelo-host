@@ -871,5 +871,26 @@
         - name: Restore the installed CLI in place of the stand-in again
           ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/org_standin_restore.yml"
 
+    # After the people's tasks, whose records the host program keeps in it. The folder itself is open, as the root entry
+    # requires, so each entry but the installation's own is closed by its own mode.
+    - name: Read the directory of the host's state and what in it is open to others than root
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          cd /var/lib/porelo-host
+          stat -c 'folder %a' .
+          [ -d tasks ] && echo 'tasks stand'
+          find . -mindepth 1 -maxdepth 1 ! -name added ! -name before ! -name runs ! -name set-up \
+              \( -perm /077 -o ! -user root \) -printf 'open: %f %m %u\n'
+        executable: /bin/bash
+      register: verify_state_directory
+      changed_when: false
+
+    - name: Assert the root entry can work on the host, and nobody but root reads what lies in its state
+      ansible.builtin.assert:
+        that: verify_state_directory.stdout_lines == ['folder 755', 'tasks stand']
+        fail_msg: >-
+          asked for /var/lib/porelo-host in mode 755 with closed entries, got {{ verify_state_directory.stdout_lines }}
+
     - name: Verify the host's TCP listeners and person socket forwarding over SSH
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/ssh.yml"

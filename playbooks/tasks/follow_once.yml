@@ -1,0 +1,23 @@
+---
+# One pass of the organization's follow, waited for. A pass already running read the settings before the removal, so its
+# end is waited for first. A pass that fails is said and never fails the removal: the timer tries again.
+- name: Run the host's follow once and wait for its end
+  ansible.builtin.shell:
+    cmd: |
+      set -u
+      if [ "$(systemctl show --property=ActiveState --value porelo-host-follow.service)" = activating ]; then
+          systemctl start porelo-host-follow.service || true
+      fi
+      systemctl start porelo-host-follow.service
+    executable: /bin/bash
+  register: __porelo_host_followed
+  changed_when: true
+  failed_when: false
+
+- name: Say that the follow after the removal failed
+  ansible.builtin.debug:
+    msg: >-
+      the forge is taken out, but the follow of the organization after it failed; its timer tries again within minutes,
+      and until then a project may still name the removed forge: journalctl -u porelo-host-follow.service
+  when: __porelo_host_followed.rc | default(0) != 0
+  tags: [porelo_host_note]

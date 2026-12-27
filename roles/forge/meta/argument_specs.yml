@@ -149,3 +149,9 @@ argument_specs:
         type: str
         default: porelo-runner
         description: The account Forgejo's runner runs as.
+      forge_host_stays:
+        type: bool
+        default: false
+        description: >-
+          Whether the host goes on without its forge: forge.conf then keeps the host's name and number of people, which
+          the host program needs, instead of being deleted.

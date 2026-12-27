@@ -1,0 +1,35 @@
+---
+# The host program refuses every call without forge.conf, so a host that goes on without its forge keeps the file as up
+# writes it where no forge runs: its own name, no account and its number of people. The unit tests name a root of their
+# own in __base_feature_root.
+- name: down_conf | Read whether forge.conf stands
+  ansible.builtin.stat:
+    path: "{{ __base_feature_root | default('') }}/etc/porelo-host/forge.conf"
+  register: __forge_conf_stat
+
+- name: down_conf | Read the host's own settings beside the forge's
+  ansible.builtin.slurp:
+    path: "{{ __base_feature_root | default('') }}/etc/porelo-host/forge.conf"
+  register: __forge_conf_text
+  when: forge_host_stays | bool and __forge_conf_stat.stat.exists
+
+# An earlier removal may have deleted it, and the number of people with it: the next up writes it then.
+- name: down_conf | Leave forge.conf naming the host alone, with no forge
+  ansible.builtin.copy:
+    dest: "{{ __base_feature_root | default('') }}/etc/porelo-host/forge.conf"
+    content: |
+      {{ __forge_conf_lines | select('match', '^host=') | first }}
+      account=
+      {{ __forge_conf_lines | select('match', '^people=') | first }}
+    owner: "{{ __forge_conf_owner | default('root') }}"
+    group: "{{ __forge_conf_group | default('root') }}"
+    mode: "0644"
+  vars:
+    __forge_conf_lines: "{{ (__forge_conf_text.content | b64decode).splitlines() }}"
+  when: forge_host_stays | bool and __forge_conf_stat.stat.exists
+
+- name: down_conf | Remove forge.conf from a host given back
+  ansible.builtin.file:
+    path: "{{ __base_feature_root | default('') }}/etc/porelo-host/forge.conf"
+    state: absent
+  when: not forge_host_stays | bool

@@ -56,6 +56,12 @@
     daemon_reload: true
   when: __porelo_follow_removed.results | selectattr('changed') | list | length > 0
 
+# After the follow, which reads it: a host without a forge, or whose forge went before, keeps it until here.
+- name: down | Remove the host program's settings
+  ansible.builtin.file:
+    path: /etc/porelo-host/forge.conf
+    state: absent
+
 - name: down | Remove the account's name the person's stop reads
   ansible.builtin.file:
     path: /etc/porelo-host/stop.conf

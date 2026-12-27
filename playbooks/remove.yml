@@ -89,11 +89,18 @@
       vars:
         __porelo_host_removing: forge
         __porelo_host_phase: remove
+        forge_host_stays: "{{ porelo_host_installation == 'host' }}"
         porelo_host_step:
           text: Stopping the forge
           seconds: 10
           part: forge
       when: "'forge' in porelo_host_features"
+
+    # Part of the forge's step. Until a follow writes them anew, the projects' records name the removed forge as the
+    # address to fetch from.
+    - name: Follow the organization once without the forge
+      ansible.builtin.include_tasks: tasks/follow_once.yml
+      when: porelo_host_installation == 'host' and 'forge' in porelo_host_features
 
     - name: Take the Matrix homeserver out
       ansible.builtin.include_tasks: tasks/remove_feature.yml

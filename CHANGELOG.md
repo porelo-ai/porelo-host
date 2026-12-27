@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Features can be installed on and taken out of a host whose people have started tasks: `up` keeps
+  `/var/lib/porelo-host` readable, as the installation entry requires.
+- A host whose forge alone is taken out goes on without another `up`: tasks start and end, and the organization's follow
+  runs, once at the end of the removal.
 - The Matrix gate's log lines go to the journal instead of into the person's connection, where a client read one as the
   start of the next answer.
 - `down` takes a host with a project and its own forge out in one run: the organization's read keys go after the

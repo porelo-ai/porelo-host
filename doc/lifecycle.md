@@ -132,6 +132,10 @@ as it stands ([the installation and its features](installation.md)). Each featur
 3. **Then it goes**: its record reads `removing`, its role's own removal runs (KVM's stops and disables libvirt and
    keeps its packages), and its lock file's lines, lock file, holders' records and record are taken away last.
 
+Taking the forge out of a host leaves the host working: `/etc/porelo-host/forge.conf` keeps the host's name and number of
+people with an empty `account=`, and the removal ends with one pass of the organization's follow, so that no project
+names the removed forge. A follow that fails there is said in a `note` line and tried again by its timer.
+
 A feature with neither record nor lock file is absent and left alone; one a stopped run left `installing` or
 `removing` is taken out without a lock to take, since it never had one or lost it already.
 

@@ -130,6 +130,8 @@
   loop:
     - /usr/local/libexec/porelo/pre-receive
     - /var/lib/porelo-host/arrivals
-    - /etc/porelo-host/forge.conf
     - /etc/porelo-host/projects
     - /opt/porelo-host/runner-job-hosts
+
+- name: down | Take the forge out of the host program's settings
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_conf.yml"
