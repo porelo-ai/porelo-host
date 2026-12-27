@@ -87,6 +87,57 @@
         verify_steps: "{{ (verify_lines | selectattr('state', 'equalto', 'plan') | first).steps }}"
         verify_ended: "{{ verify_lines | selectattr('state', 'equalto', 'step') | list }}"
 
+    # The first up found both packages at the channel's oldest version, and the record names only what it added.
+    - name: Assert the first up raised the Matrix packages and did not record them
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          for package in porelo-matrix-homeserver porelo-message-transport-matrix; do
+              installed=$(dpkg-query -W -f='${Version}' "$package")
+              candidate=$(LC_ALL=C apt-cache policy "$package" | awk '$1 == "Candidate:" {print $2}')
+              echo "$package installed $installed, candidate $candidate"
+              [ "$installed" = "$candidate" ]
+              if grep -Fxq "$package" /var/lib/porelo-host/added/packages; then exit 1; fi
+          done
+        executable: /bin/bash
+      changed_when: false
+
+    # A homeserver that runs from the oldest packages while an install raises them.
+    - name: Raise the Matrix packages under a running homeserver
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          as_matrix() {
+              runuser -u porelo-matrix -- env -C / XDG_RUNTIME_DIR="/run/user/$(id -u porelo-matrix)" "$@"
+          }
+          run_of() { as_matrix systemctl --user show --property=InvocationID --value porelo-matrix-homeserver.service; }
+          if awk '$3 == 1 {found = 1} END {exit !found}' /root/matrix-oldest; then
+              echo 'the channel holds one version alone: nothing to raise'
+              exit 0
+          fi
+          mapfile -t oldest < <(awk '{print $1 "=" $2}' /root/matrix-oldest)
+          apt-get install -y -qq --allow-downgrades "${oldest[@]}" > /dev/null
+          as_matrix systemctl --user daemon-reload
+          as_matrix systemctl --user restart porelo-matrix-homeserver.service
+          before=$(run_of)
+          /usr/libexec/porelo-host/installation install matrix
+          after=$(run_of)
+          state=$(as_matrix systemctl --user is-active porelo-matrix-homeserver.service)
+          echo "run before $before, after $after, now $state"
+          [ -n "$before" ]
+          [ "$before" != "$after" ]
+          [ "$state" = active ]
+          while read -r package version _; do
+              installed=$(dpkg-query -W -f='${Version}' "$package")
+              echo "$package from $version to $installed"
+              [ "$installed" = "$(LC_ALL=C apt-cache policy "$package" | awk '$1 == "Candidate:" {print $2}')" ]
+              dpkg --compare-versions "$installed" gt "$version"
+          done < /root/matrix-oldest
+        executable: /bin/bash
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      changed_when: true
+
     # While the set-up's Ansible stands, before the way back takes it.
     - name: Verify the telemetry a developer runs on their own machine
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/telemetry.yml"
@@ -214,7 +265,10 @@
       ansible.builtin.assert:
         that:
           - verify_unneeded.state == 'unneeded'
-          - "['ansible-core', 'porelo-matrix-homeserver'] is subset(verify_unneeded.packages)"
+          - "'ansible-core' in verify_unneeded.packages"
+          # They stood before the first feature, at an older version: raised, they stay.
+          - "'porelo-matrix-homeserver' not in verify_unneeded.packages"
+          - "'porelo-message-transport-matrix' not in verify_unneeded.packages"
           - "'podman' not in verify_unneeded.packages"
           - verify_unneeded.packages is subset(verify_added)
           - verify_unneeded.people == [verify_person]

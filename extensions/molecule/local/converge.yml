@@ -136,6 +136,52 @@
         DEBIAN_FRONTEND: noninteractive
       changed_when: true
 
+    # A machine that holds the Matrix packages from earlier, each at the oldest version the channel still has. The
+    # channel is known for this step alone: the first up names it itself, as on a person's machine.
+    - name: Install the channel's oldest Matrix packages
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          exec </dev/null
+          . /usr/local/lib/porelo-fetch/pinned.sh
+          key=/usr/share/keyrings/porelo-oldest.gpg list=/etc/apt/sources.list.d/porelo-oldest.list
+          work=$(mktemp -d)
+          trap 'rm -rf "$work" "$key" "$list"' EXIT
+          pinned_fetch "$KEY_URL" "$KEY_SHA256" "$work/key.asc"
+          gpg --dearmor --yes -o "$key" "$work/key.asc"
+          echo "deb [signed-by=$key] $REPOSITORY snapshots main" > "$list"
+          pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
+          for package in porelo-matrix-homeserver porelo-message-transport-matrix; do
+              versions=$(apt-cache madison "$package" | awk -F'|' '{gsub(/ /, "", $2); print $2}' | sort -Vu)
+              oldest=$(printf '%s\n' "$versions" | head -n 1)
+              echo "$package $oldest $(printf '%s\n' "$versions" | wc -l)"
+          done > /root/matrix-oldest
+          mapfile -t wanted < <(awk '{print $1 "=" $2}' /root/matrix-oldest)
+          pinned_retry "the oldest Matrix packages" apt-get install -y -qq "${wanted[@]}" > "$work/apt" \
+              || { cat "$work/apt"; exit 1; }
+          rm "$list"
+          pinned_retry "apt-get update" apt-get -o APT::Update::Error-Mode=any update -qq
+          cat /root/matrix-oldest
+        executable: /bin/bash
+        creates: /root/matrix-oldest
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+        KEY_URL: "{{ converge_porelo.porelo_key_url }}"
+        KEY_SHA256: "{{ converge_porelo.porelo_key_sha256 }}"
+        REPOSITORY: "{{ converge_porelo.porelo_repository_url }}"
+      vars:
+        converge_porelo: >-
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/porelo/defaults/main.yml') | from_yaml }}
+      timeout: 1800
+      register: converge_oldest
+
+    - name: Say from which versions the Matrix packages are to be raised
+      ansible.builtin.debug:
+        msg: >-
+          package, oldest version, versions the channel holds: {{ converge_oldest.stdout_lines }}{{
+          '' if converge_oldest.stdout_lines | default([]) | map('split') | map(attribute=2) | reject('equalto', '1')
+          | list | length == 2 else '; with one version alone no raise is proven here, only by the unit test' }}
+
     - name: Keep which packages stood before the first feature
       ansible.builtin.shell:
         cmd: >-

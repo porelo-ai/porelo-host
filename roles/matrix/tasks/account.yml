@@ -74,12 +74,20 @@
     base_added_packages: "{{ __matrix_packages }}"
   when: porelo_host_installation == 'local'
 
+# The newest of the channel is wanted, as for porelo without a named version: a machine that holds older ones has them
+# raised, and a homeserver that runs already is started anew from its new package.
 - name: Install the Matrix homeserver and transport packages from Porelo's repository
   ansible.builtin.apt:
     name: "{{ __matrix_packages }}"
-    state: present
+    state: latest  # noqa: package-latest
+    fail_on_autoremove: true
   timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
   register: __porelo_host_apt_tried
   retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   until: __porelo_host_apt_settled
+  notify: Restart the Matrix homeserver
+
+- name: Stop unless the Matrix transport's command is there
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/transport_command.yml"
+  when: not ansible_check_mode

@@ -1,9 +1,12 @@
 """Prevent direct homeserver access and socket activation under the caller's identity."""
 
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import jinja2
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -185,3 +188,66 @@ def test_a_gate_already_holding_its_token_passes_again():
     assert until(__matrix_administrator={"rc": 0, "stdout": '{"gate":true,"administrator":true}', "changed": True})
     assert not until(__matrix_administrator={"rc": 0, "stdout": '{"gate":true,"administrator":false}', "changed": True})
     assert not until(__matrix_administrator={"rc": 1, "stdout": "", "changed": True})
+
+
+def test_the_matrix_packages_are_raised_and_a_running_homeserver_is_restarted():
+    """Prevent a machine keeping an old transport, or an old homeserver running on after its package was raised."""
+    install = next(t for t in tasks() if t.get("ansible.builtin.apt", {}).get("name") == "{{ __matrix_packages }}")
+    assert install["ansible.builtin.apt"]["state"] == "latest"
+    assert install["ansible.builtin.apt"]["fail_on_autoremove"] is True
+    assert install["notify"] == "Restart the Matrix homeserver"
+
+
+def test_the_transports_command_is_looked_for_before_it_is_first_run():
+    """Prevent a prepared machine skipping the look with the preparation."""
+    entries = tasks()
+    names = [t.get("name", "") for t in entries]
+    look = names.index("Look for the Matrix transport's command")
+    first = next(
+        i for i, t in enumerate(entries) if "__matrix_prepare_command" in str(t.get("ansible.builtin.command"))
+    )
+    assert look < names.index("Stop without the Matrix transport's command") < first
+    assert "when" not in entries[look]
+
+
+@pytest.mark.parametrize("mode", [None, 0o644, 0o755], ids=["missing", "not executable", "executable"])
+def test_a_missing_transport_command_stops_naming_the_packages_and_the_path(tmp_path, mode):
+    """Prevent a bare 'Error executing command' that says neither what is missing nor what stands."""
+    command = tmp_path / "adapter"
+    if mode is not None:
+        command.write_text("#!/bin/sh\n")
+        command.chmod(mode)
+    query = tmp_path / "bin/dpkg-query"
+    query.parent.mkdir()
+    query.write_text("#!/bin/sh\necho 'porelo-matrix-homeserver 1.142'\necho 'porelo-message-transport-matrix 1.141'\n")
+    query.chmod(0o755)
+    play = tmp_path / "play.yml"
+    play.write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "name": "Look",
+                    "hosts": "localhost",
+                    "connection": "local",
+                    "gather_facts": False,
+                    "vars": {"matrix_transport_command": str(command)},
+                    "vars_files": [str(ROLE / "vars/main.yml")],
+                    "tasks": [
+                        {"name": "Run it", "ansible.builtin.include_tasks": str(ROLE / "tasks/transport_command.yml")}
+                    ],
+                }
+            ]
+        )
+    )
+    done = subprocess.run(
+        ["ansible-playbook", "-i", "localhost,", str(play)],
+        env=dict(os.environ, ANSIBLE_NOCOLOR="1", PATH=f"{query.parent}:{os.environ['PATH']}"),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = done.stdout + done.stderr
+    assert (done.returncode == 0) is (mode == 0o755), output
+    if mode != 0o755:
+        for word in (str(command), "porelo-matrix-homeserver 1.142", "porelo-message-transport-matrix 1.141"):
+            assert word in output, output

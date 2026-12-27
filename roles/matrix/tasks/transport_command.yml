@@ -1,0 +1,22 @@
+---
+# In every run, not only before the first preparation, which a prepared machine skips.
+- name: Look for the Matrix transport's command
+  ansible.builtin.stat:
+    path: "{{ matrix_transport_command }}"
+  register: __matrix_transport_command
+
+- name: Read the installed versions of the Matrix packages
+  ansible.builtin.command:
+    argv: "{{ ['dpkg-query', '--show', '--showformat=${Package} ${Version}\\n'] + __matrix_packages }}"
+  register: __matrix_versions
+  changed_when: false
+  failed_when: false
+  when: not (__matrix_transport_command.stat.executable | default(false))
+
+- name: Stop without the Matrix transport's command
+  ansible.builtin.fail:
+    msg: >-
+      {{ matrix_transport_command }} is {{ 'not executable' if __matrix_transport_command.stat.exists else 'missing' }},
+      so the Matrix gate cannot be prepared; installed:
+      {{ (__matrix_versions.stdout_lines + __matrix_versions.stderr_lines) | join(', ') }}
+  when: not (__matrix_transport_command.stat.executable | default(false))
