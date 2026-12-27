@@ -152,11 +152,15 @@ def test_fetch_host_deb_reads_a_plain_version_floor():
     assert re.fullmatch(r"[0-9][A-Za-z0-9.+~-]*", names["__porelo_host_floor"])
 
 
-def choose(tmp_path, floor, host, porelo=None, broken=False):
+def choose(tmp_path, floor, host, porelo=None, client=None, broken=False):
     """Run the fetch's version choice against a stand-in apt-cache holding the named versions."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    index = {"porelo-host": host, "porelo": host if porelo is None else porelo}
+    index = {
+        "porelo-host": host,
+        "porelo": host if porelo is None else porelo,
+        "porelo-client": host if client is None else client,
+    }
     rows = "\n".join(
         f'[ "$last" = {name} ] && {{'
         + "".join(f" echo ' {name} | {v} | https://x snapshots/main amd64 Packages';" for v in versions)
@@ -215,6 +219,13 @@ def test_fetch_skips_a_host_version_without_porelo_at_it(tmp_path):
     """Prevent pairing the newest host program with a porelo that was never published beside it."""
     host = ["0.5.1~snapshot.575", "0.5.1~snapshot.616", "0.5.1~snapshot.620"]
     done = choose(tmp_path, FLOOR, host, porelo=["0.5.1~snapshot.575", "0.5.1~snapshot.616"])
+    assert done.stdout == "0.5.1~snapshot.616\n", done
+
+
+def test_fetch_skips_a_version_without_porelo_client_at_it(tmp_path):
+    """Prevent a half-published version, whose porelo cannot be installed, winning over a whole older one."""
+    host = ["0.5.1~snapshot.575", "0.5.1~snapshot.616", "0.5.1~snapshot.620"]
+    done = choose(tmp_path, FLOOR, host, client=["0.5.1~snapshot.575", "0.5.1~snapshot.616"])
     assert done.stdout == "0.5.1~snapshot.616\n", done
 
 

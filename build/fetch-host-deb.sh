@@ -1,7 +1,7 @@
 #!/bin/sh
 # Fetches the newest porelo-host package the index holds that is not below the role's floor, and porelo and porelo-client
-# of the same version, from Porelo's repository, for a Molecule run with no local hand-over (GitHub's runner): both come from one
-# porelo build, as a local hand-over does, and the newest porelo-providers porelo depends on. It prints the version taken on standard error. apt takes
+# of the same version, from Porelo's repository, for a Molecule run with no local hand-over (GitHub's runner): all come
+# from one porelo build, as a local hand-over does, and the newest porelo-providers porelo depends on. It prints the version taken on standard error. apt takes
 # them only signed by the key with the pinned fingerprint, as a host's up does; nothing of the machine's own apt
 # sources or state is read or changed, and no root is needed. The key is fetched by its pinned digest and each apt call
 # is tried again, by the one rule of the shared scripts, which are bash.
@@ -9,28 +9,31 @@
 #                                                    PORELO_HOST_PACKAGES the directory
 set -eu
 fail() { printf 'FAILED: %s\n' "$*" >&2; exit 1; }
-# The index is outside input: only plain Debian versions of both packages count, and a version one package lacks is no
-# candidate, since a half-published build would pair the host program with another Porelo.
+# The index is outside input: only plain Debian versions count, and a version one of the three packages lacks is
+# no candidate, since a half-published build would pair the host program with another Porelo, or porelo with no client.
 index_versions() {
     listed=$(apt-cache "$@" madison "$package") || fail "apt-cache cannot list $package"
     printf '%s\n' "$listed" | awk -F'|' 'NF >= 3 { gsub(/[ \t]/, "", $2); print $2 }' \
         | grep -Ex '[0-9][A-Za-z0-9.+~-]*' || true
 }
-# usage: newest_version <floor> <apt option>...     prints the newest version of both packages not below the floor
+# usage: newest_version <floor> <apt option>...     prints the newest version all three packages have, not below the floor
 newest_version() {
     floor=$1
     shift
     package=porelo
-    both=$(index_versions "$@")
+    porelo=$(index_versions "$@")
+    package=porelo-client
+    client=$(index_versions "$@")
     package=porelo-host
     best=
     candidates=$(index_versions "$@")
     for candidate in $candidates; do
-        printf '%s\n' "$both" | grep -Fxq -- "$candidate" || continue
+        printf '%s\n' "$porelo" | grep -Fxq -- "$candidate" || continue
+        printf '%s\n' "$client" | grep -Fxq -- "$candidate" || continue
         dpkg --compare-versions "$candidate" ge "$floor" || continue
         if [ -z "$best" ] || dpkg --compare-versions "$candidate" gt "$best"; then best=$candidate; fi
     done
-    [ -n "$best" ] || fail "the index holds no porelo-host and porelo of one version at or above the floor $floor"
+    [ -n "$best" ] || fail "the index holds no porelo-host, porelo and porelo-client of one version at or above the floor $floor"
     printf '%s\n' "$best"
 }
 [ "${FETCH_HOST_DEB_FUNCTIONS_ONLY:-}" = 1 ] && return 0
