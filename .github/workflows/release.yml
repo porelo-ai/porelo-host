@@ -260,6 +260,10 @@ jobs:
             - name: The shared build tools and the pinned GraalVM
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
+              env:
+                  # A forge's own snapshot repository, empty on GitHub; a job that writes inherits none.
+                  MAVEN_SNAPSHOTS_URL: ${{ vars.MAVEN_SNAPSHOTS_URL }}
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
 
             - name: The artifact this build uploaded
               env:
@@ -346,6 +350,10 @@ jobs:
             - name: The shared build tools and the pinned GraalVM
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
+              env:
+                  # A forge's own snapshot repository, empty on GitHub; a job that writes inherits none.
+                  MAVEN_SNAPSHOTS_URL: ${{ vars.MAVEN_SNAPSHOTS_URL }}
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
 
             - name: The package this build uploaded
               env:

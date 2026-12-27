@@ -1,0 +1,57 @@
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                      http://maven.apache.org/xsd/settings-1.0.0.xsd">
+
+    <!-- Passed as "-s settings.xml" with build/pom.xml, which names Central's snapshots itself. -->
+
+    <servers>
+
+        <!-- The forge's registry, read with the token of scope read:package; nothing deploys to it. The token comes from
+             the environment, and where none is needed it is a placeholder, sent only when a server asks. -->
+
+        <server>
+            <id>porelo-forge</id>
+            <username>porelo-publisher</username>
+            <password>${env.PORELO_PACKAGES_READ_TOKEN}</password>
+        </server>
+
+    </servers>
+
+    <profiles>
+
+        <!-- The snapshot repository MAVEN_SNAPSHOTS_URL names, a local forge's own or a folder with snapshots handed over,
+             beside Central's: the newest wins. Unset or empty, as on GitHub, there is none. -->
+
+        <profile>
+
+            <id>forge</id>
+
+            <activation>
+                <property>
+                    <name>env.MAVEN_SNAPSHOTS_URL</name>
+                </property>
+            </activation>
+
+            <repositories>
+
+                <repository>
+                    <id>porelo-forge</id>
+                    <name>The forge's snapshot repository</name>
+                    <url>${env.MAVEN_SNAPSHOTS_URL}</url>
+                    <releases>
+                        <enabled>false</enabled>
+                    </releases>
+                    <snapshots>
+                        <updatePolicy>always</updatePolicy>
+                        <enabled>true</enabled>
+                    </snapshots>
+                </repository>
+
+            </repositories>
+
+        </profile>
+
+    </profiles>
+
+</settings>

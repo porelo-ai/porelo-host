@@ -15,6 +15,10 @@ on:
 permissions:
     contents: read
 
+env:
+    # The snapshot repository beside Central's, a forge's own; empty on GitHub.
+    MAVEN_SNAPSHOTS_URL: ${{ vars.MAVEN_SNAPSHOTS_URL }}
+
 jobs:
     check:
         runs-on: ubuntu-26.04
@@ -31,6 +35,8 @@ jobs:
             - name: The shared build tools and the pinned GraalVM
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
+              env:
+                  PORELO_PACKAGES_READ_TOKEN: ${{ secrets.PORELO_PACKAGES_READ_TOKEN }}
 
             - name: The shared blocks against their hashes
               run: '"$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" org.fuin.porelo.release.Main check-shared AGENTS.md .editorconfig'

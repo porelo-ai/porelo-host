@@ -16,8 +16,8 @@
         <porelo.buildtools.version>0.5.3-SNAPSHOT</porelo.buildtools.version>
     </properties>
 
-    <!-- Central's snapshots, for snapshots only: this repository has no settings file, and the workflow's one Maven
-         call reads this pom. Releases still come from Central itself. -->
+    <!-- Central's snapshots, for snapshots only; settings.xml adds the repository MAVEN_SNAPSHOTS_URL names. Releases
+         still come from Central itself. -->
     <repositories>
         <repository>
             <id>central.sonatype.snapshots</id>

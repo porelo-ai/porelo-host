@@ -48,7 +48,10 @@ runs:
               # The wrapper's Maven is a pinned file, fetched by the one rule with the mirror second and placed where
               # mvnw looks, so mvnw fetches nothing itself; one already there is kept.
               bash "$GITHUB_ACTION_PATH/../porelo-fetch/wrapper-dist.sh" maven
-              ./mvnw -B -q -f build/pom.xml dependency:build-classpath -Dmdep.outputFile="$RUNNER_TEMP/tools-cp.txt"
+              # MAVEN_SNAPSHOTS_URL from the workflow and PORELO_PACKAGES_READ_TOKEN from the calling step say where
+              # snapshots come from beside Central's.
+              ./mvnw -B -q -s settings.xml -f build/pom.xml dependency:build-classpath \
+                  -Dmdep.outputFile="$RUNNER_TEMP/tools-cp.txt"
               # A failure says so: set -e alone would end the step at this assignment without a word.
               sha256=$("$JAVA_HOME/bin/java" -cp "$(cat "$RUNNER_TEMP/tools-cp.txt")" \
                   org.fuin.porelo.machines.Main jdk --print-sha256) \

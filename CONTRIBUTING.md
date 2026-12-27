@@ -30,7 +30,7 @@ Build's; run them by hand before changing `build/rehearse-move.sh`, `build/move-
 
 The documents' checks take the shared build tools by `build/pom.xml`:
 
-    ./mvnw -B -q -f build/pom.xml dependency:build-classpath -Dmdep.outputFile=target/tools-cp.txt
+    ./mvnw -B -q -s settings.xml -f build/pom.xml dependency:build-classpath -Dmdep.outputFile=target/tools-cp.txt
     java -cp "$(cat target/tools-cp.txt)" org.fuin.porelo.release.Main check-shared AGENTS.md .editorconfig
 
 and the same for `check-citations .`, `check-doc-site doc mkdocs.yml` and `check-actions .github`.
