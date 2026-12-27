@@ -20,10 +20,10 @@ the collection tarball, and no host role installs it. The pool VM's give-back sc
 identities and records exact versions and checksums. Molecule and the move rehearsal copy this set before the first
 up; remote package directories are keyed by its manifest to prevent old artifacts from being reused.
 
-`fetch-host-deb.sh <directory>` fetches the newest published `porelo-host` not below the role's floor, with `porelo` of
-the same version and the newest `porelo-providers`, from Porelo's repository, signed by the key with the role's pinned
-digest and fingerprint, for a Molecule run with no local hand-over, as GitHub's runner has none; it prints the
-`porelo-host` package for `PORELO_HOST_DEB`.
+`fetch-host-deb.sh <directory>` fetches the newest published `porelo-host` not below the role's floor, with `porelo` and
+`porelo-client` of the same version and the newest `porelo-providers`, from Porelo's repository, signed by the key with
+the role's pinned digest and fingerprint, for a Molecule run with no local hand-over, as GitHub's runner has none; it
+prints the `porelo-host` package for `PORELO_HOST_DEB`.
 
 `build-collection-deb.py <collection.tar.gz> <output-directory>`, run through `tools.sh`, builds
 `porelo-host-collection` as a Debian archive, without installing it. It writes the list of the playbooks' steps the entry

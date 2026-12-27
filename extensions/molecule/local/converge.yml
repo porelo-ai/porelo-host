@@ -129,6 +129,7 @@
           - -y
           - -qq
           - "{{ converge_remote_packages }}/porelo-providers.deb"
+          - "{{ converge_remote_packages }}/porelo-client.deb"
           - "{{ converge_remote_packages }}/porelo.deb"
           - /root/porelo-host-collection.deb
       environment:

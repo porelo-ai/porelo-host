@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fetches the newest porelo-host package the index holds that is not below the role's floor, and porelo of the same
-# version, from Porelo's repository, for a Molecule run with no local hand-over (GitHub's runner): both come from one
+# Fetches the newest porelo-host package the index holds that is not below the role's floor, and porelo and porelo-client
+# of the same version, from Porelo's repository, for a Molecule run with no local hand-over (GitHub's runner): both come from one
 # porelo build, as a local hand-over does, and the newest porelo-providers porelo depends on. It prints the version taken on standard error. apt takes
 # them only signed by the key with the pinned fingerprint, as a host's up does; nothing of the machine's own apt
 # sources or state is read or changed, and no root is needed. The key is fetched by its pinned digest and each apt call
@@ -76,7 +76,8 @@ set -- -q -o Dir::Etc="$work/etc" -o Dir::State::Lists="$work/lists" -o Dir::Sta
 retried "apt-get update" apt-get "$@" -o APT::Update::Error-Mode=any update >&2 || fail "apt cannot read $url $distribution"
 version=$(newest_version "$floor" "$@")
 printf 'took %s\n' "$version" >&2
-for package in porelo-host porelo; do
+# porelo depends on porelo-client of its own version, which a local installation installs from the same directory.
+for package in porelo-host porelo porelo-client; do
     (cd "$dest" && retried "apt-get download $package" apt-get "$@" download "$package=$version" >&2) \
         || fail "$url $distribution holds no $package $version"
     deb=$(ls "$dest/${package}_"*.deb)
