@@ -5,7 +5,7 @@ says why.
 
 | Subject | What holds | |
 |---|---|---|
-| The Ansible tools | They run from one image pinned by digest, through podman, here and in the Build. | [Why](#the-ansible-tools) |
+| The Ansible tools | They run from one image pinned by digest, through podman, here and in the Build but for its ARM job. | [Why](#the-ansible-tools) |
 | Where the collection ships | A tarball attached to the repository's GitHub releases; Ansible Galaxy later. | [Why](#where-the-collection-ships) |
 | The systems | Ubuntu 26.04 at first; another system is an issue of its own. | [Why](#the-systems) |
 | Where the playbook runs | On the host itself, with Ubuntu's own `ansible-core` and `-c local`. | [Why](#where-the-playbook-runs) |
@@ -34,9 +34,10 @@ says why.
 
 `ansible-core`, `ansible-lint`, `yamllint` and `molecule` come from `ghcr.io/ansible/community-ansible-dev-tools`,
 named by digest in `build/tools-image` and run by `build/tools.sh`. Nothing of Ansible is installed on a machine that
-checks the collection, and the Build and a local check run the same versions. A tag alone is refused, since it could be
-moved to another image under the same name. The image is moved by this repository's agent; Dependabot moves only the
-workflows' actions.
+checks the collection, and the Build and a local check run the same versions. The one exception is the Build's ARM job:
+the image is for x86-64 alone, so that job's runner stands for a host and takes Ubuntu's `ansible-core`, as a host does.
+A tag alone is refused, since it could be moved to another image under the same name. The image is moved by this
+repository's agent; Dependabot moves only the workflows' actions.
 
 ## Where the collection ships
 

@@ -142,6 +142,22 @@ def test_nothing_of_the_pod_can_be_reached_or_can_reach_out(rendered):
     assert len(list(rendered.glob("*.service"))) == len(list(rendered.glob("*.socket"))) == 3
 
 
+def test_each_processor_runs_its_own_image_of_the_same_version(rendered):
+    """Prevent a host starting an image of another processor, and one of the two raised alone."""
+    pins = yaml.safe_load((ROLE / "vars/main.yml").read_text())["__telemetry_images"]
+    assert len(pins) == 5
+    for name, pin in pins.items():
+        assert pin.keys() == {"x86_64", "aarch64"}, name
+        (version, x86), (other, arm) = (pin[processor].split("@") for processor in ("x86_64", "aarch64"))
+        assert version == other and x86 != arm, name
+        for folder, processor in ((rendered, "x86_64"), (rendered / "aarch64", "aarch64")):
+            unit = (folder / f"porelo-telemetry-{name}.container").read_text().splitlines()
+            assert f"Image={pin[processor]}" in unit, f"{name} on {processor}"
+    main = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+    pull = next(step for step in main if step.get("vars", {}).get("base_image"))
+    assert pull["vars"]["base_image"] == "{{ item.value[__telemetry_processor.stdout] }}"
+
+
 def test_a_developers_machine_opens_its_loopback_alone(rendered):
     """Prevent the developer's one container listening for the network around the machine."""
     lines = (rendered / "porelo-telemetry.container").read_text().splitlines()

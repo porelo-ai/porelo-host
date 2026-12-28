@@ -9,7 +9,9 @@ hosts:
       mechanism: pinned_fetch
       pins:
           - file: roles/forge/vars/main.yml
-            key: __forge_runner_jdk
+            key: __forge_runner_jdk.x86_64
+          - file: roles/forge/vars/main.yml
+            key: __forge_runner_jdk.aarch64
     - host: cloud-images.ubuntu.com
       kind: file
       mechanism: pinned_fetch
@@ -71,15 +73,25 @@ hosts:
           - file: roles/forge/vars/main.yml
             key: __forge_runner_proxy_image
           - file: roles/telemetry/vars/main.yml
-            key: __telemetry_images.collector
+            key: __telemetry_images.collector.x86_64
           - file: roles/telemetry/vars/main.yml
-            key: __telemetry_images.tempo
+            key: __telemetry_images.collector.aarch64
           - file: roles/telemetry/vars/main.yml
-            key: __telemetry_images.loki
+            key: __telemetry_images.tempo.x86_64
           - file: roles/telemetry/vars/main.yml
-            key: __telemetry_images.prometheus
+            key: __telemetry_images.tempo.aarch64
           - file: roles/telemetry/vars/main.yml
-            key: __telemetry_images.grafana
+            key: __telemetry_images.loki.x86_64
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.loki.aarch64
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.prometheus.x86_64
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.prometheus.aarch64
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.grafana.x86_64
+          - file: roles/telemetry/vars/main.yml
+            key: __telemetry_images.grafana.aarch64
           - file: roles/telemetry/vars/main.yml
             key: __telemetry_local_image
     - host: docker.io
@@ -88,11 +100,17 @@ hosts:
       reason: The daily package job installs its list in a fresh container, by digest; a day without it moves no list.
 
     # The Ubuntu mirrors of .github/actions/porelo-fetch/mirrors/ubuntu.list, which every package call of a runner,
-    # and the Molecule VM goes through.
+    # and the Molecule VM goes through, and ubuntu-arm64.list's beside them for the ARM runner.
     - host: azure.archive.ubuntu.com
       kind: package
       mechanism: porelo-packages
     - host: archive.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: azure.ports.ubuntu.com
+      kind: package
+      mechanism: porelo-packages
+    - host: ports.ubuntu.com
       kind: package
       mechanism: porelo-packages
     - host: mirrors.edge.kernel.org

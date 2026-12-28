@@ -1,0 +1,65 @@
+# The parts of a host that are pinned for each processor, set up by their roles on the machine this runs on, which
+# stands for a host: the telemetry's five images and the JDK of the forge's jobs. The Build runs it on GitHub's ARM
+# runner, as root:
+#     sudo HOST_TOOLS_IN_IMAGE=1 build/tools.sh ansible-playbook -i localhost, build/processor.yml
+# -e base_image_archives=<directory> takes the images from their archives.
+- name: Set up what is pinned for this processor
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [../playbooks/vars/limits.yml]
+  vars:
+      # Neither a host nor a person's machine, so the roles bound nobody's memory and record nothing.
+      porelo_host_installation: processor
+      processor_images: {x86_64: amd64, aarch64: arm64}
+      processor_java_names: {x86_64: amd64, aarch64: aarch64}
+  tasks:
+      - name: Run the telemetry, which waits until its page reaches each store and the intake takes data
+        ansible.builtin.include_role:
+            name: porelo.host.telemetry
+            public: true
+
+      - name: Read the processor of every image the telemetry's account holds
+        ansible.builtin.shell:
+            cmd: |
+                set -euo pipefail
+                podman images --quiet --no-trunc | sort -u \
+                    | xargs podman image inspect --format '{% raw %}{{.Architecture}} {{.RepoDigests}}{% endraw %}'
+            executable: /bin/bash
+            chdir: /
+        become: true
+        become_user: porelo-telemetry
+        environment:
+            XDG_RUNTIME_DIR: "/run/user/{{ __telemetry_user.uid }}"
+        register: processor_held
+        changed_when: false
+
+      - name: Assert the five images are this processor's
+        ansible.builtin.assert:
+            that:
+                - processor_held.stdout_lines | length == 5
+                - processor_held.stdout_lines | map('split') | map('first') | unique
+                  == [processor_images[__telemetry_processor.stdout]]
+            fail_msg: >-
+                asked for five images for {{ __telemetry_processor.stdout }}, got {{ processor_held.stdout_lines }}
+
+      - name: Take the JDK of the forge's jobs
+        ansible.builtin.include_role:
+            name: porelo.host.forge
+            tasks_from: jdk
+            public: true
+
+      - name: Run it
+        ansible.builtin.command:
+            argv: ["{{ __forge_runner_jdk_dir }}/bin/java", "-XshowSettings:properties", -version]
+        register: processor_java
+        changed_when: false
+
+      - name: Assert it is the pinned version, built for this processor
+        ansible.builtin.assert:
+            that:
+                - "('build ' ~ __forge_runner_jdk.version) in processor_java.stderr"
+                - "('os.arch = ' ~ processor_java_names[__forge_processor.stdout]) in processor_java.stderr"
+            fail_msg: >-
+                asked for {{ __forge_runner_jdk.version }} on {{ __forge_processor.stdout }},
+                got {{ processor_java.stderr }}

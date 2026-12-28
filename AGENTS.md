@@ -80,8 +80,9 @@ into a shared skill or this block, one that concerns only this machine into `.AG
 - **No secret passes through an inventory, a variable or a task's output**; keys reach the host's vault through
   `porelo vault` alone.
 - **The Ansible tools run from one image pinned by digest in `build/tools-image`**, through `build/tools.sh`, here and
-  in the Build; nothing of Ansible is installed on a machine that checks the collection. The image is moved by this
-  repository's agent, not by Dependabot.
+  in the Build; nothing of Ansible is installed on a machine that checks the collection, but for the Build's ARM job,
+  whose runner stands for a host and takes Ubuntu's `ansible-core`. The image is moved by this repository's agent, not
+  by Dependabot.
 
 ## The skills this repository uses
 

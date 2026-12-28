@@ -1,4 +1,11 @@
 ---
+- name: jdk | Read this host's processor, which names the archive it takes
+  ansible.builtin.command:
+    argv: [uname, -m]
+  register: __forge_processor
+  changed_when: false
+  check_mode: false
+
 - name: jdk | Read whether the pinned JDK's directory is there
   ansible.builtin.stat:
     path: "{{ __forge_runner_jdk_dir }}"
@@ -19,6 +26,22 @@
       asked for no {{ __forge_runner_jdk_dir }} or a directory holding bin/java;
       got directory {{ __forge_runner_jdk_before.stat }} and Java {{ __forge_runner_java_before.stat }}
 
+# An up of an earlier version unpacked the x86-64 archive on every machine.
+- name: jdk | Read the processor the JDK that is there was built for
+  ansible.builtin.command:
+    argv: [sed, -n, 's/^OS_ARCH="\(.*\)"$/\1/p', "{{ __forge_runner_jdk_dir }}/release"]
+  register: __forge_runner_jdk_built_for
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: jdk | Remove a JDK built for another processor
+  ansible.builtin.file:
+    path: "{{ __forge_runner_jdk_dir }}"
+    state: absent
+  register: __forge_runner_jdk_removed
+  when: __forge_runner_jdk_built_for.stdout not in ['', __forge_processor.stdout]
+
 - name: jdk | Make the host's directory for the pinned JDK
   ansible.builtin.file:
     path: /opt/porelo-host
@@ -32,9 +55,9 @@
 # digest fail at once.
 - name: jdk | Fetch the JDK once and check its pinned digest before unpacking
   ansible.builtin.get_url:
-    url: "{{ __forge_runner_jdk.url }}"
+    url: "{{ __forge_runner_jdk[__forge_processor.stdout].url }}"
     dest: "{{ __forge_runner_jdk_dir }}.tar.gz"
-    checksum: "sha256:{{ __forge_runner_jdk.sha256 }}"
+    checksum: "sha256:{{ __forge_runner_jdk[__forge_processor.stdout].sha256 }}"
     timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
     owner: root
     group: root
@@ -50,7 +73,7 @@
           and __forge_runner_jdk_fetch.msg | default('') is regex(__porelo_host_unanswered)
           and 'CERTIFICATE_VERIFY_FAILED' not in __forge_runner_jdk_fetch.msg | default(''))
     )
-  when: not __forge_runner_jdk_before.stat.exists
+  when: not __forge_runner_jdk_before.stat.exists or __forge_runner_jdk_removed is changed
 
 - name: jdk | Make the pinned JDK's directory
   ansible.builtin.file:
@@ -69,7 +92,7 @@
     owner: root
     group: root
     mode: "u=rwX,go=rX"
-  when: not __forge_runner_jdk_before.stat.exists
+  when: not __forge_runner_jdk_before.stat.exists or __forge_runner_jdk_removed is changed
 
 - name: jdk | Remove the JDK's archive once it is unpacked
   ansible.builtin.file:

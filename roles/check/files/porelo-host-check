@@ -27,6 +27,8 @@ import threading
 import time
 
 VERSION = 1
+# As the kernel names them.
+PROCESSORS = ("x86_64", "aarch64")
 # Each at a factor of 1.0; the limits line multiplies them, as every time limit of Porelo follows its group's factor.
 REACH_SECONDS = 10
 # A probe whose connection fails is tried again, so a short stall of a mirror does not stop up.
@@ -419,9 +421,33 @@ def sizes(machine, findings):
     return cpus, kib
 
 
+def check_processor(machine, findings, choices):
+    """A host's telemetry and the forge are pinned for these processors alone."""
+    if choices.get("installation") == "local" and not choices.get("forge"):
+        return
+    processor = machine.processor()
+    findings.check(
+        "processor",
+        processor in PROCESSORS,
+        processor,
+        " or ".join(PROCESSORS),
+        "Take a machine with an x86-64 or a 64-bit ARM processor.",
+    )
+
+
 def check_virtualization(machine, findings, choices):
     """Only a host that asked for KVM needs a CPU that offers it; that it then works shows only after installing."""
-    if not choices.get("kvm"):
+    if not choices.get("kvm") and not choices.get("pool"):
+        return
+    processor = machine.processor()
+    findings.check(
+        "pool_processor",
+        processor == "x86_64",
+        processor,
+        "x86_64",
+        "KVM and the VM pool are for x86-64 alone: leave kvm and vm-pool out here.",
+    )
+    if processor != "x86_64" or not choices.get("kvm"):
         return
     line = next((row for row in (machine.read("/proc/cpuinfo") or "").splitlines() if row.startswith("flags")), "")
     flags = set(line.split(":", 1)[-1].split())
@@ -836,6 +862,7 @@ def run(machine, limits, choices, wait_packages=0):
         lambda: check_who(machine, findings),
         lambda: check_system(machine, findings, limits),
         lambda: check_finished(machine, findings, wait_packages),
+        lambda: check_processor(machine, findings, choices),
         lambda: check_virtualization(machine, findings, choices),
         lambda: check_local_systemd(machine, findings, choices),
         lambda: check_cgroups(machine, findings, limits, choices),

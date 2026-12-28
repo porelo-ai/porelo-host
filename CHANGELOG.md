@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A server with a 64-bit ARM processor is set up from start to end: `up` takes the telemetry's images and the JDK of the
+  forge's jobs for the server's own processor. Jobs find that JDK as `JAVA_HOME_25_X64` on both, as on GitHub's ARM
+  runner. An x64 JDK an earlier `up` left on an ARM machine is replaced. KVM, the VM pool and gVisor are for x86-64
+  alone: asked for on another processor, the check and the root entry refuse them with that reason before anything is
+  installed (`doc/installation.md`).
 - Features can be installed on and taken out of a host whose people have started tasks: `up` keeps
   `/var/lib/porelo-host` readable, as the installation entry requires.
 - A host whose forge alone is taken out goes on without another `up`: tasks start and end, and the organization's follow

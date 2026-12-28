@@ -128,7 +128,9 @@ words, it refuses:
 - an image still finishing its first start, or a package run under way;
 - a machine without cgroup v2's controllers delegated by systemd, an IPv4 default route with its address, or an
   ed25519 host key;
-- no `vmx` or `svm`, where you asked for KVM;
+- a processor that is neither x86-64 nor 64-bit ARM;
+- KVM, a VM pool or gVisor asked for on a processor other than x86-64;
+- no `vmx` or `svm`, where you asked for KVM on x86-64;
 - a host it cannot reach what it fetches from, or a port it needs taken by anything but this host's own forge;
 - a VM pool and jobs asking together more than the host's share, a pool without Forgejo or KVM, or a pool's shape it
   does not know.

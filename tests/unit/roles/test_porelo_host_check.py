@@ -21,6 +21,7 @@ def machine(root, changes=None):
     """A machine that passes everything, but for what the test changes; None removes a file."""
     files = {
         "euid": "0",
+        "processor": "x86_64",
         "etc/os-release": 'ID=ubuntu\nVERSION_ID="26.04"\n',
         "proc/cpuinfo": "".join(f"processor : {n}\n" for n in range(4)) + "flags : fpu sse\n",
         "proc/meminfo": "MemTotal: 8192000 kB\n",
@@ -93,6 +94,32 @@ def test_the_cpu_is_asked_only_of_a_host_that_wants_kvm(tmp_path, flags, holds):
     assert wanted["virtualization"]["state"] == ("pass" if holds else "fail"), wanted["virtualization"]
     _, _, unwanted = ask(root, kvm=False)
     assert "virtualization" not in unwanted
+
+
+@pytest.mark.parametrize(
+    ("choices", "asked"),
+    [
+        ({"kvm": True}, {"pool_processor"}),
+        ({"forge": True, "pool": {"systems": ["ubuntu"], "accounts": 1}}, {"pool_processor", "pool_kvm"}),
+        ({"kvm": True, "forge": True, "pool": {"systems": ["ubuntu"], "accounts": 1}}, {"pool_processor"}),
+        ({"forge": True, "matrix": True, "telemetry": True}, set()),
+    ],
+)
+def test_an_arm_host_is_told_that_kvm_and_the_pool_are_for_x86_alone(tmp_path, choices, asked):
+    """Prevent the reason being the CPU's virtualization, which no ARM processor names, and a plain host refused."""
+    code, _, found = ask(machine(tmp_path, {"processor": "aarch64"}), **choices)
+    assert "virtualization" not in found and found["processor"]["state"] == "pass"
+    failed = {name for name, row in found.items() if row["state"] == "fail"}
+    assert (code, failed) == (1 if asked else 0, asked), found
+    assert not asked or "x86-64 alone" in found["pool_processor"]["do"]
+
+
+def test_a_host_of_a_processor_nothing_is_pinned_for_is_refused(tmp_path):
+    root = machine(tmp_path, {"processor": "riscv64"})
+    code, _, found = ask(root)
+    assert code == 1 and found["processor"]["state"] == "fail" and found["processor"]["found"] == "riscv64"
+    assert "processor" not in ask(root, installation="local")[2]
+    assert ask(root, installation="local", forge=True)[2]["processor"]["state"] == "fail"
 
 
 def test_a_pool_without_kvm_and_one_too_large_are_both_named(tmp_path):

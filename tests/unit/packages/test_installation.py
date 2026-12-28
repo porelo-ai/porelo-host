@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -1564,3 +1565,19 @@ def test_an_install_of_gvisor_beside_a_porelo_without_its_script_says_to_update_
     (machine / "usr/share/porelo/setup/porelo-gvisor.sh").unlink()
     code, lines, _unused = ask(entry, machine, ["install", "gvisor"])
     assert code == 1 and any("update porelo" in line.get("msg", "") for line in lines), lines
+
+
+@pytest.mark.parametrize("asked", [["gvisor"], ["filter", "gvisor"], ["forge", "kvm"], ["vm-pool"]])
+@pytest.mark.parametrize("plan", [[], ["plan"]])
+def test_an_arm_machine_is_told_what_is_for_x86_alone_before_anything_goes_in(entry, machine, monkeypatch, asked, plan):
+    """Prevent the filter, Ansible or the forge being installed before gVisor or KVM beside it is refused."""
+    fresh(machine)
+    monkeypatch.setattr(entry.os, "uname", lambda: types.SimpleNamespace(machine="aarch64"))
+    code, lines, errors = ask(entry, machine, [*plan, "install", *asked, "--person", LOGIN])
+    said = json.dumps(lines) + errors
+    named = ", ".join(entry.WORDS[name] for name in asked if name in ("kvm", "vm-pool", "gvisor"))
+    assert code == 1 and f"For x86-64 alone, and this machine's processor is aarch64: {named}." in said, said
+    assert apt(machine) == [] and gvisor_calls(machine) == []
+    assert not list((machine / "etc/porelo-host/features").iterdir())
+    code, lines, errors = ask(entry, machine, ["plan", "install", "matrix", "forge", "filter", "--person", LOGIN])
+    assert code == 0, (lines, errors)

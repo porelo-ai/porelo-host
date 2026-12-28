@@ -4,7 +4,7 @@ Description=Porelo's telemetry: {{ item.name }}
 StartLimitIntervalSec=0
 
 [Container]
-Image={{ __telemetry_images[item.name] }}
+Image={{ __telemetry_images[item.name][__telemetry_processor.stdout] }}
 ContainerName=porelo-telemetry-{{ item.name }}
 Pod=porelo-telemetry.pod
 Pull=never

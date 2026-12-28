@@ -112,6 +112,10 @@ by pinned versions first. Its two legs, with KVM and without, start beside the `
 tests and the tarball rather than after it: they take nothing from that job, so the run ends with the slower leg
 instead of both in a row. A red `build` job still fails the run; the legs run on regardless.
 
+Beside them a job on GitHub's ARM runner plays `build/processor.yml`: the roles bring in and start what is pinned for
+each processor, the telemetry's five images and the JDK of the forge's jobs. The runner stands for the host there and
+takes Ubuntu's own `ansible-core`, since the tools image is for x86-64 alone. It sets up no whole host.
+
 ### The pinned images in the Build
 
 The images come from a cache, from their registry or from Artifactory, so the `molecule` job stays green while
@@ -138,7 +142,8 @@ registries have no second source: GitHub's cache holds what a build resolved, an
 red Build. `porelo-release check-fetches` refuses a bare `curl` or `apt-get` in the Build's files.
 
 The second copies serve this project's builds, tests and releases alone. A role fetches each file from its own address
-by its digest; a Molecule run puts the runner's JDK and the pool's images where the roles look before `up`.
+by its digest; a Molecule run puts the runner's JDK and the pool's images where the roles look before `up`,
+and the ARM job its JDK.
 
 ### How long it takes
 

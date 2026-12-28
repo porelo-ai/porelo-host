@@ -9,6 +9,7 @@
       - ../../../../playbooks/vars/limits.yml
   vars:
       role_path: "{{ playbook_dir }}/../../../../roles/telemetry"
+      __telemetry_processor: {stdout: x86_64}
       __telemetry_user: {uid: 1234, home: /home/porelo-telemetry}
       __telemetry_local_settings: /home/person/.config/porelo-telemetry
   tasks:
@@ -35,6 +36,21 @@
             src: "{{ role_path }}/templates/porelo-telemetry.container.j2"
             dest: "{{ out }}/porelo-telemetry-{{ item.name }}.container"
             mode: "0644"
+        loop: "{{ __telemetry_containers }}"
+
+      - name: Make a folder for the units of a host with an ARM processor
+        ansible.builtin.file:
+            path: "{{ out }}/aarch64"
+            state: directory
+            mode: "0755"
+
+      - name: Make the five containers' units for it
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/porelo-telemetry.container.j2"
+            dest: "{{ out }}/aarch64/porelo-telemetry-{{ item.name }}.container"
+            mode: "0644"
+        vars:
+            __telemetry_processor: {stdout: aarch64}
         loop: "{{ __telemetry_containers }}"
 
       - name: Make the sockets' units

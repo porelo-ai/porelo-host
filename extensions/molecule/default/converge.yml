@@ -32,6 +32,8 @@
     converge_jdk: >-
       {{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/forge/vars/main.yml')
           | from_yaml).__forge_runner_jdk }}
+    # The Molecule VM is x86-64.
+    converge_jdk_archive: "{{ converge_jdk.x86_64 }}"
     converge_jdk_dir: /opt/porelo-host/jdk-{{ converge_jdk.version }}
     converge_pool: >-
       {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/vm_pool/vars/main.yml') | from_yaml }}
@@ -106,7 +108,9 @@
 
     - name: Fetch the runner's JDK up would ask its own address for
       ansible.builtin.command:
-        argv: "{{ converge_pinned_fetch + [converge_jdk.url, converge_jdk.sha256, converge_jdk_dir ~ '.tar.gz'] }}"
+        argv: >-
+          {{ converge_pinned_fetch
+             + [converge_jdk_archive.url, converge_jdk_archive.sha256, converge_jdk_dir ~ '.tar.gz'] }}
         creates: "{{ converge_jdk_dir }}"
       when: converge_forge == 'on'
 

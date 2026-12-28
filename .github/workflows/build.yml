@@ -234,7 +234,8 @@ jobs:
                       wanted = {"__telemetry_local_image": telemetry["__telemetry_local_image"]}
                   else:
                       keys = ("__forge_image", "__forge_runner_image", "__forge_runner_proxy_image")
-                      wanted = {**{key: pins.get(key, "") for key in keys}, **telemetry["__telemetry_images"]}
+                      wanted = {**{key: pins.get(key, "") for key in keys},
+                                **{name: pin["x86_64"] for name, pin in telemetry["__telemetry_images"].items()}}
                   for key, value in wanted.items():
                       reference = str(value).strip()
                       if not re.fullmatch(r"[a-z0-9./-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}", reference):
@@ -319,3 +320,87 @@ jobs:
               with:
                   path: ${{ steps.test-image.outputs.path }}
                   key: ${{ steps.test-image.outputs.key }}
+
+    # What a host fetches for its own processor and the VM legs above, which are x86-64, never see: the telemetry's
+    # images and the JDK of the forge's jobs, brought in and run by their roles. The runner stands for the host, so
+    # Ansible is Ubuntu's, as on a host; the pinned tools image is for x86-64 alone. It sets up no whole host. A host's
+    # forge has no arm64 runner.
+    arm64:
+        name: Telemetry and JDK on arm64
+        if: >-
+            github.server_url == 'https://github.com' && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+        runs-on: ubuntu-26.04-arm
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            # Ansible, skopeo, which loads the images, and rootless podman with what a pod and its network need: podman
+            # only recommends those, and a host gets them with it. Listed by version in packages/ubuntu-26.04-arm64.list;
+            # as above, a package the runner has stays at the runner's version.
+            - name: The pinned packages the runner lacks
+              id: podman
+              run: |
+                  set -euo pipefail
+                  missing=
+                  while IFS= read -r pin; do
+                      dpkg-query -W -f='${db:Status-Status}\n' "${pin%%=*}" 2> /dev/null | grep -x installed > /dev/null \
+                          || missing+="$pin "
+                  done < packages/ubuntu-26.04-arm64.list
+                  echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+            - name: Ansible, podman and skopeo, by version
+              if: steps.podman.outputs.missing != ''
+              uses: ./.github/actions/porelo-fetch/packages
+              with:
+                  packages: ${{ steps.podman.outputs.missing }}
+
+            - name: The telemetry's images for arm64
+              id: images
+              run: |
+                  set -euo pipefail
+                  references=$(python3 -c '
+                  import yaml
+                  for pin in yaml.safe_load(open("roles/telemetry/vars/main.yml"))["__telemetry_images"].values():
+                      print(pin["aarch64"].strip())')
+                  printf 'references<<PORELO_END\n%s\nPORELO_END\n' "$references" >> "$GITHUB_OUTPUT"
+
+            - uses: ./.github/actions/porelo-fetch/image
+              with:
+                  references: ${{ steps.images.outputs.references }}
+                  directory: ${{ runner.temp }}/images
+
+            # Where the role looks for it before it asks the JDK's own address, as in the Molecule run.
+            - name: The JDK for arm64
+              run: |
+                  set -euo pipefail
+                  read -r version url sha256 <<< "$(python3 -c '
+                  import yaml
+                  pin = yaml.safe_load(open("roles/forge/vars/main.yml"))["__forge_runner_jdk"]
+                  print(pin["version"], *(pin["aarch64"][key].strip() for key in ("url", "sha256")))')"
+                  . .github/actions/porelo-fetch/pinned.sh
+                  pinned_fetch "$url" "$sha256" "$RUNNER_TEMP/jdk.tar.gz"
+                  sudo install -d -m 0755 /opt/porelo-host
+                  sudo install -m 0644 "$RUNNER_TEMP/jdk.tar.gz" "/opt/porelo-host/jdk-$version.tar.gz"
+
+            # Root's own copy: the role takes no archive another account can write.
+            # Two things of the runner's image no host has go first: it names its own login's configuration and runtime
+            # folders for every account, and a default access list on /home, under which a container's root may not write
+            # its volume.
+            - name: The telemetry reaches its stores, and the JDK runs
+              run: |
+                  set -euo pipefail
+                  sudo sed -i '/^XDG_\(CONFIG_HOME\|RUNTIME_DIR\)=/d' /etc/environment
+                  sudo setfacl -k /home
+                  sudo cp -r --no-preserve=mode,ownership "$RUNNER_TEMP/images" /root/porelo-images
+                  sudo HOST_TOOLS_IN_IMAGE=1 build/tools.sh ansible-playbook -i localhost, build/processor.yml \
+                      -e base_image_archives=/root/porelo-images
+
+            - name: What the telemetry's units said when it failed
+              if: failure()
+              run: |
+                  set -euo pipefail
+                  uid=$(id -u porelo-telemetry)
+                  sudo journalctl -b --no-pager -o short-precise "_UID=$uid" --lines=150

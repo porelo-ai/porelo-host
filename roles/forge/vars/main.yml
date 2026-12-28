@@ -34,12 +34,18 @@ __forge_runner_environment:
   DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ __forge_runner_uid }}/bus"
 
 # Jobs get a pinned JDK without installing one in each job: 25.0.5.1 or later, since a JDK 25 below it carries
-# CVE-2026-114938, a Base64 decoder intrinsic that writes past its buffer.
+# CVE-2026-114938, a Base64 decoder intrinsic that writes past its buffer. One archive for each processor, as the kernel
+# names it, both of this version.
 __forge_runner_jdk:
   version: 25.0.5.1+2
-  url: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/\
-    OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
-  sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+  x86_64:
+    url: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/\
+      OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+    sha256: 760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0
+  aarch64:
+    url: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/\
+      OpenJDK25U-jdk_aarch64_linux_hotspot_25.0.5.1_2.tar.gz"
+    sha256: c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984
 __forge_runner_jdk_dir: "/opt/porelo-host/jdk-{{ __forge_runner_jdk.version }}"
 __forge_runner_job_hosts: /opt/porelo-host/runner-job-hosts
 __forge_runner_jdk_job_dir: /opt/porelo-jdk-25

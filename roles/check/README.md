@@ -31,7 +31,9 @@ and who uses more than their new bound (`above`). `base`'s `bounds` writes that 
 | `system` | Ubuntu 26.04 |
 | `cloud_init`, `packages_free` | the image has finished; no package run is under way; `up` waits up to 5 minutes for one to end, as Ubuntu starts its own daily, and the interface's one look does not |
 | `cpus`, `memory` | the machine says |
-| `virtualization` | `vmx` or `svm`, only with `kvm` |
+| `processor` | x86-64 or 64-bit ARM, on a host and wherever `forge` is asked for: their images and JDK are pinned for these alone |
+| `pool_processor` | only with `kvm` or a `pool`: an x86-64 processor |
+| `virtualization` | `vmx` or `svm`, only with `kvm` on an x86-64 processor |
 | `systemd` | systemd as PID 1, only on a local installation; in WSL, `systemd=true` under `[boot]` in `/etc/wsl.conf` |
 | `cgroup`, `delegated` | cgroup v2's `cpu`, `memory`, `pids`, delegated to a user by systemd's default; on a local installation to the person's own user manager, which fails rather than being read later when systemd cannot say |
 | `route`, `address`, `host_key` | an IPv4 default route, the address it sends from; on a host, an ed25519 host key |

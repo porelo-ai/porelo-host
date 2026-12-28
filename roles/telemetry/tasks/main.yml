@@ -3,12 +3,19 @@
 - name: Make the telemetry account ready for rootless containers
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/account.yml"
 
+- name: Read this host's processor, which names the images it takes
+  ansible.builtin.command:
+    argv: [uname, -m]
+  register: __telemetry_processor
+  changed_when: false
+  check_mode: false
+
 - name: Bring each pinned image into the account, from its archive or its registry
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: image
   vars:
-    base_image: "{{ item.value }}"
+    base_image: "{{ item.value[__telemetry_processor.stdout] }}"
     base_image_account: "{{ telemetry_account }}"
     base_image_environment: "{{ __telemetry_environment }}"
   loop: "{{ __telemetry_images | dict2items }}"

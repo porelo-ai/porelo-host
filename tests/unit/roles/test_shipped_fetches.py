@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -124,6 +125,52 @@ def test_each_fetch_tries_again_only_on_what_waiting_may_mend(role, file, name):
         {"failed": True, "msg": "failed to create temporary content file: [Errno 13] Permission denied: '/tmp/x'"},
     ):
         assert not tries_again(step, stop), stop
+
+
+def test_each_processor_gets_the_jdk_of_the_one_version():
+    """Prevent a job's Java being another processor's, and one of the two archives raised alone."""
+    pin = yaml.safe_load((ROOT / "roles/forge/vars/main.yml").read_text())["__forge_runner_jdk"]
+    fetch = task("forge", "jdk.yml", "jdk | Fetch the JDK once and check its pinned digest before unpacking")
+    fetch = fetch["ansible.builtin.get_url"]
+    for processor, word in (("x86_64", "x64"), ("aarch64", "aarch64")):
+        names = {"__forge_runner_jdk": pin, "__forge_processor": {"stdout": processor}}
+        url, checksum = (Environment().from_string(fetch[key]).render(**names) for key in ("url", "checksum"))
+        number, build = pin["version"].split("+")
+        assert url.endswith(f"/jdk-{number}%2B{build}/OpenJDK25U-jdk_{word}_linux_hotspot_{number}_{build}.tar.gz")
+        assert checksum == f"sha256:{pin[processor]['sha256']}" and re.fullmatch("sha256:[0-9a-f]{64}", checksum)
+    assert pin["x86_64"]["sha256"] != pin["aarch64"]["sha256"]
+
+
+@pytest.mark.parametrize(
+    ("release", "processor", "removed"),
+    [
+        ('JAVA_VERSION="25.0.5.1"\nOS_ARCH="x86_64"\n', "aarch64", True),
+        ('OS_ARCH="x86_64"\n', "x86_64", False),
+        ('OS_ARCH="aarch64"\n', "aarch64", False),
+        ("", "aarch64", False),
+    ],
+)
+def test_a_jdk_of_another_processor_is_replaced_and_the_right_one_kept(tmp_path, release, processor, removed):
+    """Prevent a machine set up by an earlier version keeping a Java it cannot start, and one refetching a good one."""
+    (tmp_path / "release").write_text(release)
+    argv = task("forge", "jdk.yml", "jdk | Read the processor the JDK that is there was built for")
+    argv = [
+        word.replace("{{ __forge_runner_jdk_dir }}", str(tmp_path)) for word in argv["ansible.builtin.command"]["argv"]
+    ]
+    built = subprocess.run(argv, capture_output=True, text=True, check=True).stdout.strip()
+    step = task("forge", "jdk.yml", "jdk | Remove a JDK built for another processor")
+    assert step["ansible.builtin.file"] == {"path": "{{ __forge_runner_jdk_dir }}", "state": "absent"}
+    names = {"__forge_runner_jdk_built_for": {"stdout": built}, "__forge_processor": {"stdout": processor}}
+    assert Environment().compile_expression(step["when"])(**names) is removed
+    env = Environment()
+    env.tests["changed"] = lambda result: result.get("changed", False)
+    for name in (
+        "Fetch the JDK once and check its pinned digest before unpacking",
+        "Unpack the checked JDK into its versioned directory",
+    ):
+        when = env.compile_expression(task("forge", "jdk.yml", f"jdk | {name}")["when"])
+        there = {"__forge_runner_jdk_before": {"stat": {"exists": True}}}
+        assert when(**there, __forge_runner_jdk_removed={"changed": removed}) is removed
 
 
 def test_the_content_the_check_calls_held_is_where_the_roles_put_it():

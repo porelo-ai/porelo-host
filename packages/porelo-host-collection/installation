@@ -29,6 +29,8 @@ ALONE = (FILTER, GVISOR)
 # The order the playbooks take them in: an install's, and a removal's.
 UP, DOWN = ("kvm", "forge", "vm-pool", "matrix"), ("vm-pool", "kvm", "forge", "matrix")
 NEEDS = {"vm-pool": ("forge", "kvm")}
+# What exists for x86-64 alone.
+X86_ALONE = ("kvm", "vm-pool", "gvisor")
 # The pool a machine gets where no up ever named one.
 POOL = {"systems": ["ubuntu"], "accounts": 1}
 # Porelo, its filter and this package stay when the set-up goes, even where its record names them.
@@ -761,6 +763,14 @@ class Installation:
     def installing(self, call, kind, kept):
         if kind == "host" and call.person:
             raise usage("A host takes no --person: its people come with its organization")
+        processor = os.uname().machine
+        refused = [WORDS[name] for name in X86_ALONE if name in call.features and processor != "x86_64"]
+        if refused:
+            # Before the first step: another feature named beside it would be installed first.
+            raise Refusal(
+                f"For x86-64 alone, and this machine's processor is {processor}: {', '.join(refused)}."
+                " Nothing was installed"
+            )
         records = self.records()
         installed = {name for name, state in records.items() if state == "installed"}
         person = call.person or kept.get("porelo_host_person")

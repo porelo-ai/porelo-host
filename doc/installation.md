@@ -16,10 +16,14 @@ that read or drive it: Porelo reads the records, porelo-frontend runs the entry 
 |---|---|---|
 | `matrix` | the Matrix homeserver, its gate and group | – |
 | `forge` | the local forge behind its gate and its runner, with the people's forge-token rule and the adapter Porelo reaches it through | – |
-| `kvm` | KVM and libvirt | – |
-| `vm-pool` | the VM pool the forge's runner rents from | `forge`, `kvm` |
+| `kvm` | KVM and libvirt | an x86-64 processor |
+| `vm-pool` | the VM pool the forge's runner rents from | `forge`, `kvm`, an x86-64 processor |
 | `filter` | the message filter, the package `porelo-message-sluice-filter` | – |
 | `gvisor` | gVisor, the kernel of its own a task's container can run on | an x86-64 processor, 500 MiB under `/usr` |
+
+**A machine has an x86-64 or a 64-bit ARM processor**, and gets the images and the JDK made for its own. `kvm`,
+`vm-pool` and `gvisor` are for x86-64 alone: where one is asked for on another processor, `up`'s check and the root
+entry refuse the whole run with that reason, before anything is installed.
 
 `up` installs them in the order `kvm`, `forge`, `vm-pool`, `matrix`; a removal takes them out in the order `vm-pool`,
 `kvm`, `forge`, `matrix`, so `vm-pool` goes before `kvm` and `forge`. The root entry installs the filter and then

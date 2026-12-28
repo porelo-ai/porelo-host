@@ -18,15 +18,35 @@ __telemetry_masks: >-
   {{ __telemetry_token_shapes | map('to_json') | map('regex_replace', '^', 'replace_pattern(FIELD, ')
      | map('regex_replace', '$', ', "****")') | list }}
 
-# Each image by version and digest, the newest release at least three days old when it was pinned. The digest is that
-# of the image for x86-64, the one platform Porelo's packages are for: the whole list is four times as much to fetch.
+# Each image by version and digest, the newest release at least three days old when it was pinned: for each processor,
+# as the kernel names it, the digest of its own image, since the whole list is four times as much to fetch. Both of an
+# image are raised together.
 __telemetry_images:
-  collector: >-
-    docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:cdae41ea60d3fda9039c190dfa63a520258087b16cfaef4aae5e4777ba739a5f
-  tempo: docker.io/grafana/tempo:3.1.2@sha256:0bbb23581e6fae1f08479ecf5cca5de12d516570e27947f6b785eb8c077f2c2d
-  loki: docker.io/grafana/loki:3.7.11@sha256:a553c31d41ebd82bc676c87835bbfd6d7625b5382d1884fe124fc81de01c3461
-  prometheus: docker.io/prom/prometheus:v3.17.0@sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9
-  grafana: docker.io/grafana/grafana:13.4.0@sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5
+  collector:
+    x86_64: >-
+      docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:cdae41ea60d3fda9039c190dfa63a520258087b16cfaef4aae5e4777ba739a5f
+    aarch64: >-
+      docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:75321e1db056a04dcd01d966d1c9bfb617bf54fe61e22c006eca3bebc022b00e
+  tempo:
+    x86_64: >-
+      docker.io/grafana/tempo:3.1.2@sha256:0bbb23581e6fae1f08479ecf5cca5de12d516570e27947f6b785eb8c077f2c2d
+    aarch64: >-
+      docker.io/grafana/tempo:3.1.2@sha256:89a68dff5668bf121531b0f6af3a5c55e5c3ebb6173ac366434709094cbe538d
+  loki:
+    x86_64: >-
+      docker.io/grafana/loki:3.7.11@sha256:a553c31d41ebd82bc676c87835bbfd6d7625b5382d1884fe124fc81de01c3461
+    aarch64: >-
+      docker.io/grafana/loki:3.7.11@sha256:a9d83124c7e145c5829ba41899ae369a1d311f65a6eb01f4b4f5a6a09b9c24dc
+  prometheus:
+    x86_64: >-
+      docker.io/prom/prometheus:v3.17.0@sha256:d186bac2228c7c13e8e5f882c19239eaea083061282dc8e9586450fcea049bc9
+    aarch64: >-
+      docker.io/prom/prometheus:v3.17.0@sha256:edf14390f821ce04e6544c7e32624348af1e366f896774009b22ca626f8fc6e7
+  grafana:
+    x86_64: >-
+      docker.io/grafana/grafana:13.4.0@sha256:39ea0b320e028714b493a24fe8b3fc6223bbced72c3af22016fa485e74c0d2f5
+    aarch64: >-
+      docker.io/grafana/grafana:13.4.0@sha256:29478ca8425f05ea44b0ddb1499d8fa856dcdbe272bf0ca2a225645d9436b1f9
 # The five in one image, for a developer's own machine alone, which may be of another platform: the list's digest.
 __telemetry_local_image: >-
   docker.io/grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
