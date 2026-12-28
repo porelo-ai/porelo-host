@@ -55,7 +55,7 @@ entry of your own.
 
 - **Each person, each service account and the VMs** have a memory bound of their own, written as
   `50-porelo-host.conf` for their systemd slices and worked out anew by every `up`; see
-  [Memory for each person](machines.md#memory-for-each-person). `down` takes them away; a feature taken out alone leaves
+  [Memory for each person](machines-details.md#memory-for-each-person). `down` takes them away; a feature taken out alone leaves
   the people's bound until the next `up`.
 
 - **The last five rows** are the slices `system-porelo-<name>.slice`, on a person's own computer too, where they count

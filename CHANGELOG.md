@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- *Which server for what* says which server to rent: five sizes with their CPUs, memory and disk, read off by the number
+  of agents, with Forgejo and with VMs, and the sum for any other case (`doc/machines.md`). How `up` divides the memory,
+  and the measurements, stand in `doc/machines-details.md`.
 - The package `porelo-host-collection` is offered to arm64 machines too, from the same apt channel as on x86-64.
 - gVisor is a feature, `gvisor`: the root entry installs, raises and removes it by Porelo's own script, `features` says
   its state, and `up` installs it where `porelo_host_features` lists it, after a check of the processor, the room under
@@ -43,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the follow each have a bound of their own: a flood of connections or one crafted push ends only itself.
 - On a host each person has a fixed memory bound over all their logins, daemons and tasks, and so has each service
   account, so one person's work cannot take the memory of the others. `porelo_host_people` says how many people the host
-  is for; unset, each gets 4 GiB. The number stands as `people=` in `/etc/porelo-host/forge.conf` (`doc/machines.md`).
+  is for; unset, each gets 4 GiB. The number stands as `people=` in `/etc/porelo-host/forge.conf`
+  (`doc/machines-details.md`).
 - A host keeps the traces, measures and log lines Porelo's parts send, 7 days (measures 30), under an account of its
   own, and shows them to `porelo-people` on a page nobody can change: the host's card names it as `telemetry` and the
   way to send a person's own data as `otlp`. The collector keeps only listed keys and masks known tokens. It takes

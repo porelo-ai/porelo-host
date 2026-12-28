@@ -125,7 +125,7 @@ def test_the_summary_says_each_machines_range_by_shape_and_no_figure_a_reading_l
 def test_the_page_keeps_the_summary_built_and_refuses_it_stale(tmp_path):
     """Prevent the sizing table drifting from the files beside the full ones."""
     module = load()
-    assert module.SIZES_START in (ROOT / "doc/machines.md").read_text()
+    assert module.SIZES_START in (ROOT / "doc/machines-details.md").read_text()
     measures = tmp_path / "measures"
     measures.mkdir()
     fixture = Path(__file__).parent / "measure/result.json"

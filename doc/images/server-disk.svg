@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">
+<title>Disk</title>
+<style>path,rect{fill:none;stroke:#33415c;stroke-width:2}@media (prefers-color-scheme:dark){path,rect{stroke:#c3cde0}}</style>
+<rect x="3" y="5" width="22" height="18" rx="3"/>
+<path d="M3 17h22M19 20h2"/>
+</svg>

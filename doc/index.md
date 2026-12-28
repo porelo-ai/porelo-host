@@ -50,4 +50,4 @@ Porelo's own commands. Each part has a page of its own:
   host registration token.
 - [Telemetry](telemetry.md): the traces, measures and log lines a host keeps, who reads them and what is filtered out.
 - [What a program reads](lines.md): the JSON lines of a run and the waiting stop.
-- [Which server for what](machines.md): disposable measuring runs, with missing readings kept explicit.
+- [Which server for what](machines.md): the CPUs, memory and disk to rent, by people, agents, Forgejo and VMs.

@@ -188,7 +188,7 @@ def main(arguments=None, directory=None, page=None):
     parser.add_argument("--check", action="store_true")
     options = parser.parse_args(arguments)
     directory = directory if directory is not None else ROOT / "doc/measures"
-    page = page if page is not None else ROOT / "doc/machines.md"
+    page = page if page is not None else ROOT / "doc/machines-details.md"
     original = page.read_text(encoding="utf-8")
     wanted = block(original, START, END, tables(directory))
     if SIZES_START in original:

@@ -13,6 +13,7 @@ nav:
     - The installation and its features: installation.md
     - What a program reads: lines.md
     - Which server for what: machines.md
+    - Which server for what, in detail: machines-details.md
     - Task certificates: task-certificates.md
     - Testing: testing.md
     - Decisions: decisions.md

@@ -120,4 +120,4 @@ The playbook only polls: interrupting it leaves the script running, so send the 
 Exit 0 means the complete file was written, including nulls; 1 is a refusal; 2 means the run could not complete.
 
 To make tables, review and copy the result into `doc/measures/` in the checkout and run
-`python3 build/measure-tables.py`. The [machine page](../../doc/machines.md) keeps absent readings explicit.
+`python3 build/measure-tables.py`. The [machine page](../../doc/machines-details.md) keeps absent readings explicit.
