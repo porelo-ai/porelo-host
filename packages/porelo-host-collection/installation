@@ -125,7 +125,7 @@ PACKAGES_OUT = {
     "part": "setup",
 }
 FILTER_UNSAFE = (
-    "Removing the message filter lets every task's messages leave unchecked; "
+    "Without the message filter Porelo sends nothing a task writes, until a filter is installed again; "
     "name --unsafe-confirmed to remove it anyway"
 )
 HOST_SETUP = "This machine is a host: its set-up goes with host down, not with a feature"

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The refusal to remove the message filter without `--unsafe-confirmed` gives the right reason: without a filter Porelo
+  sends nothing a task writes, rather than sending it unchecked (`doc/installation.md`).
 - A server with a 64-bit ARM processor is set up from start to end: `up` takes the telemetry's images and the JDK of the
   forge's jobs for the server's own processor. Jobs find that JDK as `JAVA_HOME_25_X64` on both, as on GitHub's ARM
   runner. An x64 JDK an earlier `up` left on an ARM machine is replaced. KVM, the VM pool and gVisor are for x86-64

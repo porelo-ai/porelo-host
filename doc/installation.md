@@ -154,8 +154,9 @@ collection with `-c local`.
   `porelo-matrix-homeserver` stands in a person's account, the install ends with a `failed` line and exit 1, nothing
   changed. The line names the account and says to stop its user unit `porelo-matrix-homeserver.service` and remove its
   volume `porelo-matrix-homeserver` before installing Matrix again; `plan install matrix` says the same.
-- **The filter's removal needs `--unsafe-confirmed`**, since a task's messages then pass unscreened; without it the
-  call is refused and says so.
+- **The filter's removal needs `--unsafe-confirmed`**, since without a filter Porelo sends nothing a task writes and
+  holds what comes in from a peer the project does not vouch for, until a filter is installed again. Without the option
+  the call is refused and says so.
 - **`plan remove` of the last features names what nothing needs any more**, in one line after the plan:
 
       {"v": 1, "state": "unneeded", "packages": ["podman"], "groups": ["porelo-people"], "people": ["alice"], "msg": "<words>"}

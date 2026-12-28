@@ -353,11 +353,12 @@ def test_invalid_argv_runs_nothing(entry, machine, argv):
     assert [line["state"] for line in lines] == ["refused"]
 
 
-# Removing the filter lets a task's messages pass unchecked: the caller confirms it, or nothing runs.
+# Without the filter Porelo sends nothing a task writes: the caller confirms its removal, or nothing runs.
 def test_filter_removal_without_confirmation_is_refused_with_its_reason(entry, machine):
     code, lines, _unused = ask(entry, machine, ["remove", "filter"])
     assert code == 64
-    assert len(lines) == 1 and lines[0]["state"] == "refused" and "unsafe" in lines[0]["msg"].lower()
+    assert len(lines) == 1 and lines[0]["state"] == "refused" and "--unsafe-confirmed" in lines[0]["msg"]
+    assert "sends nothing a task writes" in lines[0]["msg"] and "unchecked" not in lines[0]["msg"]
     assert not (machine / "observed.json").exists()
 
 
@@ -1055,7 +1056,7 @@ def test_the_filter_comes_and_goes_on_a_machine_that_is_not_set_up(entry, machin
     assert not (machine / "observed.json").exists() and not (machine / "var/lib/porelo-host/added").exists()
 
 
-# A task's message would pass unchecked the moment its filter goes: nothing at all changes while one holds it.
+# Porelo would send no more of a task's messages the moment its filter goes: nothing changes while one holds it.
 def test_a_held_filter_stops_the_removal_before_any_feature_goes(entry, machine):
     feature(machine, "matrix")
     (machine / "holders").write_text('[{"holder":"porelod","pid":4242}]')
