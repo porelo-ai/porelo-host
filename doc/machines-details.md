@@ -23,7 +23,50 @@ nothing downloaded), one to eight copies at once, held to a number of CPUs. Meas
 - **CPU time** is what the builds used together. **Memory** is the peak without the file cache.
 - **On a desktop computer with 16 GB** three builds at once of the project's whole test suite, with the same heap, took
   7.9 GB, nearly 3 GB each. The page counts this higher figure.
-- **Not measured:** an agent in a real task, a large project, and a build on a slower disk.
+- **Not measured:** an agent while it works, a large project but for the native images below, and a build on a slower
+  disk.
+
+### Each kind of build
+
+Four kinds, each once alone and once twice at the same time, in the same way as above:
+
+| Build | CPUs | One build | Its CPU time | Its memory | Two at once | Their memory |
+| --- | --- | --- | --- | --- | --- | --- |
+| Java library, Maven | 2 | 81 s | 144 s | 1.4 GiB | 195 s | 2.7 GiB |
+| Java library, Maven | 4 | 55 s | 124 s | 1.3 GiB | 75 s | 2.6 GiB |
+| Java library, Maven | 8 | 51 s | 152 s | 1.3 GiB | 99 s | 2.6 GiB |
+| The same, Gradle | 2 | 73 s | 118 s | 1.8 GiB | 162 s | 3.6 GiB |
+| The same, Gradle | 4 | 44 s | 95 s | 1.6 GiB | 72 s | 3.1 GiB |
+| The same, Gradle | 8 | 62 s | 159 s | 1.7 GiB | 95 s | 3.5 GiB |
+| TypeScript library, npm | 2 | 22 s | 37 s | 0.9 GiB | 53 s | 1.7 GiB |
+| TypeScript library, npm | 4 | 21 s | 40 s | 0.9 GiB | 26 s | 1.7 GiB |
+| TypeScript library, npm | 8 | 27 s | 50 s | 0.9 GiB | 28 s | 1.7 GiB |
+| Small native image | 2 | 201 s | 397 s | 1.7 GiB | 397 s | 3.3 GiB |
+| Small native image | 4 | 100 s | 376 s | 1.7 GiB | 206 s | 3.3 GiB |
+| Small native image | 8 | 76 s | 521 s | 1.8 GiB | 131 s | 3.5 GiB |
+
+- **What was built:** the Java library is the one above, once with Maven and once with Gradle. The TypeScript library is
+  installed from a local store, checked, tested and packed. The native image is a program of one file with a JSON
+  library and an HTTP server.
+- **Twice the CPUs do not halve the time:** a library's tests run mostly one after another, so more CPUs let more
+  builds run at once rather than one build end sooner. A native image uses all it gets.
+- **Disk:** what a build leaves is 13 to 176 MB, without the libraries it downloads.
+- **A native image grows with the program.** Two larger programs, of 19,000 and 23,000 types, took 3.6 to 4.1 GiB by
+  the native image builder's own figure, with up to 30 GiB of heap allowed. The page counts 5 GB: that image and the
+  Maven beside it.
+- **Not measured:** Rust, C++, Go, Python, .NET, Flutter and Android.
+
+## Agents, measured
+
+- **An agent in a task, at rest:** about 200 MB with its helpers. Three were started, and no model was asked anything.
+  The page counts 0.5 GB, since the largest agent in long use, outside a task, took 0.32 GB.
+- **An agent while it works in a task** was not measured.
+- **How many build at once:** of 15 agents on one server a third in the usual hour. At their peak more did.
+- **Disk:** the accounts of 15 agents held 103 GB after 17 days, 7 GB on average and 37 GB the largest. The page counts
+  10 GB for each.
+- **Not in that figure:** a task's own library store and its image. The store took 193 MB after the first build of the
+  Java library above with Maven, measured in one task; it goes with the task. An image takes 260 to 890 MB for most
+  projects, and 2.4 GB for the largest seen.
 
 ## An idle host, measured
 

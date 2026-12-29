@@ -52,8 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number below the people already there is refused before anything changes; without a number nothing is bounded, and
   the bounds of an earlier one go (`doc/machines-details.md`).
 - *Which server for what* says which server to rent: five sizes with their CPUs, memory and disk, read off by the number
-  of agents, with Forgejo and with VMs, and the sum for any other case (`doc/machines.md`). How `up` divides the memory,
-  and the measurements, stand in `doc/machines-details.md`.
+  of agents that work at the same time, a third of them building, with Forgejo and with VMs. For any other case it has a
+  sum and a check that each person's share is large enough: an agent counts memory alone, a build 2 CPUs and 3 GB, a
+  larger native image 5 GB (`doc/machines.md`). How `up` divides the memory, and the measurements, stand in
+  `doc/machines-details.md`.
 - The package `porelo-host-collection` is offered to arm64 machines too, from the same apt channel as on x86-64.
 - gVisor is a feature, `gvisor`: the root entry installs, raises and removes it by Porelo's own script, `features` says
   its state, and `up` installs it where `porelo_host_features` lists it, after a check of the processor, the room under
