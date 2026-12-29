@@ -33,12 +33,25 @@
 
 # Ubuntu's Java runs only porelo-machines' jdk command, which fetches the pinned JDK and checks its digest; every later
 # step runs the pinned JDK.
+#
+# The scenario holds every package at the first up's version, and a newer Java may need a newer one of them.
+- name: pool | Write the apt configuration that holds no package
+  ansible.builtin.copy:
+    content: |
+      Dir::Etc::PreferencesParts "/dev/null";
+    dest: /root/pool-acceptance/apt.conf
+    owner: root
+    group: root
+    mode: "0600"
+
 - name: pool | Install Ubuntu's Java to bootstrap the pinned JDK
   ansible.builtin.apt:
     name: openjdk-25-jre-headless
     state: present
     update_cache: true
     cache_valid_time: 3600
+  environment:
+    APT_CONFIG: /root/pool-acceptance/apt.conf
 
 # This command verifies the JDK archive against the digest the handed-over tooling pins.
 - name: pool | Install the JDK pinned by porelo-machines
