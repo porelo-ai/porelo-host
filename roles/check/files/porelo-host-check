@@ -20,6 +20,7 @@ import math
 import os
 import re
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -38,6 +39,10 @@ PROBE_SECONDS = 5
 PACKAGE_POLL_SECONDS = 2
 FACTOR_NAMES = ("services", "machines", "polling", "retries")
 FACTOR = re.compile(r"(?:[1-9][0-9]*|0)(?:\.[0-9]{1,2})?")
+# The uid of the account nobody, which is no person's.
+NOBODY = 65534
+# Porelo runs for a login that has one of these in its home.
+PERSON_FOLDERS = (".local/share/porelo", ".config/porelo")
 PROBLEMS = (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, subprocess.SubprocessError)
 SIZE = re.compile(r"^([0-9]+)([kmg]?)$")
 
@@ -289,9 +294,12 @@ class Machine:
         with socket.create_connection((host.strip("[]"), int(port)), timeout=self.probe_seconds()):
             return True
 
-    def people(self):
+    def people(self, choices):
         """The login and uid of each person of the host, as the organization's follow counts them: a record whose
-        account is there, a locked and a pending one too, until the account is purged."""
+        account is there, a locked and a pending one too, until the account is purged. A local machine has no records:
+        there each login counts that Porelo runs for."""
+        if choices.get("installation") == "local":
+            return self.local_people(choices.get("service_accounts") or ())
         try:
             names = os.listdir(self.path("/etc/porelo-host/people"))
         except FileNotFoundError:
@@ -299,6 +307,30 @@ class Machine:
         recorded = {name[: -len(".conf")] for name in names if name.endswith(".conf") and not name.startswith(".")}
         rows = (line.split(":") for line in (self.read("/etc/passwd") or "").splitlines())
         return {row[0]: int(row[2]) for row in rows if len(row) == 7 and row[0] in recorded}
+
+    def local_people(self, services):
+        """Each login that lingers and has a folder of Porelo's in its home, but for the services' accounts. What cannot
+        be read raises, since nobody would be a wrong answer."""
+        try:
+            lingering = set(os.listdir(self.path("/var/lib/systemd/linger"))) - set(services)
+        except FileNotFoundError:
+            # logind makes the folder with the first login that lingers.
+            return {}
+        with open(self.path("/etc/passwd"), encoding="utf-8", errors="replace") as stream:
+            rows = [line.rstrip("\n").split(":") for line in stream]
+        logins = {row[0]: (int(row[2]), row[5]) for row in rows if len(row) == 7 and row[0] in lingering}
+        return {
+            login: uid
+            for login, (uid, home) in logins.items()
+            if uid >= 1000 and uid != NOBODY and any(self.is_folder(f"{home}/{name}") for name in PERSON_FOLDERS)
+        }
+
+    def is_folder(self, name):
+        """Whether a folder is there; one that may not be looked at is an error, never a no."""
+        try:
+            return stat.S_ISDIR(os.stat(self.path(name)).st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
 
     def standing(self, choices):
         """The choices with each service whose account is here: one an inventory leaves out runs on and keeps its
@@ -784,17 +816,32 @@ def check_budgets(findings, limits, choices, cpus, kib):
 
 
 def check_people(machine, findings, limits, choices, cpus, kib):
-    """The number of people a host is for, and whether its memory holds everybody's bound; a local installation has
-    none of it."""
+    """The number of people a machine is for, and whether its memory holds everybody's bound; a local installation
+    without a number has none of it."""
     asked = choices.get("people")
     if not people_valid(asked):
         findings.add(
             "people", "fail", asked, None, "a whole number above 0", "Set porelo_host_people so, or leave it unset."
         )
         return
-    if choices.get("installation") == "local" or not cpus or not kib:
+    local = choices.get("installation") == "local"
+    if local and asked is None or not cpus or not kib:
         return
-    answer = bounds(limits, machine.standing(choices), cpus, kib, len(machine.people()))
+    try:
+        there = len(machine.people(choices))
+    except OSError as error:
+        if not local:
+            raise
+        findings.add(
+            "people",
+            "fail",
+            f"{type(error).__name__}: {error.filename}",
+            None,
+            "the logins Porelo runs for on this machine",
+            "Let root read this, then check again.",
+        )
+        return
+    answer = bounds(limits, machine.standing(choices), cpus, kib, there)
     if asked is not None:
         findings.check(
             "people",
@@ -818,12 +865,13 @@ def check_people(machine, findings, limits, choices, cpus, kib):
 
 def bounds_of(machine, limits, choices):
     """The answer of --bounds on this machine: the division, and whose memory in use is above their new bound."""
-    if choices.get("installation") == "local" or not people_valid(choices.get("people")):
-        raise ValueError("bounds are a host's, for a whole number of people above 0")
+    asked = choices.get("people")
+    if not people_valid(asked) or choices.get("installation") == "local" and asked is None:
+        raise ValueError("bounds are for a whole number of people above 0, which a local machine has to name")
     cpus, kib = sizes(machine, Findings())
     if not cpus or not kib:
         raise ValueError("the machine names no processor or no memory")
-    people = machine.people()
+    people = machine.people(choices)
     answer = bounds(limits, machine.standing(choices), cpus, kib, len(people))
     used = {login: machine.in_use(uid) for login, uid in sorted(people.items())}
     above = [{"login": login, "kib": size} for login, size in used.items() if size > answer["person_kib"]]

@@ -2,7 +2,7 @@
 
 The host's base: the packages every host gets and podman, installed machine-wide, the SSH forwarding policy and the
 public-interface firewall; `tasks_from: kvm_up`, KVM's packages with libvirt running; the `controllers` check for an
-account's delegated cgroup controllers; `tasks_from: bounds`, a memory bound for each person, each service and the VMs; `tasks_from: service_slices`, the bounded slices the gates, the push judge and the follow run in; and `tasks_from: host` at the end of `up`, writing `/etc/porelo-host/host.json`
+account's delegated cgroup controllers; `tasks_from: bounds`, a memory bound for each person, each service and the VMs; `tasks_from: unbound`, which takes them away on a `local` machine that names no number of people any more; `tasks_from: service_slices`, the bounded slices the gates, the push judge and the follow run in; and `tasks_from: host` at the end of `up`, writing `/etc/porelo-host/host.json`
 (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs of the
 host. Its `services` is a list with one entry per port a person's machine forwards to a Unix socket on the host:
 `name`, `port`, `opens` (`browser`, `git`, `messaging` or `telemetry`), `socket` and, for the transport, `settings` passed on unread
@@ -38,7 +38,7 @@ stops on one without `vmx` or `svm`, before it installs anything. A later run wi
 |---|---|---|
 | `base_kvm` | whether the inventory's `porelo_host_features` lists `kvm` | Whether this host is to get KVM: the CPU is checked before anything is installed, and `tasks_from: kvm_up` installs it. |
 | `base_packages` | `[acl, ca-certificates, curl, git, nftables, openssh-server]` | Packages beside podman's and any KVM's. |
-| `porelo_host_people` | worked out | For `tasks_from: bounds`: how many people the host is for. |
+| `porelo_host_people` | worked out | For `tasks_from: bounds`: how many people the machine is for. A `local` machine has bounds only where it is set. |
 | `base_account` | required when called | An existing account; for `controllers`, `bounds_account` or `down`. |
 | `base_account_uid` | required when called | A service account's uid; for `bounds_account` and `down_bounds`. |
 | `base_host_path` | `/etc/porelo-host/host.json` | Where `tasks_from: host` writes the host's public summary JSON. |

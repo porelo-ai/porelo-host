@@ -87,6 +87,16 @@
         verify_steps: "{{ (verify_lines | selectattr('state', 'equalto', 'plan') | first).steps }}"
         verify_ended: "{{ verify_lines | selectattr('state', 'equalto', 'step') | list }}"
 
+    - name: Verify that an account made after up has the first one's share
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/memory.yml"
+      vars:
+        verify_memory_part: second
+
+    - name: Verify that a number below the accounts is refused
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/memory.yml"
+      vars:
+        verify_memory_part: refused
+
     # The first up found both packages at the channel's oldest version, and the record names only what it added.
     - name: Assert the first up raised the Matrix packages and did not record them
       ansible.builtin.shell:
@@ -176,6 +186,11 @@
     - name: Keep the recorded packages with the forge's for after down
       ansible.builtin.set_fact:
         verify_added: "{{ verify_forge_adapter.stdout_lines[2:] }}"
+
+    - name: Verify that the bounds go without a number, come back with it and then stay as they are
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/memory.yml"
+      vars:
+        verify_memory_part: repeated
 
     - name: Ask as the person what taking Matrix out would do
       ansible.builtin.command:
@@ -297,6 +312,11 @@
       ansible.builtin.slurp:
         src: /root/local-down.lines
       register: verify_down_lines
+
+    - name: Verify that no bound is left
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/memory.yml"
+      vars:
+        verify_memory_part: lifted
 
     - name: Read the machine state it left
       ansible.builtin.shell:

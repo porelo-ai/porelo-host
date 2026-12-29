@@ -1,6 +1,8 @@
 """The memory bounds of a host's people and services: together they never exceed the host, or the answer says so."""
 
 import json
+import os
+import re
 import subprocess
 
 import pytest
@@ -110,6 +112,93 @@ def test_a_persons_own_computer_is_never_warned_and_never_bounded(tmp_path):
     """Harm: a laptop's own login is held to a team host's bound."""
     assert "people_memory" not in ask(host(tmp_path, 4), installation="local", person_uid=1000)[2]
     assert bounds(host(tmp_path, 4), code=2, installation="local")["ok"] is False
+
+
+# Each login of a server without an organization: its uid, whether it lingers, and the folder below its home, if any.
+SERVICES = ("porelo-forge", "porelo-runner")
+LOGINS = {
+    "ann": (1001, True, ".local/share/porelo"),
+    "bea": (1002, True, ".config/porelo"),
+    "music": (1003, True, ".local/share/music"),
+    "guest": (1004, False, ".local/share/porelo"),
+    "daemon": (999, True, ".local/share/porelo"),
+    "nobody": (65534, True, ".local/share/porelo"),
+    "porelo-forge": (1005, True, ".local/share/porelo"),
+    "porelo-runner": (1006, True, ".config/porelo"),
+}
+
+
+def server(root, gib=16, more=None):
+    """A local machine with these logins, whose homes are where /etc/passwd says, not below /home."""
+    files = {
+        "proc/1/comm": "systemd\n",
+        "etc/passwd": "".join(f"{n}:x:{uid}:{uid}::/srv/{n}:/bin/bash\n" for n, (uid, _, _) in LOGINS.items()),
+    }
+    files |= {f"var/lib/systemd/linger/{name}": "" for name, (_, lingers, _) in LOGINS.items() if lingers}
+    host(root, gib, more=files | (more or {}))
+    for name, (_, _, folder) in LOGINS.items():
+        (root / "srv" / name / folder).mkdir(parents=True)
+    return root
+
+
+def local(**choices):
+    """The choices of a local machine without a host's telemetry or a homeserver."""
+    own = {"installation": "local", "person_uid": 1001, "telemetry": False, "matrix": False}
+    return own | {"service_accounts": SERVICES} | choices
+
+
+def test_a_server_without_an_organization_shares_its_memory_by_the_number_named(tmp_path):
+    """Harm: one person's work takes the memory of everybody on a server that has no organization."""
+    root = server(tmp_path)
+    answer = bounds(root, **local(people=2))
+    assert answer["person_kib"] == bounds(root, **local(people=2, installation="host"))["person_kib"] > 0
+    assert (answer["people"], answer["holds"]) == (2, True)
+    assert ask(root, **local(people=2))[2]["people"]["state"] == "pass"
+    assert ask(server(tmp_path / "small", 2), **local(people=2))[2]["people_memory"]["state"] == "warn"
+
+
+def test_only_logins_porelo_runs_for_count_as_people_of_a_local_machine(tmp_path):
+    """Harm: a login that lingers for something else takes a place, or a person's share is given away twice."""
+    root = server(tmp_path)
+    assert bounds(root, **local(people=2))["there"] == 2
+    assert bounds(root, code=1, **local(people=1))["there"] == 2
+    code, unused, found = ask(root, **local(people=1))
+    assert code == 1 and found["people"]["state"] == "fail" and "2" in str(found["people"]["asked"])
+
+
+def test_a_local_machine_where_nobody_lingers_yet_has_no_people(tmp_path):
+    """Harm: a new server, where logind has made no folder yet, cannot be set up."""
+    root = host(tmp_path, 16, more={"proc/1/comm": "systemd\n"})
+    assert bounds(root, **local(people=1))["there"] == 0
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+@pytest.mark.parametrize("closed", ["srv/ann", "var/lib/systemd/linger"])
+def test_a_folder_that_cannot_be_read_stops_the_check_and_is_named(tmp_path, closed):
+    """Harm: people whose homes are closed count as nobody, and the memory is given away over their heads."""
+    root = server(tmp_path)
+    (root / closed).chmod(0)
+    try:
+        code, unused, found = ask(root, **local(people=2))
+        assert code == 1 and found["people"]["state"] == "fail" and closed in found["people"]["found"]
+        assert bounds(root, code=2, **local(people=2))["ok"] is False
+    finally:
+        (root / closed).chmod(0o755)
+
+
+def test_the_people_of_a_local_machine_who_use_more_than_their_share_are_named(tmp_path):
+    """Harm: up ends a person's work without a word beforehand."""
+    below = "sys/fs/cgroup/user.slice/user-1002.slice/"
+    more = {below + "memory.current": str(12 * 1024**3), below + "memory.stat": f"anon {12 * 1024**3}\n"}
+    assert [row["login"] for row in bounds(server(tmp_path, more=more), **local(people=2))["above"]] == ["bea"]
+
+
+def test_the_check_is_told_every_account_the_bounds_take_for_a_services():
+    """Harm: a service's account counts as a person."""
+    told = yaml.safe_load((ROLES / "check/vars/main.yml").read_text())["__check_choices"]["service_accounts"]
+    bounded = yaml.safe_load((ROLES / "base/vars/main.yml").read_text())["__base_service_accounts"]
+    name = r"(\w+) \| default\('([a-z-]+)'\)"
+    assert re.findall(name, " ".join(told)) == re.findall(name, bounded) and len(told) == 4
 
 
 def test_only_services_that_run_get_a_bound_and_the_runners_holds_its_jobs(tmp_path):

@@ -73,10 +73,15 @@ VM pool may take together, from 1 to 100, unset 50.
 ## Memory for each person
 
 On a host every person has a fixed bound on what all their logins, daemons and tasks take together, so one person's work
-never takes the memory of another or of the host's services. A person's own computer has none.
+never takes the memory of another or of the host's services. A server without an organization has the same bounds where
+its inventory names a number of people. A person's own computer, which names none, has no bounds.
 
 - **`porelo_host_people`** says how many people the host is for, a whole number above 0. Unset, `up` works it out: as
   many as get 4 GiB each, at least one.
+- **On a `local` machine** the bounds come with that number alone. An account made after `up` gets the same share, since
+  the bound is written for every login. `up` run again without the number takes the bounds away.
+- **Who counts as already there:** on a host, everybody its organization's follow recorded; on a `local` machine, each
+  login Porelo runs for, as [the check](https://github.com/porelo-ai/porelo-host/blob/main/roles/check/README.md) says.
 - **How it is divided:** 1 GiB for the system comes off first, then the bounds of the telemetry, the homeserver, the
   forge and its runner with its jobs, and the VM pool. The rest is shared evenly. A host with `kvm` takes one share more,
   for the VMs people start through the system's libvirt.

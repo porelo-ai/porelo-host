@@ -59,11 +59,11 @@ entry of your own.
   the people's bound until the next `up`.
 
 - **The last five rows** are the slices `system-porelo-<name>.slice`, on a person's own computer too, where they count
-  one person. They are limits, reached in a flood alone, and nothing is set aside for them.
+  one person unless a number is named. They are limits, reached in a flood alone, and nothing is set aside for them.
 - **Connections at once:** 48 and 16 for each person at the forge's page, 16 and 8 at its Git gate, 64 at its runner's,
   32 and 32 at the homeserver's, 8 and 2 pushes being judged. One more is refused until another closes. A push whose
   judgement takes more than a run may is refused, and the pushes beside it go on.
-- **What nobody can take:** on a host 64 MiB for SSH, 256 MiB for the system's services with it, 256 MiB for the forge
+- **What nobody can take:** wherever people are bounded, 64 MiB for SSH, 256 MiB for the system's services with it, 256 MiB for the forge
   and 192 MiB for the homeserver stay theirs while memory is short.
 
 What `up` refuses or notes:
@@ -72,7 +72,7 @@ What `up` refuses or notes:
   take more than that share: capacity × CPUs per job above its part of the processors, or capacity × memory per job
   plus the pool's memory above its part of `MemTotal`, naming both sides and the setting.
 - **A share above 50.** `up` writes a note that the host's own work keeps less than half.
-- **Too few people.** The check refuses `porelo_host_people` below the people on the host.
+- **Too few people.** The check refuses `porelo_host_people` below the people already on the machine.
 - **Memory in use above a new bound.** `up` names the people whose processes the lower bound will end.
 - **A share outside 1 to 100.** The check refuses it before anything is installed.
 - **Missing controllers.** `up` refuses Porelo's account, and the forge's two accounts where it runs, if their user
@@ -147,6 +147,9 @@ person's own Ubuntu 26.04 machine, a laptop, a WSL distribution or a VM, when th
 features](installation.md) says. Neither is ever detected: an inventory without them, or with a person whose uid is
 below 1000, stops before anything runs.
 
+- **With `porelo_host_people`**, as on a server without an organization, each person's memory and each service's is
+  bounded as on a host; without it nothing is, and bounds of an earlier number are taken away. See
+  [Memory for each person](machines-details.md#memory-for-each-person).
 - **The machine's own name** is read, never set: lower case, every other character a hyphen, trimmed to 63, as the
   homeserver's name `matrix.<name>.porelo.internal` takes it. A local inventory names no `porelo_host_name`.
 - **The check** also refuses a machine without systemd as PID 1, naming WSL's `systemd=true` under `[boot]` in

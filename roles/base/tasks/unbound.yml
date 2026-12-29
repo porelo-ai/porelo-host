@@ -1,0 +1,43 @@
+---
+# A local machine whose inventory names no number of people any more: what bounds wrote for an earlier number goes, and
+# nothing else, so a machine that never had one is left as it is. The slices of the host's own services stay.
+- name: unbound | Read which service accounts are here
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ item }}"]
+  loop: "{{ __base_service_accounts.keys() }}"
+  register: __base_unbound_accounts
+  changed_when: false
+  failed_when: __base_unbound_accounts.rc not in [0, 2]
+  check_mode: false
+
+- name: unbound | Name the units a bound may stand for
+  ansible.builtin.set_fact:
+    __base_unbound_units: >-
+      {{ __base_shared_units
+         + (__base_unbound_accounts.results | selectattr('rc', 'equalto', 0) | map(attribute='stdout')
+            | map('split', ':') | map(attribute=2) | map('regex_replace', '^', 'user-')
+            | map('regex_replace', '$', '.slice') | list) }}
+
+# The file alone, and its folder only when nothing else lies there: a drop-in of the admin's own stays.
+- name: unbound | Take the bounds away
+  ansible.builtin.file:
+    path: "{{ __base_feature_root }}/etc/systemd/system/{{ item }}.d/50-porelo-host.conf"
+    state: absent
+  loop: "{{ __base_unbound_units }}"
+  notify: Reload systemd for the memory bounds
+
+- name: unbound | Remove their folders where nothing else lies there
+  ansible.builtin.command:
+    argv: [rmdir, --ignore-fail-on-non-empty, "{{ __base_feature_root }}/etc/systemd/system/{{ item }}.d"]
+    removes: "{{ __base_feature_root }}/etc/systemd/system/{{ item }}.d"
+  loop: "{{ __base_unbound_units }}"
+  changed_when: false
+
+- name: unbound | Take the number of people from the host's helpers
+  ansible.builtin.lineinfile:
+    path: "{{ __base_feature_root }}/etc/porelo-host/forge.conf"
+    regexp: '^people='
+    state: absent
+
+- name: unbound | Lift the bounds at once
+  ansible.builtin.meta: flush_handlers

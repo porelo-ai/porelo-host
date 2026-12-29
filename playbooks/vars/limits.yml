@@ -14,6 +14,10 @@ __porelo_host_limits_line: >-
   {{ 'services=%s,machines=%s,polling=%s,retries=%s' | format(
      __porelo_host_limits.services | default(1.0) | float, __porelo_host_limits.machines | default(1.0) | float,
      __porelo_host_limits.polling | default(1.0) | float, __porelo_host_limits.retries | default(1.0) | float) }}
+# Whether each person's memory and each service's is bounded: on every host, and on a local machine whose inventory
+# names a number of people. Every task that writes a bound, or the number, asks this one condition.
+__porelo_host_bounded: >-
+  {{ porelo_host_installation | default('host') == 'host' or porelo_host_people | default(none) is not none }}
 # get_url's words for a fetch that got no answer: no connection, a timeout, a reply broken off, before the body or while
 # it streams ("failed to create temporary content file: " then the network's error, never the disk's).
 __porelo_host_unanswered: "^(Connection failure: |Request failed: <urlopen error |Incomplete read\

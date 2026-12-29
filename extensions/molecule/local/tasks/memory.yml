@@ -1,0 +1,15 @@
+---
+# One part of the proof that a server without an organization shares its memory among its people.
+- name: "memory | Read the bounds: {{ verify_memory_part }}"
+  ansible.builtin.script:
+    cmd: "{{ playbook_dir }}/files/memory.py {{ verify_memory_part }} {{ verify_person }}"
+    executable: python3
+  register: verify_memory
+  changed_when: true
+  failed_when: false
+
+- name: "memory | Assert what they are: {{ verify_memory_part }}"
+  ansible.builtin.assert:
+    that: verify_memory.rc == 0
+    fail_msg: "{{ verify_memory.stdout_lines }} {{ verify_memory.stderr }}"
+    success_msg: "{{ verify_memory.stdout_lines }}"

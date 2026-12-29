@@ -3,6 +3,9 @@
 import importlib.machinery
 import importlib.util
 import json
+import os
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -51,7 +54,7 @@ def test_a_services_account_has_its_own_bound_before_anything_of_it_starts(role)
     bound = at(rows, calls("bounds_account"))
     linger = at(rows, lambda task: "enable-linger" in str(task.get("ansible.builtin.command", "")))
     assert made < bound < linger
-    assert "porelo_host_installation" in rows[bound]["when"], "a person's own computer gets no bound"
+    assert rows[bound]["when"] == "__porelo_host_bounded | bool and not ansible_check_mode"
 
 
 @pytest.mark.parametrize("role", ACCOUNTS)
@@ -69,7 +72,134 @@ def test_the_bounds_stand_before_the_first_service_and_come_with_every_later_fea
     rows = tasks("playbooks/up.yml")[0]["tasks"]
     bounds = at(rows, calls("bounds"))
     assert at(rows, calls_role("base")) < bounds < at(rows, calls_role("telemetry"))
-    assert rows[bounds]["when"] == "porelo_host_installation == 'host'"
+    assert rows[bounds]["when"] == "__porelo_host_bounded | bool"
+    lifted = at(rows, calls("unbound"))
+    assert bounds < lifted < at(rows, calls("service_slices"))
+    assert rows[lifted]["when"] == "not (__porelo_host_bounded | bool)"
+
+
+BOUNDED = [
+    ({"porelo_host_installation": "host"}, True),
+    ({"porelo_host_installation": "host", "porelo_host_people": 3}, True),
+    ({}, True),
+    ({"porelo_host_installation": "local", "porelo_host_people": 2}, True),
+    ({"porelo_host_installation": "local", "porelo_host_people": None}, False),
+    ({"porelo_host_installation": "local"}, False),
+    ({"porelo_host_installation": "processor"}, False),
+]
+
+
+@pytest.mark.parametrize(("given", "bounded"), BOUNDED)
+def test_a_host_and_a_local_machine_with_a_number_of_people_are_bounded_and_no_other(tmp_path, given, bounded):
+    """Harm: a laptop's login is held to a bound, or the forge's settings and the bounds change each other's file."""
+    settings = tasks("roles/forge/tasks/settings.yml")
+    conf = settings[at(settings, lambda task: "forge.conf" in str(task.get("ansible.builtin.copy", "")))]
+    names = ("forge_host", "forge_name", "forge_http_port", "forge_git_port", "forge_account")
+    stand = dict.fromkeys((*names, "__porelo_host_forge_adapter"), "x") | {"porelo_host_bounds": {"people": 2}}
+    rows = [
+        {
+            "name": "Write the settings",
+            "ansible.builtin.copy": {
+                "content": conf["ansible.builtin.copy"]["content"],
+                "dest": str(tmp_path / "conf"),
+            },
+        },
+        {
+            "name": "Mark a bounded machine",
+            "ansible.builtin.copy": {"content": "", "dest": str(tmp_path / "bounded")},
+            "when": "__porelo_host_bounded | bool",
+        },
+    ]
+    play(tmp_path, rows, stand | given, vars_files=["playbooks/vars/limits.yml"])
+    assert (tmp_path / "bounded").exists() is bounded
+    assert ("people=2" in (tmp_path / "conf").read_text().splitlines()) is bounded
+
+
+def play(tmp_path, rows, given, vars_files=(), path=None):
+    """Runs these tasks by the real ansible-playbook and returns its recap's number of changes."""
+    book = tmp_path / "play.yml"
+    handler = {"name": "Reload systemd for the memory bounds", "ansible.builtin.debug": {"msg": "reloaded"}}
+    book.write_text(
+        yaml.safe_dump(
+            [
+                {
+                    "name": "Run the tasks",
+                    "hosts": "localhost",
+                    "gather_facts": False,
+                    "vars_files": [str(ROOT / name) for name in vars_files],
+                    "tasks": rows,
+                    "handlers": [handler],
+                }
+            ]
+        )
+    )
+    environment = dict(os.environ, ANSIBLE_NOCOLOR="1")
+    if path is not None:
+        environment["PATH"] = f"{path}{os.pathsep}{os.environ['PATH']}"
+    done = subprocess.run(
+        ["ansible-playbook", "-c", "local", "-i", "localhost,", str(book), "-e", json.dumps(given)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return int(re.search(r"changed=([0-9]+)", done.stdout)[1])
+
+
+def test_a_machine_without_a_number_any_more_loses_the_bounds_own_files_alone(tmp_path):
+    """Harm: a computer stays held to shares nobody asks for, or loses a setting its admin made."""
+    stub = tmp_path / "bin/getent"
+    stub.parent.mkdir()
+    stub.write_text(
+        '#!/bin/sh\n[ "$2" = porelo-forge ] || exit 2\necho "$2:x:1005:1005::/home/$2:/usr/sbin/nologin"\n'
+    )
+    stub.chmod(0o755)
+    root = tmp_path / "root"
+    units = root / "etc/systemd/system"
+    shared = tasks("roles/base/vars/main.yml")["__base_shared_units"]
+    written = [*shared, "user-1005.slice"]
+    kept = [units / "user.slice.d/60-admin.conf", units / "user-1009.slice.d/50-porelo-host.conf"]
+    kept += [units / "porelo-host-verify-.service.d/50-porelo-host.conf"]
+    for path in [units / f"{name}.d/50-porelo-host.conf" for name in written] + kept:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("[Slice]\n")
+    conf = root / "etc/porelo-host/forge.conf"
+    conf.parent.mkdir(parents=True)
+    conf.write_text("host=laptop\naccount=porelo-forge\npeople=2\n")
+    lift = [{"name": "Lift", "ansible.builtin.include_tasks": str(ROOT / "roles/base/tasks/unbound.yml")}]
+
+    def run():
+        given = {"__base_feature_root": str(root)}
+        return play(tmp_path, lift, given, vars_files=["roles/base/vars/main.yml"], path=stub.parent)
+
+    assert run() > 0
+    assert sorted(path for path in units.rglob("*") if path.is_file()) == sorted(kept)
+    assert sorted(path.name for path in units.iterdir()) == sorted({path.parent.name for path in kept})
+    assert conf.read_text() == "host=laptop\naccount=porelo-forge\n"
+    assert run() == 0, "a machine that has no bounds reports no change"
+    conf.unlink()
+    assert run() == 0 and not conf.exists()
+
+
+def test_no_guard_of_the_bounds_repeats_the_condition():
+    """Harm: one place bounds a server's account and another does not, so the second up changes what the first left."""
+    named = {
+        path.relative_to(ROOT).as_posix()
+        for folder in ("roles", "playbooks")
+        for path in (ROOT / folder).rglob("*.yml")
+        if "__porelo_host_bounded" in path.read_text()
+    }
+    guards = {f"roles/{role}/{files[0]}" for role, files in ACCOUNTS.items()}
+    assert named == guards | {"roles/forge/tasks/settings.yml", "playbooks/up.yml", "playbooks/vars/limits.yml"}
+
+
+def test_the_set_up_of_a_local_installation_takes_the_shared_bounds_with_it():
+    """Harm: a server given back holds its next owner's logins to Porelo's bounds."""
+    assert at(tasks("playbooks/tasks/remove_set_up.yml"), calls("down")) >= 0
+    rows = tasks("roles/base/tasks/down.yml")
+    lifted = [row for row in rows if "__base_shared_units" in str(row.get("loop", ""))]
+    assert len(lifted) == 2 and not [row for row in lifted if "when" in row]
 
 
 def calls_role(name):

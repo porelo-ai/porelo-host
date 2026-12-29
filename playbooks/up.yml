@@ -89,7 +89,13 @@
       ansible.builtin.include_role:
         name: porelo.host.base
         tasks_from: bounds
-      when: porelo_host_installation == 'host'
+      when: __porelo_host_bounded | bool
+
+    - name: Take away the bounds of a number of people this machine no longer names
+      ansible.builtin.include_role:
+        name: porelo.host.base
+        tasks_from: unbound
+      when: not (__porelo_host_bounded | bool)
 
     # On a person's own computer too: the gates and the push judge of its forge are the same.
     - name: Bound the host's own services

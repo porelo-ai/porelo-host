@@ -1,7 +1,8 @@
 ---
 # Does on the VM what a person's window does on their own machine: from Porelo's package and the collection's alone,
 # with no Ansible there, the root entry installs the first feature for the person, and the set-up with it. The person is
-# an ordinary login of uid 1000 or more with its own user manager running, as a laptop's is.
+# an ordinary login of uid 1000 or more with its own user manager running, as a laptop's is. The settings name two
+# people, as on a server without an organization.
 - name: Converge a local installation
   hosts: all
   gather_facts: false
@@ -212,6 +213,8 @@
           porelo_host_installation: local
           porelo_host_person: "{{ converge_person }}"
           porelo_host_distribution: snapshots
+          # A server two people share, the second one's account made after up.
+          porelo_host_people: 2
           porelo_local_packages: "{{ converge_remote_packages }}"
           porelo_host_version: "{{ converge_host_version }}"
         converge_version: >-

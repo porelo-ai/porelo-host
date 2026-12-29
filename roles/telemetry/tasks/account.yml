@@ -14,7 +14,7 @@
   vars:
     base_account: "{{ telemetry_account }}"
     base_account_uid: "{{ __telemetry_user.uid }}"
-  when: porelo_host_installation | default('host') == 'host' and not ansible_check_mode
+  when: __porelo_host_bounded | bool and not ansible_check_mode
 
 - name: account | Give it its linger
   ansible.builtin.command:

@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A server without an organization shares its memory evenly among its people: a `local` installation whose inventory
+  names `porelo_host_people` gives each account, also one made after `up`, the same bound, and each service its own. A
+  number below the people already there is refused before anything changes; without a number nothing is bounded, and
+  the bounds of an earlier one go (`doc/machines-details.md`).
 - *Which server for what* says which server to rent: five sizes with their CPUs, memory and disk, read off by the number
   of agents, with Forgejo and with VMs, and the sum for any other case (`doc/machines.md`). How `up` divides the memory,
   and the measurements, stand in `doc/machines-details.md`.

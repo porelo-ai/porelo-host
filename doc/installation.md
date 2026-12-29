@@ -7,8 +7,17 @@ that read or drive it: Porelo reads the records, porelo-frontend runs the entry 
 | Installation | Where | Written by |
 |---|---|---|
 | minimal | porelo alone, from its package; no record of this collection | porelo's own setup |
-| `local` | a person's own Ubuntu 26.04 machine: a laptop, a WSL distribution, a VM | this collection |
+| `local` | a person's own Ubuntu 26.04 machine: a laptop, a WSL distribution, a VM; or a server without an organization | this collection |
 | `host` | a real host, reached over ssh | this collection |
+
+**A server without an organization** is a `local` machine whose inventory names `porelo_host_people`:
+
+- **Each person has an account of their own.** `up` runs once, for the first person; each further account comes from
+  porelo's setup script with `--user`.
+- **The memory is shared evenly** among the number of people named, as
+  [Memory for each person](machines-details.md#memory-for-each-person) says. Before an account beyond that number is
+  made, the number is raised and `up` runs again.
+- **The forge and Matrix serve the first person alone.** Nothing of either is set up for the others.
 
 ## The features
 
@@ -265,11 +274,12 @@ other program reads. A removal leaves that and says so in a `note` line.
 | `porelo_host_installation` | `local` or `host` | always, never detected |
 | `porelo_host_name` | one lower-case DNS label | `host` only; on `local` the machine's own name is read and made a label, never set |
 | `porelo_host_person` | a login with uid 1000 or more | `local` only |
+| `porelo_host_people` | a whole number above 0, no fewer than the people already there | optional; unset, a `host` works it out and a `local` machine bounds nobody's memory |
 | `porelo_host_features` | a list of the feature names, each at most once | always; `[]` installs none |
 | `porelo_host_vm_pool` | `systems` from `ubuntu` and `fedora`, each at most once, `accounts` 1 to 8 | only with `vm-pool` |
 
 - **Every other variable stays as version 2 reads it**: `porelo_host_distribution`, `porelo_host_version` and
-  `porelo_version`, `porelo_host_people`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and
+  `porelo_version`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and
   `forge_job_memory`, read only where `porelo_host_features` lists `forge`. No version but 3 is read.
 - **Version 2's switches are gone**: `porelo_host_forge`, `porelo_host_kvm` and `porelo_host_room` stop the run by
   name, as `porelo_host_vm_pool` does without `vm-pool`.
