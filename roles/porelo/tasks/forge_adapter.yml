@@ -1,11 +1,10 @@
 ---
-- name: forge_adapter | Record what the adapter adds to a local installation
+- name: forge_adapter | Record what the adapter adds
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
     base_added_packages: ["porelo-adapter-{{ porelo_forge_adapter }}"]
-  when: porelo_host_installation == 'local'
 
 - name: forge_adapter | Install the forge adapter
   ansible.builtin.apt:

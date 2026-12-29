@@ -131,6 +131,7 @@ start() {
     ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$state/host_ed25519"
     "$vm" seed "$state" "$name" "$account" "$state/id_ed25519.pub" "$state/host_ed25519"
     if [ -z "$bare" ]; then
+        sh "$root/build/fetch-setup.sh"
         "$root/build/tools.sh" ansible-galaxy collection build --force --output-path target/rehearsal >/dev/null
         tarball=$(ls "$state"/porelo-host-*.tar.gz)
         stage_packages
@@ -565,6 +566,7 @@ rented_up() {
     : > "$state/up-started"
     # A resumed run builds again, perhaps a new version; only this build's tarball may stand.
     rm -f "$state"/porelo-host-*.tar.gz
+    sh "$root/build/fetch-setup.sh"
     "$root/build/tools.sh" ansible-galaxy collection build --force --output-path target/rented
     tarball=$(ls "$state"/porelo-host-*.tar.gz)
     stage_packages

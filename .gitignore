@@ -14,3 +14,5 @@
 *.retry
 __pycache__/
 /target/
+# Fetched by its pin before the collection is built.
+/roles/porelo/files/porelo-setup.sh

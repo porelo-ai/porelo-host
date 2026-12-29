@@ -116,7 +116,7 @@ def test_every_record_of_porelo_s_packages_leaves_the_filter_out_by_name():
         if task.get("ansible.builtin.include_role", {}).get("tasks_from") == "added"
         and "base_added_packages" in task.get("vars", {})
     ]
-    assert len(recording) == 2, [task["name"] for task in recording]
+    assert len(recording) == 3, [task["name"] for task in recording]
     assert all(task["vars"].get("base_added_kept") == ["porelo-message-sluice-filter"] for task in recording)
     added = (ROOT / "roles/base/tasks/added.yml").read_text()
     assert "difference(base_added_kept | default([]))" in added

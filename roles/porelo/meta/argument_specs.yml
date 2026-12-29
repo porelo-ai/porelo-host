@@ -38,22 +38,34 @@ argument_specs:
         default: releases
         choices: [releases, snapshots]
         description: Which of Porelo's published distributions the host installs from.
-      porelo_key_url:
+      porelo_local_setup_script:
+        type: path
+        default: ""
+        description: A setup script of Porelo's handed over on the host; empty takes the one the collection carries.
+      porelo_local_setup_sha256:
         type: str
-        default: https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public
-        description: Where Porelo's package key is fetched from.
-      porelo_key_sha256:
+        default: ""
+        description: The SHA-256 the handed-over setup script must have.
+  prepare:
+    short_description: Prepare the machine with Porelo's own setup script, or only judge the script.
+    options:
+      porelo_distribution:
         type: str
-        default: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
-        description: The sha256 of the key's file, by which it is fetched.
-      porelo_key_fingerprint:
+        default: releases
+        choices: [releases, snapshots]
+        description: Which of Porelo's published distributions the script names as the package source.
+      porelo_local_setup_script:
+        type: path
+        default: ""
+        description: A setup script of Porelo's handed over on the host; empty takes the one the collection carries.
+      porelo_local_setup_sha256:
         type: str
-        default: BF27A2FA637F505CAFBE431768D19D175D904415
-        description: The fingerprint the key must have, as porelo's getting-started pins it.
-      porelo_repository_url:
-        type: str
-        default: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb
-        description: Porelo's apt repository.
+        default: ""
+        description: The SHA-256 the handed-over setup script must have.
+      porelo_prepare_check:
+        type: bool
+        default: false
+        description: Whether the script that would run is only judged and nothing is changed.
   forge_adapter:
     short_description: Install the package of one forge adapter where it is missing.
     options:

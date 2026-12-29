@@ -155,8 +155,8 @@ below 1000, stops before anything runs.
 - **The check** also refuses a machine without systemd as PID 1, naming WSL's `systemd=true` under `[boot]` in
   `/etc/wsl.conf`, and a person whose own user manager lacks a delegated `cpu`, `memory` or `pids` on cgroup v2; it
   asks for no SSH host key.
-- **`up` sets up** the base packages but the SSH server, rootless podman's parts, Porelo's package source and packages
-  with the porelo-host package, the host settings, the features the inventory lists, and the person's login in the
+- **`up` sets up** by Porelo's setup script rootless podman's parts and Porelo's package source, then the base packages
+  but the SSH server, Porelo's packages with the porelo-host package, the host settings, the features the inventory lists, and the person's login in the
   group `porelo-people`, as a step of its own that says it takes effect at the person's next login.
 - **`up` leaves out** the SSH server and the SSH policy, the firewall, renaming the machine and its `/etc/hosts` name,
   the cloud-init setting, every agent package, the host card, and the people's part but for the forge-token sudo
@@ -169,9 +169,10 @@ below 1000, stops before anything runs.
   person is logged in or not. Once both addresses listen, `/etc/porelo-host/local.json` (`root:root 0644`,
   `{"person":"<login>","matrix_port":<port>}`) is written last; Porelo reads it to tell the person's window the port.
   A host has neither file.
-- **What it adds is recorded before it is added**, in `/var/lib/porelo-host/added/` (`root:root 0755`): `packages`,
-  every package apt's simulated install names as new, dependencies included; `groups`, the groups it makes; `members`,
-  the logins it puts into `porelo-people`. A run that stopped halfway leaves a record of all it may have added.
+- **What it adds is recorded before it is added**, on a host too, in `/var/lib/porelo/added.jsonl` (`root:root 0644`),
+  one line for each thing, beside the lines of Porelo's setup script: every package apt's simulated install names as
+  new, dependencies included; the groups it makes; the logins it puts into `porelo-people`; on a host the firewall and
+  the SSH policy. A run that stopped halfway leaves a record of all it may have added.
 
 **The way back on a local installation** is the root entry's `remove <feature>... --with-setup`; `down` refuses one.
 The features go as on a host, the Matrix port first of all: the file Porelo reads, then the socket and its proxy

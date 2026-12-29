@@ -1,8 +1,8 @@
 ---
-# A local installation records what it is about to add before it adds it, read against what stands, so the way back
-# finds every addition also after a run that stopped halfway. One plain file of names per kind: packages, groups, and
-# members, the logins put into porelo-people. A caller gives one of base_added_packages, base_added_groups and
-# base_added_members.
+# An installation records what it is about to add before it adds it, read against what stands, so the way back finds
+# every addition also after a run that stopped halfway. Each is one line of the record porelo's setup script writes too,
+# /var/lib/porelo/added.jsonl, and one program alone writes it. A caller gives one of base_added_packages,
+# base_added_groups and base_added_members, the logins put into porelo-people.
 - name: added | Stop unless exactly one kind is given
   ansible.builtin.assert:
     that:
@@ -15,31 +15,6 @@
   ansible.builtin.set_fact:
     __base_added_kind: >-
       {{ 'packages' if base_added_packages is defined else 'groups' if base_added_groups is defined else 'members' }}
-
-# The parent first, readable by all as the root entry requires: a directory the file module makes on its way takes the
-# mode of the one asked for.
-# Names alone, no secret: the entry's plan reads them as the caller's own account.
-- name: added | Make the record's directory in the collection's readable state directory
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "{{ item.mode }}"
-  loop:
-    - {path: /var/lib/porelo-host, mode: "0755"}
-    - {path: /var/lib/porelo-host/added, mode: "0755"}
-
-- name: added | Read whether the record of this kind exists
-  ansible.builtin.stat:
-    path: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
-  register: __base_added_file
-
-- name: added | Read the record of this kind
-  ansible.builtin.slurp:
-    src: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
-  register: __base_added_record
-  when: __base_added_file.stat.exists
 
 # Simulated, apt names every package it would install that stands nowhere yet, dependencies included, with no
 # bracketed version before it; an upgraded package carries its installed version in brackets and stood before.
@@ -76,22 +51,21 @@
   when: __base_added_kind != 'packages'
 
 - name: added | Write the record before the addition
-  ansible.builtin.copy:
-    dest: "/var/lib/porelo-host/added/{{ __base_added_kind }}"
-    content: "{{ (__base_added_known + __base_added_new) | difference(base_added_kept | default([])) | unique | sort
-      | join('\n') ~ '\n' }}"
-    owner: root
-    group: root
-    mode: "0644"
-  when: __base_added_new | difference(__base_added_known) | difference(base_added_kept | default([])) | length > 0
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-I', role_path ~ '/files/porelo-host-added',
+          'add', {'packages': 'package', 'groups': 'group', 'members': 'member'}[__base_added_kind]]
+         + (['porelo-people'] | product(__base_added_new) | flatten if __base_added_kind == 'members'
+            else __base_added_new) }}
+  register: __base_added_written
+  changed_when: __base_added_written.stdout | trim != '0'
+  when: __base_added_new | length > 0
   vars:
-    __base_added_known: >-
-      {{ (__base_added_record.content | b64decode).splitlines() | select | list
-         if __base_added_file.stat.exists else [] }}
     __base_added_new: >-
-      {{ __base_added_simulated.stdout | regex_findall('(?m)^Inst (\S+) \(')
-         if __base_added_kind == 'packages' else
-         base_added_groups | difference(__base_added_standing.stdout | regex_findall('(?m)^([^:]+):'))
-         if __base_added_kind == 'groups' else
-         base_added_members | difference(__base_added_standing.stdout | regex_findall('(?m)^[^:]*:[^:]*:[^:]*:(.*)$')
-                                         | join(',') | split(',')) }}
+      {{ (__base_added_simulated.stdout | regex_findall('(?m)^Inst (\S+) \(')
+          if __base_added_kind == 'packages' else
+          base_added_groups | difference(__base_added_standing.stdout | regex_findall('(?m)^([^:]+):'))
+          if __base_added_kind == 'groups' else
+          base_added_members | difference(__base_added_standing.stdout | regex_findall('(?m)^[^:]*:[^:]*:[^:]*:(.*)$')
+                                          | join(',') | split(',')))
+         | difference(base_added_kept | default([])) | unique | sort }}

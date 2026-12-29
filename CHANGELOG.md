@@ -88,8 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `127.0.0.1` and `::1`, held by PID 1 through the drop-in `porelo-matrix-client@<login>.socket.d/porelo-host.conf`,
   and written to `/etc/porelo-host/local.json` (`{"person":"<login>","matrix_port":<n>}`, `root:root 0644`) once
   both addresses listen; a later `up` keeps it. The filter `porelo.host.local_matrix_port` reads `ss -Hltn`.
-- A local installation records each package, group and `porelo-people` membership in `/var/lib/porelo-host/added/`
-  before it adds it, never the message filter, which stays with Porelo. The root entry's `remove ... --with-setup`
+- `up` records each package, group and `porelo-people` membership in `/var/lib/porelo/added.jsonl`, on a host the
+  firewall and the SSH policy too, before it adds it, one line each beside those of Porelo's setup script; never the message filter, which stays with Porelo. The root entry's `remove ... --with-setup`
   takes the Matrix port away first, then the recorded memberships and groups, and last the recorded packages nothing
   else on the machine needs. `up` and `remove` stop before anything changes when `/etc/porelo-host/local.json` names
   another person.
@@ -118,6 +118,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `up` prepares a machine with Porelo's own setup script in place of steps of its own for the package key, the package
+  source and podman's parts. The collection carries the script by one pinned SHA-256, and an installed porelo that brings
+  one following the contract is asked first; no host downloads it. The settings `porelo_key_url`, `porelo_key_sha256`,
+  `porelo_key_fingerprint` and `porelo_repository_url` are gone; `porelo_local_setup_script` with
+  `porelo_local_setup_sha256` names a script handed over on the host. What the script added stays after
+  `remove ... --with-setup` until the script takes it off.
 - A host's sshd serves its ed25519 host key alone, so an upgrade of `openssh-server` makes no further host key. Existing
   ecdsa and rsa key files stay. Whoever pinned only one of those two is refused with a changed host identification until
   they pin the ed25519 key instead, which the host's card names and `/etc/ssh/ssh_host_ed25519_key.pub` holds.

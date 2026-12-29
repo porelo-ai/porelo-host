@@ -1,5 +1,9 @@
 # porelo
 
+`tasks_from: prepare` prepares the machine with Porelo's own setup script: the package key, the package source and
+podman's parts. Where an installed porelo brings a script that follows the contract Setup, that one runs; otherwise the
+one the collection carries, only with the SHA-256 pinned in `vars/main.yml`. No step fetches a script on the host.
+
 `tasks_from: install` installs the exact Debian versions `porelo_version` and `porelo_host_version` of `porelo` and
 `porelo-host` from the same signed apt repository and distribution. On the snapshots channel both are empty unless the
 inventory names them, and an empty one installs the newest the channel's signed index holds; the releases channel lists
@@ -145,10 +149,9 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_host_version` | empty | Exact Debian version of the host program, from the same source; empty takes the snapshots channel's newest. The releases channel lists no `porelo-host` yet: there `up` refuses an empty one before it installs anything, unless `porelo_local_packages` brings it. |
 | `porelo_planner_version` | empty | Exact Debian version of the person's planner; empty takes the snapshots channel's newest and installs none from the releases channel, which publishes none yet. |
 | `porelo_local_packages` | empty | Root's directory of local Debian packages; empty selects the signed repository. |
-| `porelo_key_url` | in `defaults/main.yml` | Where Porelo's package key is fetched from. |
-| `porelo_key_sha256` | in `defaults/main.yml` | The digest of the key's file, which it is fetched by. |
-| `porelo_key_fingerprint` | in `defaults/main.yml` | The fingerprint the package key must have. |
-| `porelo_repository_url` | in `defaults/main.yml` | Porelo's apt repository. |
+| `porelo_local_setup_script` | empty | A setup script of Porelo's handed over on the host, in place of the one the collection carries. |
+| `porelo_local_setup_sha256` | empty | The SHA-256 the handed-over setup script must have. |
+| `porelo_prepare_check` | `false` | Whether `prepare` only judges the script that would run, and changes nothing. |
 | `porelo_account` | required (account entry points only) | The account Porelo's tasks run as when an account entry point is called directly. |
 | `porelo_machine_file` | `/etc/porelo-host/setup/machine.yml` | The machine file read by `project` and `down` when called directly. |
 | `porelo_host_give_back_people` | `true` | Whether `give_back_check` also refuses while a person holds a membership. |

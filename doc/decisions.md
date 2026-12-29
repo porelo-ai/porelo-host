@@ -18,7 +18,7 @@ says why.
 | The release's publish job unpacks the build's artifact | An accepted risk: `unzip` parses an archive the build job made, beside the token that writes the release. | [Why](#the-releases-publish-job-unpacks-the-builds-artifact) |
 | The changelog | `CHANGELOG.md`, Keep a Changelog, as in every Porelo repository; no `antsibull-changelog`. | [Why](#the-changelog) |
 | An agent is installed from Porelo's catalogue as it is | Every package named as kind `agent` is installed; the catalogue reads every apt source on the host. | [Why](#an-agent-is-installed-from-porelos-catalogue-as-it-is) |
-| Porelo's setup script | It is not run: the role installs what it would, from Porelo's apt repository, which it adds by its pinned fingerprint. | [Why](#porelos-setup-script) |
+| Porelo's setup script | `up` runs it for the package key, the source and podman's parts; the collection carries it by one pin, and no host downloads it. | [Why](#porelos-setup-script) |
 | The forge's accounts | Forgejo and its runner run as `porelo-forge` and `porelo-runner`, never as Porelo's account. | [Why](#the-forges-accounts) |
 | Whether the forge runs | A host setting, `forge` in `porelo_host_features`, written by the interface beside the account; Porelo changes nothing for it. | [Why](#whether-the-forge-runs) |
 | How a job publishes to the registry | With the account `porelo-publisher-<project>`'s package token, an organization Actions secret, on every branch. | [Why](#how-a-job-publishes-to-the-registry) |
@@ -141,10 +141,19 @@ needs no change.
 
 ## Porelo's setup script
 
-The role adds Porelo's apt repository only once the downloaded signing key has the fingerprint Porelo's
-`getting-started.md` pins, and installs what `/usr/share/porelo/setup/porelo-setup.sh` would, Porelo's from there and the rest from Ubuntu's archive,
-rather than fetching an unpinned script or running it: `porelo-host-person` makes each person's account, with a subordinate ID range of its own, which the
-script would give them alike.
+`up` prepares a machine with `porelo-setup.sh`, so the package key, the package source and podman's parts are set up in
+one way on every machine, and one record, `/var/lib/porelo/added.jsonl`, names what each hand added.
+
+- **The collection carries the script**, its address and SHA-256 pinned once in `roles/porelo/vars/main.yml`. The script
+  runs as root, so nothing is downloaded and run on a host. An installed porelo that brings one which follows the
+  contract is asked first: its package is signed, and it fits that porelo.
+- **It is judged before the first change** and again right before it runs: the packaged one must be root's alone to
+  write, the carried one must have the pinned digest.
+- **It makes no account**: the host program makes each person's, with a range of subordinate ids of its own.
+- **It never closes the server**: the host's firewall and SSH policy are the collection's.
+- **What stays in `up`** is what the script has no choice for: named versions and raising to the newest, porelo and the
+  forges' adapters in one call that lets no package go, handed-over packages, `porelo-host`, the planner, the agents, and
+  the filter where the inventory lists it.
 
 ## The forge's accounts
 

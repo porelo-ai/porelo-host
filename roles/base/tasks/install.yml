@@ -2,13 +2,12 @@
 - name: install | Refresh the package index
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/apt_update.yml"
 
-- name: install | Record what the packages add to a local installation
+- name: install | Record what the packages add
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
   vars:
     base_added_packages: "{{ __base_install_packages }}"
-  when: porelo_host_installation == 'local'
 
-- name: install | Install the packages and podman's
+- name: install | Install the host's own packages
   ansible.builtin.apt:
     name: "{{ __base_install_packages }}"
     state: present

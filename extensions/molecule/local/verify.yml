@@ -17,7 +17,7 @@
         - /etc/porelo-host/local.json
         - /etc/porelo-host/host.yml
         - /etc/porelo-host/features/matrix.json
-        - /var/lib/porelo-host/added/packages
+        - /var/lib/porelo/added.jsonl
         - /root/local-name-before
       register: verify_files
 
@@ -30,7 +30,7 @@
           echo "socket=$(systemctl is-active 'porelo-matrix-client@{{ verify_person }}.socket')"
           echo "enabled=$(systemctl is-enabled 'porelo-matrix-client@{{ verify_person }}.socket')"
           echo "listening=$(ss -Hltn | awk '{print $4}' | tr '\n' ' ')"
-          echo "records=$(stat -c '%U:%G %a' /var/lib/porelo-host/added)"
+          cd /var/lib/porelo && echo "records=$(stat -c '%U:%G %a' . added.jsonl added.lock | tr '\n' ' ')"
         executable: /bin/bash
       register: verify_up_state
       changed_when: false
@@ -43,13 +43,15 @@
           - verify_local | list | sort == ['matrix_port', 'person']
           - "verify_text['/etc/porelo-host/host.yml'] is search('(?m)^installation: local$')"
           - verify_text['/etc/porelo-host/features/matrix.json'] == '{"feature":"matrix","state":"installed"}\n'
-          - "'openssh-server' not in verify_text['/var/lib/porelo-host/added/packages'].split()"
+          # Both hands are in the one record: porelo's setup script and porelo-host.
+          - verify_record | map(attribute='by') | unique | sort == ['porelo-host', 'porelo-setup']
+          - "'openssh-server' not in verify_record | selectattr('name', 'defined') | map(attribute='name')"
           - verify_state.name == verify_text['/root/local-name-before'] | trim
           - verify_person in verify_state.members.split(',')
           - verify_state.socket == 'active' and verify_state.enabled == 'enabled'
           - ('127.0.0.1:' ~ verify_local.matrix_port) in verify_state.listening.split()
           - ('[::1]:' ~ verify_local.matrix_port) in verify_state.listening.split()
-          - verify_state.records == 'root:root 755'
+          - verify_state.records | trim == 'root:root 755 root:root 644 root:root 600'
         fail_msg: "got {{ verify_text | to_json }} {{ verify_state | to_json }}"
         quiet: true
       vars:
@@ -57,13 +59,17 @@
           {{ dict(verify_files.results | map(attribute='item')
                   | zip(verify_files.results | map(attribute='content') | map('b64decode'))) }}
         verify_local: "{{ verify_text['/etc/porelo-host/local.json'] | from_json }}"
+        verify_record: "{{ verify_text['/var/lib/porelo/added.jsonl'].splitlines() | map('from_json') | list }}"
         verify_state: >-
           {{ dict(verify_up_state.stdout_lines | map('regex_findall', '^([^=]+)=(.*)$') | map('first')) }}
 
     - name: Keep the port and the recorded packages for after down
       ansible.builtin.set_fact:
         verify_port: "{{ (verify_files.results[0].content | b64decode | from_json).matrix_port }}"
-        verify_added: "{{ verify_files.results[3].content | b64decode | split }}"
+        verify_added: >-
+          {{ (verify_files.results[3].content | b64decode).splitlines() | map('from_json')
+             | selectattr('by', 'equalto', 'porelo-host') | selectattr('kind', 'equalto', 'package')
+             | map(attribute='name') | list }}
 
     # Each step the plan promised must have ended, or a window waits for it for ever.
     - name: Read the first run's lines
@@ -107,7 +113,7 @@
               candidate=$(LC_ALL=C apt-cache policy "$package" | awk '$1 == "Candidate:" {print $2}')
               echo "$package installed $installed, candidate $candidate"
               [ "$installed" = "$candidate" ]
-              if grep -Fxq "$package" /var/lib/porelo-host/added/packages; then exit 1; fi
+              if grep -Fq '"kind":"package","name":"'"$package"'"' /var/lib/porelo/added.jsonl; then exit 1; fi
           done
         executable: /bin/bash
       changed_when: false
@@ -171,7 +177,7 @@
           set -eu
           dpkg-query -W -f='${db:Status-Status}\n' porelo-adapter-forgejo
           grep '^adapter=' /etc/porelo-host/forge.conf
-          cat /var/lib/porelo-host/added/packages
+          sed -n 's/^{"v":1,"by":"porelo-host","kind":"package","name":"\([^"]*\)"}$/\1/p' /var/lib/porelo/added.jsonl
       register: verify_forge_adapter
       changed_when: false
 
@@ -327,7 +333,7 @@
           echo "socket=$(systemctl is-active 'porelo-matrix-client@{{ verify_person }}.socket' || true)"
           echo "listening=$(ss -Hltn | awk '{print $4}' | tr '\n' ' ')"
           echo "filter=$(dpkg-query -W -f='${db:Status-Status}' porelo-message-sluice-filter 2>/dev/null || true)"
-          for path in /etc/porelo-host/local.json '{{ verify_dropin }}' /var/lib/porelo-host/added \
+          for path in /etc/porelo-host/local.json '{{ verify_dropin }}' \
               /etc/sudoers.d/porelo-host-person /etc/porelo-host/features/matrix.json \
               /etc/porelo-host/host.yml /etc/porelo-host/inventory.json /var/lib/porelo-host/set-up; do
               [ -e "$path" ] && echo "left=$path"
@@ -336,8 +342,13 @@
               status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null || true)
               [ "$status" = installed ] && [ "$package" != porelo-message-sluice-filter ] && echo "package=$package"
           done
+          # What porelo's setup script added is the script's to take off, and its lines stay with it.
+          sed -n 's/^{"v":1,"by":"porelo-setup","kind":"package","name":"\([^"]*\)"}$/> \1 installed/p' \
+              /var/lib/porelo/added.jsonl > /root/setup-packages
           dpkg-query -W -f='${Package} ${db:Status-Status}\n' | sort | diff /root/packages-before - \
+              | grep -vFxf /root/setup-packages \
               | sed -n '/porelo-message-sluice-filter/d; s/^[<>]/differs=&/p'
+          sed -n 's/^{"v":1,"by":"porelo-host",/line=&/p' /var/lib/porelo/added.jsonl
           true
         executable: /bin/bash
       register: verify_down_state
@@ -355,7 +366,7 @@
           - "'socket=inactive' in verify_down_state.stdout_lines"
           # The message filter stays with Porelo, as on a host given back.
           - "'filter=installed' in verify_down_state.stdout_lines"
-          - verify_down_state.stdout_lines | select('match', '^(left|package|differs)=') | list == []
+          - verify_down_state.stdout_lines | select('match', '^(left|package|differs|line)=') | list == []
           - (':' ~ verify_port ~ ' ') not in (verify_down_state.stdout_lines | select('match', '^listening=') | first)
         fail_msg: "got {{ verify_down_state.stdout_lines | to_json }} steps {{ verify_started | to_json }}"
         quiet: true

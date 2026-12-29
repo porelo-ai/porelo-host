@@ -132,8 +132,8 @@ def test_molecule_invokes_no_removed_program():
 
 
 def test_fetch_host_deb_reads_every_pin_it_needs_from_the_role():
-    """The fetch takes version, repository, key and fingerprint from the role, never its own copy."""
-    defaults = yaml.safe_load((ROOT / "roles/porelo/defaults/main.yml").read_text())
+    """The fetch takes repository, key and fingerprint from their one file, never its own copy."""
+    defaults = yaml.safe_load((ROOT / "build/package-source.yml").read_text())
     script = (ROOT / "build/fetch-host-deb.sh").read_text()
     for pin in ("porelo_repository_url", "porelo_key_url", "porelo_key_fingerprint", "porelo_key_sha256"):
         assert f"pinned {pin}" in script and pin in defaults

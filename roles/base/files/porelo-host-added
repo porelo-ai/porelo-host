@@ -1,0 +1,215 @@
+#!/usr/bin/python3 -I
+"""Reads and writes porelo-host's lines of the record of what Porelo added to a machine, /var/lib/porelo/added.jsonl.
+
+usage: porelo-host-added [--root <directory>] [--held] list
+       porelo-host-added [--root <directory>] [--held] add|remove <kind> <value>...
+       porelo-host-added [--root <directory>] [--held] forget
+
+list prints porelo-host's own lines as one JSON list. add takes one value for each member of the kind, several things
+one after the other, and prints how many lines are new; remove takes the same and prints how many went. forget takes
+out each of porelo-host's lines whose thing is not on the machine, such as one a run that broke off left, and prints how
+many went. --held says that porelo's setup script, which called for this run, holds the record's lock already.
+The record's form, its lock and who may write what stand in the contract Setup. Ends with 0, 2 on a wrong call, and 5 on
+a record that is not to be trusted or holds a line of another form; nothing is changed then.
+"""
+
+import fcntl
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+OWN = "porelo-host"
+TEXT = r"[A-Za-z0-9._+:@~/-]+"
+NUMBER = r"(?:0|[1-9][0-9]*)"
+# Every kind of the contract with its members in their order: the script's lines are held to the form too.
+KINDS = {
+    "package": {"name": TEXT},
+    "source": {"path": TEXT},
+    "account": {"name": TEXT, "uid": NUMBER},
+    "linger": {"account": TEXT},
+    "subids": {"account": TEXT, "ids": "(?:uid|gid)", "from": NUMBER, "count": NUMBER},
+    "firewall": {"path": TEXT, "unit": TEXT},
+    "ssh": {"path": TEXT, "passwords": TEXT, "root": TEXT},
+    "group": {"name": TEXT},
+    "member": {"group": TEXT, "account": TEXT},
+}
+NUMBERS = {"uid", "from", "count"}
+OWN_KINDS = ("package", "group", "member", "firewall", "ssh")
+
+
+def form(kind, members):
+    fields = "".join(f',"{name}":' + (value if name in NUMBERS else f'"{value}"') for name, value in members.items())
+    return re.compile(r'\{"v":1,"by":"(?:porelo-setup|porelo-host)","kind":"' + kind + '"' + fields + r"\}")
+
+
+FORMS = [form(kind, members) for kind, members in KINDS.items()]
+
+
+class Refused(Exception):
+    """A record nothing may be read from or written to."""
+
+
+def owner(root):
+    """Root on a machine; under a test's root the account that runs the test."""
+    return 0 if root == Path("/") else os.getuid()
+
+
+def trusted(path, uid, directory):
+    status = os.lstat(path)
+    expected = stat.S_ISDIR if directory else stat.S_ISREG
+    if not expected(status.st_mode) or status.st_uid != uid or status.st_mode & 0o022:
+        raise Refused(f"{path} is not root's alone to write, so the record of what Porelo added is not to be trusted")
+
+
+def folder(root, make):
+    """The record's folder, each directory on the way to it checked; None where there is none and none is to be made."""
+    path = root
+    trusted(path, owner(root), True)
+    for name in ("var", "lib", "porelo"):
+        path = path / name
+        if not os.path.lexists(path):
+            if not make:
+                return None
+            os.mkdir(path, 0o755)
+            os.chmod(path, 0o755)
+        trusted(path, owner(root), True)
+    return path
+
+
+def lines(path, uid):
+    """The record's lines, each in the contract's one form; none where no record stands."""
+    if not os.path.lexists(path):
+        return []
+    trusted(path, uid, False)
+    text = path.read_bytes().decode("ascii", "surrogateescape")
+    if text and not text.endswith("\n"):
+        raise Refused(f"the last line of {path} is cut short")
+    found = text.split("\n")[:-1]
+    for number, line in enumerate(found, 1):
+        if not any(one.fullmatch(line) for one in FORMS):
+            raise Refused(f"line {number} of {path} has another form than the record's")
+    return found
+
+
+def replace(path, found):
+    """The whole record anew in one step: a full disk or a break leaves the old one, never a line cut short."""
+    handle, name = tempfile.mkstemp(prefix=".added.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as new:
+            new.write("".join(f"{line}\n" for line in found))
+            new.flush()
+            os.fchmod(new.fileno(), 0o644)
+            os.fsync(new.fileno())
+        os.replace(name, path)
+    except BaseException:
+        os.unlink(name)
+        raise
+
+
+def named(kind, values):
+    """One line for each thing the values name."""
+    members = list(KINDS[kind])
+    if not values or len(values) % len(members):
+        raise ValueError(f"{kind} takes {' and '.join(members)} for each thing")
+    made = []
+    for start in range(0, len(values), len(members)):
+        thing = dict(zip(members, values[start : start + len(members)]))
+        line = json.dumps({"v": 1, "by": OWN, "kind": kind, **thing}, separators=(",", ":"))
+        if not any(one.fullmatch(line) for one in FORMS):
+            raise ValueError(f"the record takes no {kind} of this name: {json.dumps(thing)}")
+        made.append(line)
+    return made
+
+
+def locked(directory, uid):
+    path = directory / "added.lock"
+    handle = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    trusted(path, uid, False)
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def standing(root, entry, groups):
+    """Whether a recorded thing is on the machine; a package counts while dpkg has anything of it to take out."""
+    if entry["kind"] == "package":
+        program = root / "usr/bin/dpkg-query"
+        done = subprocess.run(
+            [str(program), "-W", "-f=${db:Status-Status}\n", entry["name"]], capture_output=True, text=True, check=False
+        )
+        if done.returncode not in (0, 1):
+            raise Refused(f"dpkg-query cannot say whether {entry['name']} stands: {done.stderr.strip()[-500:]}")
+        return any(state not in ("", "not-installed", "config-files") for state in done.stdout.split("\n"))
+    if entry["kind"] == "group":
+        return entry["name"] in groups
+    if entry["kind"] == "member":
+        return entry["account"] in groups.get(entry["group"], ())
+    return os.path.lexists(root / entry["path"].lstrip("/"))
+
+
+def left(root, before):
+    """The record without porelo-host's lines whose thing is not there; every other line as it stands."""
+    parts = [line.split(":") for line in (root / "etc/group").read_text(encoding="utf-8").splitlines()]
+    groups = {part[0]: part[3].split(",") for part in parts if len(part) == 4}
+    entries = [(line, json.loads(line)) for line in before]
+    return [line for line, entry in entries if entry["by"] != OWN or standing(root, entry, groups)]
+
+
+def change(root, held, action, kind=None, values=()):
+    wanted = named(kind, values) if kind else []
+    directory = folder(root, action == "add")
+    if directory is None:
+        return 0
+    lock = None if held else locked(directory, owner(root))
+    try:
+        record = directory / "added.jsonl"
+        before = lines(record, owner(root))
+        if action == "add":
+            after = before + [line for line in dict.fromkeys(wanted) if line not in before]
+        elif action == "remove":
+            after = [line for line in before if line not in wanted]
+        else:
+            after = left(root, before) if before else before
+        if after != before:
+            replace(record, after)
+        return abs(len(after) - len(before))
+    finally:
+        if lock is not None:
+            os.close(lock)
+
+
+def main(argv):
+    root, held = Path("/"), False
+    while argv and argv[0].startswith("--"):
+        option = argv.pop(0)
+        if option == "--held":
+            held = True
+        elif option == "--root" and argv:
+            root = Path(argv.pop(0))
+        else:
+            raise ValueError(f"unknown option {option}")
+    if argv == ["list"]:
+        directory = folder(root, False)
+        found = [] if directory is None else lines(directory / "added.jsonl", owner(root))
+        print(json.dumps([entry for entry in map(json.loads, found) if entry["by"] == OWN]))
+    elif argv == ["forget"]:
+        print(change(root, held, "forget"))
+    elif len(argv) > 2 and argv[0] in ("add", "remove") and argv[1] in OWN_KINDS:
+        print(change(root, held, argv[0], argv[1], argv[2:]))
+    else:
+        raise ValueError("takes list, forget, or add or remove with a kind of porelo-host's and its values")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except ValueError as wrong:
+        print(f"porelo-host-added: {wrong}", file=sys.stderr)
+        sys.exit(2)
+    except (Refused, OSError) as refused:
+        print(f"porelo-host-added: {refused}", file=sys.stderr)
+        sys.exit(5)

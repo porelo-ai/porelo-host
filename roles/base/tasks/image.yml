@@ -9,14 +9,14 @@
     quiet: true
   when: base_image_archives | length > 0
 
-- name: image | Record what skopeo adds to a local installation
+- name: image | Record what skopeo adds
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
   vars:
     base_added_packages: [skopeo]
   when:
     - base_image_archives | length > 0
     # A developer's own machine names no installation.
-    - porelo_host_installation | default('') == 'local'
+    - porelo_host_installation is defined
 
 - name: image | Install skopeo, which loads an image from its archive by its digest
   ansible.builtin.apt:

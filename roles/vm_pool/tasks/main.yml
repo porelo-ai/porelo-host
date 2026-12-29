@@ -66,14 +66,13 @@
     name: porelo.host.base
     tasks_from: apt_update
 
-- name: Record what the pool's prerequisites add to a local installation
+- name: Record what the pool's prerequisites add
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
     base_added_packages: [jq, virtinst, xorriso]
     base_added_recommends: false
-  when: porelo_host_installation == 'local'
 
 - name: Install the pool's VM prerequisites
   ansible.builtin.apt:

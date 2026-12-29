@@ -15,72 +15,10 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/organization_settings.yml"
   when: porelo_host_installation == 'host'
 
-# The programs come from the same signed repository, at the collection's pinned package versions.
-- name: install | Make the directory the key is kept in
-  ansible.builtin.file:
-    path: /var/cache/porelo-host
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
-# Tried again only on a 5xx or no answer, every 2 min for 14 min; a wrong digest fails at once.
-- name: install | Download Porelo's package key by its digest
-  ansible.builtin.get_url:
-    url: "{{ porelo_key_url }}"
-    dest: /var/cache/porelo-host/porelo-packages.asc
-    checksum: "sha256:{{ porelo_key_sha256 }}"
-    timeout: "{{ (60 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
-    owner: root
-    group: root
-    mode: "0644"
-  register: __porelo_key_fetch
-  retries: "{{ (7 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  delay: "{{ (120 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
-  until: >-
-    __porelo_key_fetch is succeeded
-    or not (
-      (__porelo_key_fetch.status_code | default(0) | int) >= 500
-      or (__porelo_key_fetch.status_code is not defined
-          and __porelo_key_fetch.msg | default('') is regex(__porelo_host_unanswered)
-          and 'CERTIFICATE_VERIFY_FAILED' not in __porelo_key_fetch.msg | default(''))
-    )
-
-- name: install | Read the key's fingerprint
-  ansible.builtin.command:
-    cmd: gpg --show-keys --with-colons /var/cache/porelo-host/porelo-packages.asc
-  register: __porelo_key
-  changed_when: false
-  check_mode: false
-
-- name: install | Stop on a key without the pinned fingerprint
-  ansible.builtin.assert:
-    that: __porelo_key.stdout_lines | select('match', '^fpr:') | map('split', ':') | map(attribute=9) | list
-      == [porelo_key_fingerprint]
-    fail_msg: >-
-      the key at {{ porelo_key_url }} is not the one with the fingerprint {{ porelo_key_fingerprint }}; nothing of
-      Porelo is installed
-    quiet: true
-
-- name: install | Install the key for apt
-  ansible.builtin.command:
-    cmd: gpg --dearmor --yes -o /usr/share/keyrings/porelo.gpg /var/cache/porelo-host/porelo-packages.asc
-    creates: /usr/share/keyrings/porelo.gpg
-
-- name: install | Name Porelo's repository, signed by that key
-  ansible.builtin.copy:
-    dest: /etc/apt/sources.list.d/porelo.list
-    content: |
-      deb [signed-by=/usr/share/keyrings/porelo.gpg] {{ porelo_repository_url }} {{ porelo_distribution }} main
-    owner: root
-    group: root
-    mode: "0644"
-
-# What porelo-setup.sh installs: Porelo, rootless networking and, where the inventory lists the filter feature, the
-# message filter. The people's accounts
-# are made by the host program, each with its own subordinate ID range, which the script would give them alike.
+# The setup script named Porelo's repository and brought podman's parts; here come Porelo's programs and, where the
+# inventory lists the filter feature, the message filter. The people's accounts are made by the host program.
 # Always refreshed, since the repository's newest index is what the pinned versions are asked of.
-- name: install | Refresh the package index, now that Porelo's repository is named
+- name: install | Refresh the package index before Porelo's programs
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: apt_update
@@ -88,25 +26,18 @@
     base_apt_valid_seconds: 0
 
 # The message filter stays with Porelo on the way back, so it is never recorded, though porelo recommends it.
-- name: install | Record what Porelo's packages add to a local installation
+- name: install | Record what Porelo's packages add
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
-    base_added_packages: >-
-      {{ __porelo_pinned_programs + __porelo_newest_programs
-         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+    base_added_packages: "{{ __porelo_pinned_programs + __porelo_newest_programs }}"
     base_added_kept: [porelo-message-sluice-filter]
-  when:
-    - porelo_host_installation == 'local'
-    - porelo_local_packages | length == 0
+  when: porelo_local_packages | length == 0
 
-- name: install | Install Porelo from it, with rootless networking and any filter
+- name: install | Install Porelo from its repository, with any filter
   ansible.builtin.apt:
-    name: >-
-      {{ __porelo_pinned_programs
-         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else [])
-         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+    name: "{{ __porelo_named_programs }}"
     state: present
     fail_on_autoremove: true
   timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
@@ -114,7 +45,13 @@
   retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
   until: __porelo_host_apt_settled
-  when: porelo_local_packages | length == 0
+  vars:
+    __porelo_named_programs: >-
+      {{ __porelo_pinned_programs
+         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else []) }}
+  when:
+    - porelo_local_packages | length == 0
+    - __porelo_named_programs | length > 0
 
 # A program whose version nobody named is the newest the channel's signed index holds, just refreshed above. The
 # forges' adapters are raised in the same call, and no package may go: a new porelo breaks an old adapter, and apt would
@@ -156,19 +93,16 @@
   when: porelo_local_packages | length > 0
 
 # As above: the filter is never recorded.
-- name: install | Record what the handed-over packages add to a local installation
+- name: install | Record what the handed-over packages add
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
     base_added_packages: >-
       {{ (__porelo_local_packages.files | map(attribute='path') | sort | list)
-         + __porelo_pinned_programs + __porelo_newest_programs
-         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+         + __porelo_pinned_programs + __porelo_newest_programs }}
     base_added_kept: [porelo-message-sluice-filter]
-  when:
-    - porelo_host_installation == 'local'
-    - porelo_local_packages | length > 0
+  when: porelo_local_packages | length > 0
 
 # The apt module accepts one local archive, but their dependencies must be resolved in one transaction.
 - name: install | Install local Porelo packages together with their dependencies
@@ -177,8 +111,7 @@
       {{ ['apt-get', 'install', '-y', '-qq', '--allow-downgrades', '--no-remove']
          + (__porelo_local_packages.files | map(attribute='path') | sort | list)
          + __porelo_pinned_programs + __porelo_newest_programs
-         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else [])
-         + ['uidmap', 'slirp4netns', 'passt', 'catatonit', 'acl'] }}
+         + (['porelo-message-sluice-filter'] if 'filter' in porelo_host_features | default([]) else []) }}
   environment:
     DEBIAN_FRONTEND: noninteractive
   register: __porelo_host_apt_tried
@@ -267,8 +200,17 @@
 - name: install | Refuse a repository that publishes no agent
   ansible.builtin.assert:
     that: __porelo_agents | length > 0
-    fail_msg: "the repository {{ porelo_repository_url }} {{ porelo_distribution }} publishes no porelo-agent"
+    fail_msg: "Porelo's repository {{ porelo_distribution }} publishes no porelo-agent"
     quiet: true
+  when: porelo_host_installation == 'host'
+
+- name: install | Record what the agents add
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: "{{ __porelo_agents }}"
+    base_added_kept: [porelo-message-sluice-filter]
   when: porelo_host_installation == 'host'
 
 - name: install | Install every published agent

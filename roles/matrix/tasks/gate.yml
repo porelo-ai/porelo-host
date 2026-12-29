@@ -28,6 +28,13 @@
   become_user: "{{ matrix_account }}"
   when: __matrix_prepare is changed  # noqa: no-handler
 
+- name: Record the Matrix gate's socket group before it is made
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_groups: [porelo-people]
+
 - name: Make the Matrix gate's socket group
   ansible.builtin.group:
     name: porelo-people

@@ -236,9 +236,9 @@ def test_molecule_refuses_an_image_of_another_digest_from_every_source(tmp_path,
 
 
 def key_tree(tmp_path, stubs, key):
-    """fetch-host-deb.sh in a checkout whose role pins the digest of these key bytes."""
-    copy = tree(tmp_path, "build/fetch-host-deb.sh", "roles/porelo/vars/main.yml", "roles/porelo/defaults/main.yml")
-    defaults = copy / "roles/porelo/defaults/main.yml"
+    """fetch-host-deb.sh in a checkout that pins the digest of these key bytes."""
+    copy = tree(tmp_path, "build/fetch-host-deb.sh", "roles/porelo/vars/main.yml", "build/package-source.yml")
+    defaults = copy / "build/package-source.yml"
     lines = [line for line in defaults.read_text().splitlines() if not line.startswith("porelo_key_sha256:")]
     defaults.write_text("\n".join(lines) + f'\nporelo_key_sha256: "{sha256(key)}"\n')
     return copy

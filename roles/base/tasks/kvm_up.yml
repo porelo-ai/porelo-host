@@ -18,11 +18,10 @@
 - name: kvm_up | Refresh the package index
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/apt_update.yml"
 
-- name: kvm_up | Record what KVM's packages add to a local installation
+- name: kvm_up | Record what KVM's packages add
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/added.yml"
   vars:
     base_added_packages: "{{ __base_kvm_packages }}"
-  when: porelo_host_installation == 'local'
 
 - name: kvm_up | Install KVM's packages
   ansible.builtin.apt:

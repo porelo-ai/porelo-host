@@ -1,4 +1,11 @@
 ---
+- name: sockets | Record the people's socket group before it is made
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_groups: [porelo-people]
+
 - name: sockets | Make the people's socket group
   ansible.builtin.group:
     name: porelo-people

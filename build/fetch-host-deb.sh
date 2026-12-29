@@ -40,13 +40,13 @@ newest_version() {
 [ "$#" = 1 ] || fail 'usage: fetch-host-deb.sh <new directory>'
 dest=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
-defaults=$root/roles/porelo/defaults/main.yml
+source=$root/build/package-source.yml
 names=$root/roles/porelo/vars/main.yml
 # usage: retried <what> <command>...     the command under the shared rule's pauses and deadline
 retried() {
     bash -c '. "$1/.github/actions/porelo-fetch/pinned.sh" && shift && pinned_retry "$@"' retried "$root" "$@"
 }
-pinned() { sed -n "s/^$1: \"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$defaults"; }
+pinned() { sed -n "s/^$1: \"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$source"; }
 pinned_var() { sed -n "s/^$1: \"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$names"; }
 # The role's porelo_host_version is a template (empty on snapshots, the newest); the floor is the one plain version.
 floor=$(pinned_var __porelo_host_floor)
@@ -55,7 +55,7 @@ key_url=$(pinned porelo_key_url)
 fingerprint=$(pinned porelo_key_fingerprint)
 key_sha256=$(pinned porelo_key_sha256)
 [ -n "$floor" ] && [ -n "$url" ] && [ -n "$key_url" ] && [ -n "$fingerprint" ] && [ -n "$key_sha256" ] \
-    || fail "cannot read the pins in $defaults"
+    || fail "cannot read the pins in $source and $names"
 # A plain Debian version, never a template of the role's: apt would look for a package of that name.
 printf '%s\n' "$floor" | grep -Eqx '[0-9][A-Za-z0-9.+~-]*' || fail "the floor is no Debian version: $floor"
 # A published snapshot is in the snapshots distribution, a release in releases.

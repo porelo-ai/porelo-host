@@ -1,0 +1,8 @@
+---
+# The record of what Porelo added, read once before a run changes anything. Each of porelo-host's lines whose thing is
+# not there goes: a thing somebody else adds later under that name is theirs.
+- name: added_check | Read the record and forget what is not there
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, -I, "{{ role_path }}/files/porelo-host-added", forget]
+  register: __base_added_forgotten
+  changed_when: __base_added_forgotten.stdout | trim != '0'

@@ -54,6 +54,13 @@ __porelo_host_apt_settled: >-
   {{ __porelo_host_apt_tried is succeeded
      or not (((__porelo_host_apt_tried.msg | default('')) ~ ' ' ~ (__porelo_host_apt_tried.stderr | default('')))
              is regex(__porelo_host_apt_unanswered)) }}
+# Porelo's setup script also fetches with curl, which names a server in trouble by its status and a network that let it
+# down by its own code; a 4xx, a refused certificate and every refusal of the script's own stop at once.
+__porelo_host_curl_unanswered: "(?m)^curl: \\((?:(?:5|6|7|18|28|52|55|56|92)\\)|22\\) .* 5\\d\\d\\b)"
+__porelo_host_setup_settled: >-
+  {{ __porelo_host_apt_tried.rc | default(-1) == 0
+     or not ((__porelo_host_apt_tried.stderr | default('')) is regex(__porelo_host_apt_unanswered)
+             or (__porelo_host_apt_tried.stderr | default('')) is regex(__porelo_host_curl_unanswered)) }}
 __porelo_host_pull_settled: >-
   {{ __porelo_host_pull_tried is succeeded
      or not (((__porelo_host_pull_tried.msg | default('')) ~ ' ' ~ (__porelo_host_pull_tried.stderr | default('')))

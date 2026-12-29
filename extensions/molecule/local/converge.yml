@@ -172,7 +172,7 @@
         REPOSITORY: "{{ converge_porelo.porelo_repository_url }}"
       vars:
         converge_porelo: >-
-          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../../roles/porelo/defaults/main.yml') | from_yaml }}
+          {{ lookup('ansible.builtin.file', playbook_dir ~ '/../../../build/package-source.yml') | from_yaml }}
       timeout: 1800
       register: converge_oldest
 

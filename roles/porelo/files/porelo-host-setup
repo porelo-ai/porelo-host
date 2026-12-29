@@ -1,0 +1,143 @@
+#!/usr/bin/python3 -I
+"""Chooses the one setup script of Porelo's that up runs as root, and runs it.
+
+usage: porelo-host-setup [--root <directory>] --floor <version> --carried <file> --sha256 <digest>
+                         [--lock-seconds <n>] --check | -- <argument>...
+
+The installed porelo's own script runs where porelo is at least the floor, the first version whose script follows the
+contract Setup, and only root can write it. Otherwise the carried one runs, from a copy whose SHA-256 was checked.
+--check only judges the script that would run. Otherwise standard output gets the script's answer alone, checked for its
+form. Ends with the script's own code, with 5 on a script that is not to be trusted, and with 70 on an answer of another
+form.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PACKAGED = "usr/share/porelo/setup/porelo-setup.sh"
+
+
+class Refused(Exception):
+    """A script root must not run, or an answer nothing may be read from."""
+
+    def __init__(self, message, code=5):
+        super().__init__(message)
+        self.code = code
+
+
+def follows(root, floor):
+    """Whether the installed porelo brings a script that follows the contract."""
+    query = [str(root / "usr/bin/dpkg-query"), "-W", "-f=${db:Status-Status} ${Version}", "porelo"]
+    done = subprocess.run(query, capture_output=True, text=True, check=False)
+    if done.returncode not in (0, 1):
+        raise Refused(f"dpkg-query cannot say which porelo is installed: {done.stderr.strip()[-500:]}")
+    state, _unused, version = done.stdout.partition(" ")
+    if done.returncode == 1 or state != "installed":
+        return False
+    compared = subprocess.run([str(root / "usr/bin/dpkg"), "--compare-versions", version, "ge", floor], check=False)
+    if compared.returncode not in (0, 1):
+        raise Refused(f"dpkg cannot compare porelo's version {version} with {floor}")
+    return compared.returncode == 0
+
+
+def trusted(root, path):
+    """The file and every directory above it are root's, and nobody else can write there."""
+    owner = 0 if root == Path("/") else os.getuid()
+    for one in [path, *path.parents]:
+        status = one.lstat()
+        kind = stat.S_ISREG if one == path else stat.S_ISDIR
+        if not kind(status.st_mode) or status.st_uid != owner or status.st_mode & 0o022:
+            raise Refused(f"{one} is not root's alone to write, so Porelo's setup script is not to be trusted")
+        if one == root:
+            return
+
+
+def chosen(call):
+    """The script's bytes, from the one place this machine takes it from."""
+    if follows(call.root, call.floor):
+        path = call.root / PACKAGED
+        trusted(call.root, path)
+        return path.read_bytes()
+    if not call.carried.is_file():
+        raise Refused(f"This collection carries no setup script of Porelo's: {call.carried} is missing")
+    content = call.carried.read_bytes()
+    found = hashlib.sha256(content).hexdigest()
+    if found != call.sha256:
+        raise Refused(f"{call.carried} has the SHA-256 {found}, not the pinned {call.sha256}: it is not run")
+    return content
+
+
+def answered(text):
+    """The script's answer, taken only in the contract's form."""
+    try:
+        answer = json.loads(text)
+        right = (
+            type(answer["v"]) is int
+            and answer["v"] == 1
+            and type(answer["changed"]) is bool
+            and type(answer["parts"]) is list
+            and all(type(part) is str for part in answer["parts"])
+            and answer["changed"] == bool(answer["parts"])
+        )
+    except (ValueError, KeyError, TypeError):
+        right = False
+    if not right:
+        raise Refused(f"Porelo's setup script ended well, but its answer has another form: {text.strip()[:500]!r}", 70)
+    return json.dumps(answer, separators=(",", ":"))
+
+
+def run(call, content):
+    # The copy lies in a new folder of root's own, so what runs is what was judged.
+    with tempfile.TemporaryDirectory(prefix="porelo-host-setup-") as work:
+        script, settings = Path(work, "porelo-setup.sh"), Path(work, "apt.conf")
+        script.write_bytes(content)
+        # apt's own account reads the settings; neither file is anybody's secret.
+        Path(work).chmod(0o755)
+        settings.write_text(
+            f'DPkg::Lock::Timeout "{call.lock_seconds}";\nAPT::Update::Error-Mode "any";\n', encoding="ascii"
+        )
+        done = subprocess.run(
+            ["/bin/sh", str(script), *call.arguments],
+            env={**os.environ, "APT_CONFIG": str(settings)},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    if done.returncode == 0:
+        print(answered(done.stdout))
+    return done.returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(usage=__doc__.split("usage: ")[1].split("\n\n")[0], allow_abbrev=False)
+    parser.add_argument("--root", type=Path, default=Path("/"))
+    parser.add_argument("--floor", required=True)
+    parser.add_argument("--carried", type=Path, required=True)
+    parser.add_argument("--sha256", required=True)
+    parser.add_argument("--lock-seconds", type=int, default=300)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("arguments", nargs="*")
+    call = parser.parse_args()
+    if call.check == bool(call.arguments):
+        parser.error("takes either --check or the script's arguments")
+    content = chosen(call)
+    return 0 if call.check else run(call, content)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Refused as refused:
+        print(f"porelo-host-setup: {refused}", file=sys.stderr)
+        sys.exit(refused.code)
+    except OSError as error:
+        print(f"porelo-host-setup: {error}", file=sys.stderr)
+        sys.exit(5)

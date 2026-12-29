@@ -13,7 +13,8 @@ def test_every_runtime_the_roles_set_names_its_session_bus_beside_it():
     """Prevent a role from leaving podman to fall back to the cgroupfs manager, which crun refuses."""
     found = set()
     for path in sorted([*ROLES.rglob("*.yml"), *ROLES.glob("*/files/*"), *ROLES.glob("*/files/*/*.py")]):
-        if path.is_dir():
+        # porelo-setup.sh is Porelo's own, fetched by its pin and tested there.
+        if path.is_dir() or path.name == "porelo-setup.sh":
             continue
         text = path.read_text()
         for runtime in re.findall(

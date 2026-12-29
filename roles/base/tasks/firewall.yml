@@ -23,6 +23,25 @@
     group: root
     mode: "0755"
 
+- name: firewall | Read whether the rules stand
+  ansible.builtin.stat:
+    path: /etc/porelo-host/firewall.nft
+  register: __base_firewall_rules
+
+- name: firewall | Record the firewall before it is made
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ role_path }}/files/porelo-host-added"
+      - add
+      - firewall
+      - /etc/porelo-host/firewall.nft
+      - porelo-host-firewall.service
+  register: __base_firewall_recorded
+  changed_when: __base_firewall_recorded.stdout | trim != '0'
+  when: not __base_firewall_rules.stat.exists
+
 - name: firewall | Write the rules
   ansible.builtin.template:
     src: "{{ role_path }}/templates/firewall.nft.j2"

@@ -1,0 +1,7 @@
+# Porelo's package repository as the Build and the Molecule scenarios read it themselves: its address, its key by the
+# digest of the key's file, and the fingerprint porelo's getting-started pins. A host gets both from Porelo's own setup
+# script, never from here.
+porelo_key_url: https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public
+porelo_key_sha256: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
+porelo_key_fingerprint: BF27A2FA637F505CAFBE431768D19D175D904415
+porelo_repository_url: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb

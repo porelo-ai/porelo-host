@@ -1,6 +1,6 @@
 # base
 
-The host's base: the packages every host gets and podman, installed machine-wide, the SSH forwarding policy and the
+The host's base: the packages every host gets, installed machine-wide, the SSH forwarding policy and the
 public-interface firewall; `tasks_from: kvm_up`, KVM's packages with libvirt running; the `controllers` check for an
 account's delegated cgroup controllers; `tasks_from: bounds`, a memory bound for each person, each service and the VMs; `tasks_from: unbound`, which takes them away on a `local` machine that names no number of people any more; `tasks_from: service_slices`, the bounded slices the gates, the push judge and the follow run in; and `tasks_from: host` at the end of `up`, writing `/etc/porelo-host/host.json`
 (`0644`) and printing it in `up`'s `{"v":1,"state":"host","host":{...}}` line with what the host's card needs of the

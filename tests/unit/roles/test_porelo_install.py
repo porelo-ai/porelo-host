@@ -1,4 +1,4 @@
-"""Guard what up installs for the people's Porelo, as porelo-setup.sh would."""
+"""Guard what up installs for the people's Porelo beside what Porelo's setup script brings."""
 
 from ast import literal_eval
 from pathlib import Path
@@ -12,41 +12,22 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_up_installs_what_porelo_setup_always_installs():
-    """Prevent a host whose apt skips recommended packages from giving people a Porelo without filter or networking.
-
-    porelo-host-person makes the account itself, with each person's own subordinate ID range; porelo-setup.sh
-    --user would give every person the same one. The packages the script always installs come from up instead.
-    """
-    names = {name for names, state in program_installs(role_values("releases")) for name in names}
-    assert {"porelo=0.5.0", "porelo-message-sluice-filter", "uidmap", "slirp4netns", "passt"} <= names
-
-
 def test_up_installs_the_message_filter_only_where_the_features_name_it():
-    names = {name for names, state in program_installs(role_values("releases", features=())) for name in names}
-    assert "porelo-message-sluice-filter" not in names and {"uidmap", "slirp4netns", "passt"} <= names
+    for features, there in ((("filter",), True), ((), False)):
+        installs = program_installs(role_values("releases", features=features))
+        names = {name for names, state in installs for name in names}
+        assert "porelo=0.5.0" in names and ("porelo-message-sluice-filter" in names) is there
 
 
-def test_up_installs_catatonit_for_the_tasks_init():
-    """Prevent a task container started with --init from failing on a host without podman's recommends.
-
-    porelo starts every task container with --init, which needs catatonit; podman only recommends it, and porelo's
-    package does not depend on it yet. Both install paths carry it until porelo's Depends does.
-    """
-    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
-    apt = [
-        names
-        for channel in ("releases", "snapshots")
-        for names, state in program_installs(role_values(channel))
-        if "passt" in names
-    ]
-    local = [
-        task
-        for task in tasks
-        if task.get("name") == "install | Install local Porelo packages together with their dependencies"
-    ]
-    assert apt and all("catatonit" in names for names in apt)
-    assert local and "'catatonit'" in local[0]["ansible.builtin.command"]["argv"]
+def test_up_installs_none_of_the_packages_porelo_s_setup_script_brings():
+    """Prevent a package recorded by neither hand, or by both."""
+    installs = program_installs(role_values("releases")) + program_installs(role_values("snapshots"))
+    names = {name for given, state in installs for name in given}
+    texts = "".join(
+        (ROOT / path).read_text() for path in ("roles/porelo/tasks/install.yml", "roles/base/vars/main.yml")
+    )
+    for package in ("podman", "uidmap", "slirp4netns", "passt", "catatonit"):
+        assert package not in names and f"'{package}'" not in texts
 
 
 def test_up_installs_every_published_agent_as_the_repository_lists_them():
@@ -165,10 +146,10 @@ def program_installs(values):
     installs = []
     for task in tasks:
         apt = task.get("ansible.builtin.apt", {})
-        programs = ("porelo_version", "__porelo_pinned_programs", "__porelo_newest_programs")
+        programs = ("__porelo_named_programs", "__porelo_pinned_programs", "__porelo_newest_programs")
         if "name" not in apt or not any(word in str(apt["name"]) for word in programs) or not runs(task, values):
             continue
-        name = apt["name"]
+        name, values = apt["name"], with_task_vars(task, values)
         names = rendered(name, values) if isinstance(name, str) else [rendered(item, values) for item in name]
         installs.append((names, apt.get("state", "present")))
     return installs

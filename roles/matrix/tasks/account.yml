@@ -66,13 +66,12 @@
   vars:
     base_account: "{{ matrix_account }}"
 
-- name: Record what the Matrix packages add to a local installation
+- name: Record what the Matrix packages add
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
     base_added_packages: "{{ __matrix_packages }}"
-  when: porelo_host_installation == 'local'
 
 # The newest of the channel is wanted, as for porelo without a named version: a machine that holds older ones has them
 # raised, and a homeserver that runs already is started anew from its new package.

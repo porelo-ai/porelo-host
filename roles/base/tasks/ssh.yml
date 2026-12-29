@@ -18,6 +18,36 @@
 - name: ssh | Check the pinned host admin key file holds one ed25519 key
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/ssh_key.yml"
 
+# The key folder and the revocation list belong to the drop-in's one line. What sshd said before is only there to be
+# shown: the way back takes these files away, and sshd follows the machine's own settings again.
+- name: ssh | Read whether the drop-in stands
+  ansible.builtin.stat:
+    path: /etc/ssh/sshd_config.d/10-porelo-host.conf
+  register: __base_ssh_dropin
+
+- name: ssh | Read what sshd allows before the drop-in
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T]
+  register: __base_ssh_before
+  changed_when: false
+  check_mode: false
+  when: not __base_ssh_dropin.stat.exists
+
+- name: ssh | Record the SSH policy before it is made
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/python3
+      - -I
+      - "{{ role_path }}/files/porelo-host-added"
+      - add
+      - ssh
+      - /etc/ssh/sshd_config.d/10-porelo-host.conf
+      - "{{ __base_ssh_before.stdout | regex_search('(?m)^passwordauthentication (\\S+)$', '\\1') | first }}"
+      - "{{ __base_ssh_before.stdout | regex_search('(?m)^permitrootlogin (\\S+)$', '\\1') | first }}"
+  register: __base_ssh_recorded
+  changed_when: __base_ssh_recorded.stdout | trim != '0'
+  when: not __base_ssh_dropin.stat.exists
+
 - name: ssh | Create the root-owned SSH key directory
   ansible.builtin.file:
     path: /etc/ssh/authorized_keys

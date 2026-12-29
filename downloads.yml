@@ -25,13 +25,15 @@ hosts:
       pins:
           - file: roles/vm_pool/vars/main.yml
             key: __vm_pool_images.fedora
-    # No other file holds the key's digest; the key's fingerprint is pinned beside its address in the porelo role.
+    # Porelo's own: the setup script the collection carries, and the package key the Build itself reads with.
     - host: fuinorg.jfrog.io
       kind: file
       mechanism: pinned_fetch
       pins:
           - url: https://fuinorg.jfrog.io/artifactory/api/security/keypair/porelo-packages/public
             sha256: e6e1f9f0bfd76a816d12560937377926f5bfe3b48b58125337f8266915f2c280
+          - file: roles/porelo/vars/main.yml
+            key: __porelo_setup_script
     - host: repo.maven.apache.org
       kind: file
       mechanism: pinned_fetch

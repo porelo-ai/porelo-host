@@ -328,7 +328,6 @@ class Installation:
         self.group = grp.getgrnam(ADMINISTRATORS).gr_gid if real else os.getegid()
         self.collection = self.path("usr/share/porelo-host/collection")
         self.runs = self.path("var/lib/porelo-host/runs")
-        self.added = self.path("var/lib/porelo-host/added")
         self.before = self.path("var/lib/porelo-host/before")
         self.marker = self.path("var/lib/porelo-host/set-up")
         self.lock = None
@@ -609,9 +608,6 @@ class Installation:
                 here = self.there(self.path(what))
             (parts if here else missing).append(words)
             sign = sign or here and how not in SHARED
-        if kind == "host" and name == "kvm" and not self.there(self.path(PARTS["kvm"][3][1])):
-            # A host records no package it adds; with libvirt off they are what a KVM taken out left.
-            sign = False
         return Found(parts if sign else [], missing, account if sign else None)
 
     def before_whole(self, name, record, kind, person):
@@ -731,8 +727,9 @@ class Installation:
         """Whether the set-up stands: installed only by the mark its last step leaves; a host's is host up's own."""
         if kind == "host" or kind == "local" and os.path.lexists(self.marker):
             return "installed"
-        begun = [self.added, self.path("etc/porelo-host/inventory.json")]
-        return "partial" if kind == "local" or any(os.path.lexists(path) for path in begun) else "absent"
+        begun = kind == "local" or os.path.lexists(self.path("etc/porelo-host/inventory.json"))
+        # What something else needs stays recorded after the way back: only what could still go is a set-up's rest.
+        return "partial" if begun or self.unneeded() else "absent"
 
     def catalogue(self, playbook):
         """The playbook's described steps in its order, as the package's build read them from it."""
@@ -814,7 +811,7 @@ class Installation:
             stages.append(lambda _unused: self.remember(sorted(asked), kind, person))
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
                 steps.append(ANSIBLE_IN)
-                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
+                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(lines)))
             # A host's summary names the ports of its features, so it is written again beside each of them.
             parts = asked | ({"setup"} if setup else set()) | ({"host"} if kind == "host" else set())
             own = [
@@ -892,14 +889,15 @@ class Installation:
             notes.append("Nothing of the set-up stands: nothing to take out")
         steps, stages = [], []
         # After a way back that stopped at its packages, nothing is left that a playbook would take.
-        began = [self.path("etc/porelo-host/inventory.json"), self.added / "members", self.added / "groups"]
-        if going or setup and (kind is not None or any(os.path.lexists(path) for path in began)):
+        began = os.path.lexists(self.path("etc/porelo-host/inventory.json"))
+        began = began or self.recorded("members", ACCOUNT) or self.recorded("groups", ACCOUNT)
+        if going or setup and (kind is not None or began):
             taken = [name for name in FEATURES if name in going or name in released]
             variables = {"porelo_host_features": taken, "porelo_host_take_set_up": setup}
             inventory = self.inventory(kind, kept, **variables)
             if not os.path.lexists(self.path("usr/bin/ansible-playbook")):
                 steps.append(ANSIBLE_IN)
-                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(kind, lines)))
+                stages.append(lambda lines: self.own(ANSIBLE_IN, lines, lambda: self.ansible(lines)))
             parts = {*taken, *(["setup"] if setup else []), *(["locks"] if going else [])}
             own = []
             for step in self.catalogue("remove"):
@@ -934,15 +932,36 @@ class Installation:
 
     def recorded(self, kind, form):
         """The names of one kind the set-up recorded it added: packages, groups or members."""
-        path = self.added / kind
-        if not os.path.lexists(path):
-            return []
-        self.trusted(path)
-        names = path.read_text(encoding="utf-8").split()
+        recorded = {"packages": ("package", "name"), "groups": ("group", "name"), "members": ("member", "account")}
+        wanted, member = recorded[kind]
+        names = [entry[member] for entry in json.loads(self.record_lines("list")) if entry["kind"] == wanted]
         for name in names:
             if not form.fullmatch(name):
-                raise Refusal(f"{path} holds {name!r}, which is no name of one")
+                raise Refusal(f"The record of what Porelo added holds {name!r}, which is no name of one")
         return names
+
+    def forget_missing(self, lines):
+        """After a run that failed: what it recorded and did not add must not be taken for the set-up's later."""
+        try:
+            self.record_lines("forget")
+        except (Refusal, OSError) as error:
+            lines.say(state="note", msg=str(error))
+
+    def record_lines(self, *call):
+        """The one program that reads and writes porelo-host's lines of the record porelo's setup script writes too."""
+        base = self.collection / "ansible_collections/porelo/host/roles/base/files/porelo-host-added"
+        done = subprocess.run(
+            [sys.executable, "-I", str(self.trusted(base)), "--root", str(self.root), *call],
+            env=self.environment,
+            cwd=self.root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            raise Refusal(done.stderr.strip()[-1000:] or "The record of what Porelo added cannot be read")
+        return done.stdout
 
     def spare(self):
         """The recorded packages nothing outside them needs, by apt's own autoremove, simulated over a state file that
@@ -1128,21 +1147,18 @@ class Installation:
                     raise
                 time.sleep(INDEX_PAUSE)
 
-    def ansible(self, kind, lines):
+    def ansible(self, lines):
         """Ubuntu's ansible-core without what it recommends, recorded before it comes, so the way back finds it."""
+        # First of all, so a record that is not to be trusted stops the run before anything is changed.
+        self.record_lines("forget")
         self.index(ANSIBLE_IN, lines)
         wanted = ["--no-install-recommends", "install", "ansible-core"]
-        if kind != "host":
-            done = self.ask("usr/bin/apt-get", "--simulate", "--quiet", *wanted)
-            if done.returncode != 0:
-                raise Refusal(f"apt cannot install ansible-core: {done.stderr.strip()[-1000:]}")
-            self.record_added(re.findall(r"(?m)^Inst (\S+) \(", done.stdout))
+        done = self.ask("usr/bin/apt-get", "--simulate", "--quiet", *wanted)
+        if done.returncode != 0:
+            raise Refusal(f"apt cannot install ansible-core: {done.stderr.strip()[-1000:]}")
+        if new := re.findall(r"(?m)^Inst (\S+) \(", done.stdout):
+            self.record_lines("add", "package", *new)
         self.apt(ANSIBLE_IN, lines, *wanted)
-
-    def record_added(self, packages):
-        self.directory(self.added)
-        names = sorted({*self.recorded("packages", PACKAGE), *packages})
-        self.replace(self.added / "packages", "".join(f"{name}\n" for name in names))
 
     def filter_in(self, lines):
         self.index(FILTER_IN, lines)
@@ -1281,14 +1297,10 @@ class Installation:
         return 0
 
     def packages_out(self, lines):
-        """Takes out what the set-up added and nothing needs, ansible-core among it, then forgets the records."""
+        """Takes out what the set-up added and nothing needs, ansible-core among it, then forgets what is gone."""
         if command := self.purging():
             self.apt(PACKAGES_OUT, lines, *command)
-        if os.path.lexists(self.added):
-            # A record whose writing was cut off goes with them.
-            for path in self.added.iterdir():
-                path.unlink()
-            self.added.rmdir()
+        self.record_lines("forget")
         if os.path.lexists(self.marker):
             self.marker.unlink()
 
@@ -1349,6 +1361,7 @@ class Installation:
                     code = 1
                     lines.say(state="failed", play="Installation", task="entry", msg=str(error))
                 if code != 0:
+                    self.forget_missing(lines)
                     break
             lines.say(state="end", run=run, exit=code)
         return code

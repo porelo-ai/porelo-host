@@ -5,7 +5,7 @@ base_kvm: "{{ 'kvm' in porelo_host_features | default([]) }}"
 # The person's public ssh key for tasks_from: down; empty by default. A public key is no secret.
 base_authorized_key: ""
 
-# Packages every host gets, beside podman and any KVM.
+# Packages every host gets, beside what Porelo's setup script brings and any KVM.
 base_packages:
   - acl
   - ca-certificates

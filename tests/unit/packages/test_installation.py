@@ -8,6 +8,7 @@ import json
 import os
 import pwd
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -214,11 +215,16 @@ def machine(tmp_path):
     )
     (tmp_path / "var/lib/porelo-host/set-up").write_text("complete\n")
     (tmp_path / "usr/share/porelo-host/steps.json").write_text(json.dumps(catalogue()))
+    (tmp_path / "etc/group").write_text("root:x:0:\nporelo-people:x:990:alice\n")
     standing(tmp_path, "porelo", "porelo-message-sluice-filter")
     for name, body in (("dpkg", DPKG), ("dpkg-query", QUERY), ("porelo", PORELO)):
         program(tmp_path, name, body)
     program(tmp_path, "usr/share/porelo/setup/porelo-gvisor.sh", GVISOR)
     gvisor(tmp_path)
+    files = tmp_path / "usr/share/porelo-host/collection/ansible_collections/porelo/host/roles/base/files"
+    files.mkdir(parents=True)
+    shutil.copy(REPO / "roles/base/files/porelo-host-added", files)
+    (files / "porelo-host-added").chmod(0o644)
     program(tmp_path, "apt-get", APT.format(root=str(tmp_path)))
     policy(tmp_path, POLICY.format(suites="snapshots/main"))
     for directory in tmp_path.rglob("*"):
@@ -268,12 +274,24 @@ def feature(machine, name, state="installed"):
     (machine / f"etc/porelo-host/features/{name}.json").write_text(json.dumps({"feature": name, "state": state}) + "\n")
 
 
-def added(machine, **kinds):
-    directory = machine / "var/lib/porelo-host/added"
-    directory.mkdir(mode=0o755, exist_ok=True)
-    for kind, names in kinds.items():
-        (directory / kind).write_text("".join(f"{name}\n" for name in names))
-        (directory / kind).chmod(0o644)
+def added(machine, packages=(), groups=(), members=(), by="porelo-host"):
+    """The record's lines, as the program and porelo's setup script write them."""
+    things = [{"kind": "package", "name": name} for name in packages]
+    things += [{"kind": "group", "name": name} for name in groups]
+    things += [{"kind": "member", "group": "porelo-people", "account": name} for name in members]
+    path = machine / "var/lib/porelo/added.jsonl"
+    path.parent.mkdir(mode=0o755, exist_ok=True)
+    with open(path, "a") as record:
+        for thing in things:
+            record.write(json.dumps({"v": 1, "by": by, **thing}, separators=(",", ":")) + "\n")
+    path.chmod(0o644)
+
+
+def recorded(machine):
+    """The names in the record, whoever wrote them."""
+    path = machine / "var/lib/porelo/added.jsonl"
+    entries = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return [entry.get("name") or entry["account"] for entry in entries]
 
 
 def parts(lines):
@@ -867,7 +885,7 @@ def test_the_first_feature_brings_ansible_and_the_set_up_for_the_person(entry, m
     assert plan[0]["task"] == "Install ansible-core" and parts(lines)[:-1] == ["setup"] * (len(plan) - 1)
     assert parts(lines)[-1] == "matrix" and len({step["task"] for step in plan}) == len(plan)
     assert [call[0] for call in apt(machine)] == ["update", "--no-install-recommends"]
-    assert (machine / "var/lib/porelo-host/added/packages").read_text() == "ansible-core\npython3-yaml\n"
+    assert sorted(recorded(machine)) == ["ansible-core", "python3-yaml"]
     assert {"state": "output", "task": "Install ansible-core", "text": "install ansible-core", "v": 1} in lines
     assert {"state": "step", "task": "Install ansible-core", "result": "done", "v": 1} in lines
     assert inventory_vars(machine) == {
@@ -999,7 +1017,6 @@ def test_the_set_up_goes_after_its_last_feature_and_takes_its_packages_last(entr
     variables = inventory_vars(machine)
     assert variables["porelo_host_features"] == ["matrix"] and variables["porelo_host_take_set_up"] is True
     assert apt(machine) == [["-o", "APT::Get::AutomaticRemove=false", "purge", "--", "ansible-core", "podman"]]
-    assert not (machine / "var/lib/porelo-host/added").exists()
     assert not (machine / "var/lib/porelo-host/set-up").exists()
 
 
@@ -1010,7 +1027,7 @@ def test_taking_the_packages_out_stops_when_apt_would_take_another_one_too(entry
     (machine / "beyond").write_text("distrobox")
     code, lines, _unused = ask(entry, machine, ["remove", "--with-setup"])
     assert code == 1 and "distrobox" in "".join(line.get("msg", "") for line in lines), lines
-    assert apt(machine) == [] and (machine / "var/lib/porelo-host/added/packages").exists()
+    assert apt(machine) == [] and recorded(machine) == ["podman"]
 
 
 # A set-up cut off after Ansible came has nothing a playbook could take, and names no person yet.
@@ -1053,7 +1070,7 @@ def test_the_filter_comes_and_goes_on_a_machine_that_is_not_set_up(entry, machin
     code, lines, errors = ask(entry, machine, ["remove", "filter", "--unsafe-confirmed"])
     assert code == 0 and parts(lines) == ["filter"], (lines, errors)
     assert apt(machine)[-1] == ["remove", "porelo-message-sluice-filter"]
-    assert not (machine / "observed.json").exists() and not (machine / "var/lib/porelo-host/added").exists()
+    assert not (machine / "observed.json").exists() and recorded(machine) == []
 
 
 # Porelo would send no more of a task's messages the moment its filter goes: nothing changes while one holds it.
@@ -1140,12 +1157,29 @@ def test_packages_that_cannot_go_alone_stop_the_way_back_before_its_first_change
     assert not (machine / "observed.json").exists()
 
 
-def test_a_record_whose_writing_was_cut_off_does_not_keep_the_set_up(entry, machine):
+def test_a_record_cut_short_or_of_another_form_stops_the_entry_and_names_the_line(entry, machine):
     added(machine, packages=["podman"])
-    (machine / "var/lib/porelo-host/added/.packages-echo").write_text("podman")
+    path = machine / "var/lib/porelo/added.jsonl"
+    good = path.read_text()
+    for text, words in ((good + '{"v":1', "cut short"), (good + '{"v":2}\n', "line 2")):
+        path.write_text(text)
+        code, lines, _unused = ask(entry, machine, ["remove", "--with-setup"])
+        assert code == 1 and any(words in line.get("msg", "") for line in lines), lines
+        assert apt(machine) == [] and path.read_text() == text
+
+
+# What a package of the person's needs meanwhile stays, and so does its line: taking Porelo off names it then.
+def test_the_way_back_forgets_only_what_is_gone_and_leaves_the_script_s_lines(entry, machine):
+    standing(machine, "porelo", "jq")
+    added(machine, packages=["podman", "jq"])
+    added(machine, packages=["podman"], by="porelo-setup")
     code, lines, errors = ask(entry, machine, ["remove", "--with-setup"])
     assert code == 0, (lines, errors)
-    assert not (machine / "var/lib/porelo-host/added").exists()
+    assert recorded(machine) == ["jq", "podman"]
+    (machine / "etc/porelo-host/host.yml").unlink()
+    (machine / "etc/porelo-host/inventory.json").unlink()
+    code, lines, errors = ask(entry, machine, ["remove", "--with-setup"])
+    assert code == 0 and any("Nothing of the set-up stands" in line.get("msg", "") for line in lines), (lines, errors)
 
 
 # A host up between two steps of the entry would change what the entry has read: one lock covers the whole run, and the
@@ -1440,7 +1474,7 @@ def test_gvisor_comes_and_goes_on_a_machine_that_is_not_set_up(entry, machine):
     code, lines, errors = ask(entry, machine, ["remove", "gvisor"])
     assert code == 0 and parts(lines) == ["gvisor"], (lines, errors)
     assert gvisor_calls(machine) == ["install", "remove"] and apt(machine) == []
-    assert not (machine / "observed.json").exists() and not (machine / "var/lib/porelo-host/added").exists()
+    assert not (machine / "observed.json").exists() and recorded(machine) == []
     code, lines, errors = ask(entry, machine, ["remove", "gvisor"])
     assert code == 0 and "not installed" in notes(lines)[0] and gvisor_calls(machine) == ["install", "remove"], lines
 

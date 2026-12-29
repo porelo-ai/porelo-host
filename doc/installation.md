@@ -168,10 +168,11 @@ collection with `-c local`.
   the call is refused and says so.
 - **`plan remove` of the last features names what nothing needs any more**, in one line after the plan:
 
-      {"v": 1, "state": "unneeded", "packages": ["podman"], "groups": ["porelo-people"], "people": ["alice"], "msg": "<words>"}
+      {"v": 1, "state": "unneeded", "packages": ["acl"], "groups": ["porelo-people"], "people": ["alice"], "msg": "<words>"}
 
-  These are parts the set-up added, as `/var/lib/porelo-host/added/` records them, and apt's own autoremove, simulated,
-  says which packages nothing else needs. `--with-setup` takes them out once Ansible has ended, `ansible-core` among
+  These are parts the set-up added, as the lines of porelo-host in `/var/lib/porelo/added.jsonl` record them, and apt's
+  own autoremove, simulated, says which packages nothing else needs. What Porelo's setup script added, such as podman,
+  is the script's to take off. `--with-setup` takes them out once Ansible has ended, `ansible-core` among
   them. Porelo, the filter, gVisor and `porelo-host-collection` stay.
 - **A set-up left standing is taken out by hand** with `remove --with-setup`.
 

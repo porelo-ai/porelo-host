@@ -151,9 +151,7 @@ def test_a_machine_without_a_number_any_more_loses_the_bounds_own_files_alone(tm
     """Harm: a computer stays held to shares nobody asks for, or loses a setting its admin made."""
     stub = tmp_path / "bin/getent"
     stub.parent.mkdir()
-    stub.write_text(
-        '#!/bin/sh\n[ "$2" = porelo-forge ] || exit 2\necho "$2:x:1005:1005::/home/$2:/usr/sbin/nologin"\n'
-    )
+    stub.write_text('#!/bin/sh\n[ "$2" = porelo-forge ] || exit 2\necho "$2:x:1005:1005::/home/$2:/usr/sbin/nologin"\n')
     stub.chmod(0o755)
     root = tmp_path / "root"
     units = root / "etc/systemd/system"

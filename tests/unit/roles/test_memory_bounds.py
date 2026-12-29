@@ -132,11 +132,13 @@ def server(root, gib=16, more=None):
     """A local machine with these logins, whose homes are where /etc/passwd says, not below /home."""
     files = {
         "proc/1/comm": "systemd\n",
-        "etc/passwd": "".join(f"{n}:x:{uid}:{uid}::/srv/{n}:/bin/bash\n" for n, (uid, _, _) in LOGINS.items()),
+        "etc/passwd": "".join(
+            f"{n}:x:{uid}:{uid}::/srv/{n}:/bin/bash\n" for n, (uid, _lingers, _folder) in LOGINS.items()
+        ),
     }
-    files |= {f"var/lib/systemd/linger/{name}": "" for name, (_, lingers, _) in LOGINS.items() if lingers}
+    files |= {f"var/lib/systemd/linger/{name}": "" for name, (_uid, lingers, _folder) in LOGINS.items() if lingers}
     host(root, gib, more=files | (more or {}))
-    for name, (_, _, folder) in LOGINS.items():
+    for name, (_uid, _lingers, folder) in LOGINS.items():
         (root / "srv" / name / folder).mkdir(parents=True)
     return root
 

@@ -48,3 +48,19 @@ __porelo_host_floor: "0.5.1~snapshot.718"
 __porelo_gvisor_floor: "0.5.1~snapshot.735"
 # Porelo's own script, which alone holds the release and its digest; the unit tests name a stand-in in its place.
 __porelo_gvisor_script: /usr/share/porelo/setup/porelo-gvisor.sh
+# Porelo's setup script, which the collection carries for a machine without a porelo that brings it: the one place its
+# version and digest are pinned. The build fetches it from here; no step fetches it on a host.
+__porelo_setup_script:
+  url: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb/setup/porelo-setup-0.5.2~snapshot.774.sh
+  sha256: bb9e9beb6e00122f0f2bc6e6088aa9ffdb8fde356c0ee3a491cf14f68f66ce5f
+# The first porelo whose own script follows the contract Setup; from it on the installed one runs.
+__porelo_setup_floor: "0.5.2~snapshot.774"
+# What each exit code of the script means for up, and 70 of the program that runs it.
+__porelo_setup_ends:
+  "2": Porelo's setup script does not know what up asks of it
+  "3": Porelo's setup script does not prepare this operating system
+  "4": Porelo's setup script needs root
+  "5": A check failed, and this machine cannot be prepared as it stands
+  "6": systemd is missing on this machine, and nothing was changed
+  "70": Porelo's setup script gave no answer up can read
+  "75": Another run of Porelo's setup holds this machine, and nothing was changed; run up again later

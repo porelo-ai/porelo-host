@@ -217,7 +217,6 @@ def test_a_local_installation_installs_no_ssh_server(tmp_path, installation, ssh
                     "vars_files": [
                         str(ROOT / "roles/base/defaults/main.yml"),
                         str(ROOT / "roles/base/vars/main.yml"),
-                        str(ROOT / "roles/base/vars/Ubuntu-26.yml"),
                     ],
                     "tasks": [
                         {"name": "Say", "ansible.builtin.debug": {"msg": "{{ __base_install_packages | to_json }}"}}
@@ -228,7 +227,7 @@ def test_a_local_installation_installs_no_ssh_server(tmp_path, installation, ssh
     )
     code, output = run(play, {"porelo_host_installation": installation})
     assert code == 0, output
-    assert ("openssh-server" in output) is ssh and "podman" in output, output
+    assert ("openssh-server" in output) is ssh and "nftables" in output, output
 
 
 def plan(installation):

@@ -1,0 +1,35 @@
+---
+# Porelo's own setup script prepares the machine: the package key, the package source and podman's parts, each recorded
+# by the script itself. It never gives the option that closes a server; the host's own firewall and SSH are up's.
+# With porelo_prepare_check true the script that would run is only judged, before anything on the machine is changed.
+- name: prepare | Judge the setup script, or prepare the machine with it
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/usr/bin/python3', '-I', role_path ~ '/files/porelo-host-setup',
+          '--floor', __porelo_setup_floor,
+          '--carried', porelo_local_setup_script or (role_path ~ '/files/porelo-setup.sh'),
+          '--sha256', porelo_local_setup_sha256 if porelo_local_setup_script else __porelo_setup_script.sha256,
+          '--lock-seconds', (300 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int | string]
+         + (['--check'] if porelo_prepare_check | bool else
+            ['--', '--without', 'account', '--without', 'porelo', '--without', 'filter', '--unsafe-confirmed',
+             '--distribution', porelo_distribution, '--json']) }}
+  environment:
+    LC_ALL: C.UTF-8
+  register: __porelo_host_apt_tried
+  changed_when: >-
+    not (porelo_prepare_check | bool) and __porelo_host_apt_tried.rc == 0
+    and (__porelo_host_apt_tried.stdout | from_json).changed
+  failed_when: false
+  timeout: "{{ (2400 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_setup_settled
+
+- name: prepare | Stop where the script did not prepare the machine
+  ansible.builtin.assert:
+    that: __porelo_host_apt_tried.rc | default(-1) == 0
+    fail_msg: >-
+      {{ __porelo_setup_ends[__porelo_host_apt_tried.rc | default(-1) | string]
+         | default("Porelo's setup script failed with exit code " ~ __porelo_host_apt_tried.rc | default('none')) }}:
+      {{ (__porelo_host_apt_tried.stderr | default('') | trim or __porelo_host_apt_tried.msg | default(''))[-2000:] }}
+    quiet: true
