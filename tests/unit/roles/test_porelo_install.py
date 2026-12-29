@@ -103,7 +103,12 @@ def role_values(channel, features=("filter",), **given):
     """The porelo role's install values for an inventory naming a channel, its features and, maybe, versions."""
     defaults = yaml.safe_load((ROOT / "roles/porelo/defaults/main.yml").read_text())
     names = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())
-    values = {"porelo_host_distribution": channel, "porelo_local_packages": "", "porelo_host_features": list(features)}
+    values = {
+        "porelo_host_installation": "host",
+        "porelo_host_distribution": channel,
+        "porelo_local_packages": "",
+        "porelo_host_features": list(features),
+    }
     values |= yaml.safe_load((ROOT / "playbooks/vars/forge.yml").read_text())
     values["porelo_distribution"] = rendered(defaults["porelo_distribution"], values)
     for key in ("porelo_version", "porelo_host_version", "porelo_planner_version"):
@@ -153,6 +158,19 @@ def program_installs(values):
         names = rendered(name, values) if isinstance(name, str) else [rendered(item, values) for item in name]
         installs.append((names, apt.get("state", "present")))
     return installs
+
+
+@pytest.mark.parametrize("installation", ["host", "local"])
+def test_a_host_gets_the_root_entry_that_takes_it_off_again(installation):
+    """Prevent an organization's server that nobody can ask before Porelo is taken off; a local one came with it."""
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    named = [task for task in tasks if "porelo-host-collection" in str(task)]
+    assert [next(iter(set(task) & {"ansible.builtin.include_role", "ansible.builtin.apt"})) for task in named] == [
+        "ansible.builtin.include_role",
+        "ansible.builtin.apt",
+    ], "recorded, then installed"
+    values = {"porelo_host_installation": installation}
+    assert all(runs(task, values) == (installation == "host") for task in named)
 
 
 def test_the_snapshots_channel_without_versions_installs_its_newest():

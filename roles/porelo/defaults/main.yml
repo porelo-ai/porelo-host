@@ -36,3 +36,6 @@ porelo_host_give_back_people: true
 # Whether the give-back check also holds every admitted person's unattended starts before its last answer: down asks
 # it, since a person it keeps, a host admin among them, must start nothing while the host goes down; up releases it.
 porelo_host_give_back_hold: false
+# Whether Porelo is taken off a server that is kept, and whose accounts go then; the root entry alone sets both.
+porelo_host_taking_off: false
+porelo_host_accounts: []

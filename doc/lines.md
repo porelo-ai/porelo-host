@@ -37,8 +37,9 @@ Its start adds the fields, read as written, without templating:
 | `seconds` | a non-negative integer, never a boolean | it is left out |
 | `part` | a string: `setup`, or the feature the step belongs to | it is left out |
 
-A task without its own block, including a role's inner task, keeps its usual line. A reader tells a step from an inner
-task by `text` being there; inner tasks belong to the step before them.
+A step under a false `when` is not announced: its `started` line carries none of the three. A task without its own
+block, including a role's inner task, keeps its usual line. A reader tells a step from an inner task by `text` being
+there; inner tasks belong to the step before them.
 
 A step that only includes a role ends for Ansible before the role's tasks run, so its own `ok` line is not its end. A
 line of its own says it, when the next step starts or the playbook ends:

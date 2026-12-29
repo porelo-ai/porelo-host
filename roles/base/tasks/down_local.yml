@@ -1,5 +1,6 @@
 ---
-# A local installation's person out of the group, and the groups it made gone, by its own records and nothing else. The
+# The recorded people out of the group, and the groups Porelo made gone, by its own records and nothing else. A taking
+# off names in base_down_groups which groups go, since one somebody else is in stays, and holds the record's lock. The
 # packages it added go after Ansible has ended, by the root entry.
 - name: down_local | Read the lines porelo-host recorded
   ansible.builtin.command:
@@ -14,7 +15,8 @@
       {{ __base_down_lines | selectattr('kind', 'equalto', 'member') | selectattr('group', 'equalto', 'porelo-people')
          | map(attribute='account') | list }}
     __base_down_groups: >-
-      {{ __base_down_lines | selectattr('kind', 'equalto', 'group') | map(attribute='name') | list }}
+      {{ __base_down_lines | selectattr('kind', 'equalto', 'group') | map(attribute='name')
+         | select('in', base_down_groups | default(__base_down_lines | map(attribute='name', default=''))) | list }}
   vars:
     __base_down_lines: "{{ __base_down_recorded.stdout | from_json }}"
 
@@ -46,15 +48,19 @@
 
 - name: down_local | Forget the people who are out of the group
   ansible.builtin.command:
-    argv: "{{ __base_down_forget + ['member'] + (['porelo-people'] | product(__base_down_members) | flatten) }}"
+    argv: >-
+      {{ ['/usr/bin/python3', '-I', role_path ~ '/files/porelo-host-added'] + __base_down_held + ['remove', 'member']
+         + (['porelo-people'] | product(__base_down_members) | flatten) }}
   changed_when: true
   when: __base_down_members | length > 0
-  vars: &down_forget
-    __base_down_forget: [/usr/bin/python3, -I, "{{ role_path }}/files/porelo-host-added", remove]
+  vars: &down_held
+    __base_down_held: "{{ ['--held'] if porelo_host_taking_off | default(false) | bool else [] }}"
 
 - name: down_local | Forget the groups that are gone
   ansible.builtin.command:
-    argv: "{{ __base_down_forget + ['group'] + __base_down_groups }}"
+    argv: >-
+      {{ ['/usr/bin/python3', '-I', role_path ~ '/files/porelo-host-added'] + __base_down_held + ['remove', 'group']
+         + __base_down_groups }}
   changed_when: true
   when: __base_down_groups | length > 0
-  vars: *down_forget
+  vars: *down_held

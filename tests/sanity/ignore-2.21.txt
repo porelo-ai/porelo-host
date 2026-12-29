@@ -21,6 +21,7 @@ roles/measure/files/porelo_host_measure/developers.py pylint:disallowed-name # _
 roles/measure/files/porelo_host_measure/machine.py pylint:disallowed-name # _ names a thrown-away value
 roles/measure/files/porelo_host_measure/readings.py pylint:disallowed-name # _ names a thrown-away value
 roles/measure/files/porelo_host_measure/report.py pylint:unidiomatic-typecheck # a bool is an int to isinstance, and a reading's number must not be one
+roles/porelo/files/porelo-host-people shebang # run by python3 by name; never from its own path
 roles/porelo/files/porelo-host-setup shebang # run by python3 by name; never from its own path
 tests/unit/plugins/callback/test_lines.py pylint:disallowed-name # _ names a thrown-away value
 tests/unit/roles/test_down_people.py pylint:disallowed-name # _ names a thrown-away value

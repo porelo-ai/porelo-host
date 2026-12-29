@@ -142,7 +142,9 @@ def build(source, output):
         )
         catalogue = stage / "usr/share/porelo-host/steps.json"
         catalogue.write_text(
-            json.dumps({name: steps(collection / f"playbooks/{name}.yml") for name in ("up", "remove")}, indent=2)
+            json.dumps(
+                {name: steps(collection / f"playbooks/{name}.yml") for name in ("up", "remove", "down")}, indent=2
+            )
             + "\n",
             encoding="utf-8",
         )

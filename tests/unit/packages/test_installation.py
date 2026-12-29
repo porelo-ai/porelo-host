@@ -188,7 +188,7 @@ def catalogue():
     loader = importlib.machinery.SourceFileLoader("build_collection_deb", str(BUILD))
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
     loader.exec_module(module)
-    return {name: module.steps(REPO / f"playbooks/{name}.yml") for name in ("up", "remove")}
+    return {name: module.steps(REPO / f"playbooks/{name}.yml") for name in ("up", "remove", "down")}
 
 
 def playbook(machine, body="    say(state='ok', play='Probe', task='echo marker', msg='')"):
@@ -429,6 +429,8 @@ def test_environment_cwd_and_stdin_are_fixed(entry, machine, monkeypatch):
     assert child["env"]["ANSIBLE_STDOUT_CALLBACK"] == "porelo.host.lines"
     assert child["env"]["ANSIBLE_COLLECTIONS_PATH"] == str(machine / "usr/share/porelo-host/collection")
     assert child["env"]["ANSIBLE_CONFIG"] != "/tmp/echo-marker"
+    # What Python would compile beside the plugins no package manager knows: it would outlive the package.
+    assert child["env"]["PYTHONDONTWRITEBYTECODE"] == "1"
     for key in ("PYTHONPATH", "LD_PRELOAD", "PORELO_HOST_PLAN_ONLY", "PORELO_HOST_LINES_FILE"):
         assert key not in child["env"]
 

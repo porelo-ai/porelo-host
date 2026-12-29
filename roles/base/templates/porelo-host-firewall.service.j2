@@ -11,7 +11,7 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/sbin/nft --file /etc/porelo-host/firewall.nft
+ExecStart=/usr/sbin/nft --file /etc/porelo-host-firewall.nft
 ExecStop=/usr/sbin/nft delete table inet porelo_host
 
 [Install]

@@ -60,8 +60,20 @@
   failed_when: __forge_down_accounts.rc not in [0, 2]
   check_mode: false
 
-# Each account's part: its units and containers stopped, its volumes and files removed, its linger ended; the shell
-# says whether it changed anything, and nothing secret passes through it.
+- name: down | Say whether each account goes with everything in it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account_whose
+  vars:
+    base_service_account: "{{ __forge_leaving_account.item }}"
+  loop: "{{ __forge_down_accounts.results | selectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    loop_var: __forge_leaving_account
+    label: "{{ __forge_leaving_account.item }}"
+
+# Each account's part: its units and containers stopped, its volumes and files removed, its linger ended. In an
+# account that stays, only what carries the forge's own names goes. The shell says whether it changed anything, and
+# nothing secret passes through it.
 - name: down | Take each account's part of the forge off the host
   ansible.builtin.shell:
     cmd: |
@@ -72,22 +84,28 @@
       home=$(getent passwd "$account" | cut -d: -f6)
       as() { runuser -u "$account" -- env XDG_RUNTIME_DIR=/run/user/$uid \
                  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"; }
+      ours={{ __base_service_accounts_ours[item.item] | ternary('yes', '') }}
       changed=
       if [ -d /run/user/$uid ]; then
           as systemctl --user stop forgejo.service forgejo-runner.service forgejo-runner-proxy.service \
-              podman.socket 2>/dev/null || true
-          if [ -n "$(as podman ps -aq)" ]; then as podman rm --all --force > /dev/null; changed=yes; fi
+              ${ours:+podman.socket} 2>/dev/null || true
+          if [ -n "$ours" ] && [ -n "$(as podman ps -aq)" ]; then
+              as podman rm --all --force > /dev/null
+              changed=yes
+          fi
           for volume in forgejo-data forgejo-config; do
               if as podman volume exists "$volume"; then as podman volume rm "$volume" > /dev/null; changed=yes; fi
           done
       fi
       for path in "$home/.config/containers/systemd/forgejo.container" \
-          "$home/.config/containers/systemd/forgejo-runner.container" "$home/.config/porelo-forge" "$home/runner" \
-          "$home/.config/containers/systemd/forgejo-runner-proxy.container" "$home/tls"; do
+          "$home/.config/containers/systemd/forgejo-runner.container" "$home/.config/porelo-forge" \
+          "$home/.config/containers/systemd/forgejo-runner-proxy.container" ${ours:+"$home/runner" "$home/tls"}; do
           if [ -e "$path" ]; then rm -rf "$path"; changed=yes; fi
       done
-      if [ -e "/var/lib/systemd/linger/$account" ]; then loginctl disable-linger "$account"; changed=yes; fi
-      loginctl terminate-user "$account" 2>/dev/null || true
+      if [ -n "$ours" ]; then
+          if [ -e "/var/lib/systemd/linger/$account" ]; then loginctl disable-linger "$account"; changed=yes; fi
+          loginctl terminate-user "$account" 2>/dev/null || true
+      fi
       echo "${changed:-unchanged}"
     executable: /bin/bash
   loop: "{{ __forge_down_accounts.results | selectattr('rc', 'equalto', 0) | list }}"
@@ -109,13 +127,15 @@
 
 # A host given back keeps no account of the forge, so a later up on the same machine starts from none.
 - name: down | Remove the forge's accounts and their homes
-  ansible.builtin.user:
-    name: "{{ item.item }}"
-    state: absent
-    remove: true
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account_down
+  vars:
+    base_service_account: "{{ __forge_gone_account.item }}"
   loop: "{{ __forge_down_accounts.results | selectattr('rc', 'equalto', 0) | list }}"
   loop_control:
-    label: "{{ item.item }}"
+    loop_var: __forge_gone_account
+    label: "{{ __forge_gone_account.item }}"
 
 - name: down | Remove the forge's settings and agents' token directory
   ansible.builtin.file:

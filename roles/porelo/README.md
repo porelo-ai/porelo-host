@@ -155,6 +155,8 @@ Ubuntu 26.04, run as root on the host itself (`-c local`).
 | `porelo_account` | required (account entry points only) | The account Porelo's tasks run as when an account entry point is called directly. |
 | `porelo_machine_file` | `/etc/porelo-host/setup/machine.yml` | The machine file read by `project` and `down` when called directly. |
 | `porelo_host_give_back_people` | `true` | Whether `give_back_check` also refuses while a person holds a membership. |
+| `porelo_host_taking_off` | `false` | Whether Porelo is taken off a server that is kept; the root entry alone sets it. |
+| `porelo_host_accounts` | `[]` | The recorded people whose accounts go then; anybody else recorded stops the run. |
 | `porelo_host_give_back_hold` | `false` | Whether `give_back_check` holds every admitted person's starts and stops their running tasks; `down` sets it. |
 
 ## Example

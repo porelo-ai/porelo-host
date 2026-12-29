@@ -404,8 +404,8 @@
           systemctl is-enabled porelo-host-firewall.service
           systemctl is-active porelo-host-firewall.service
           nft list table inet porelo_host | grep -c 'tcp dport 22 accept'
-          test -f /etc/porelo-host/firewall.nft
-          nft --check --file /etc/porelo-host/firewall.nft
+          test -f /etc/porelo-host-firewall.nft
+          nft --check --file /etc/porelo-host-firewall.nft
         executable: /bin/bash
       register: side_effect_firewall
       changed_when: false
@@ -428,7 +428,7 @@
       ansible.builtin.shell:
         cmd: >-
           systemctl disable --now porelo-host-firewall.service &&
-          rm /etc/systemd/system/porelo-host-firewall.service /etc/porelo-host/firewall.nft
+          rm /etc/systemd/system/porelo-host-firewall.service /etc/porelo-host-firewall.nft
         executable: /bin/bash
       changed_when: true
 

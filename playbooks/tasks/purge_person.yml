@@ -1,0 +1,14 @@
+---
+# One person's account off the server. A file of its own, since a loop over the command would go on past one refused.
+- name: Purge a person whose account Porelo made
+  ansible.builtin.command:
+    argv:
+      - env
+      - -i
+      - 'PATH=/usr/sbin:/usr/bin:/sbin:/bin'
+      - "{{ __porelo_host_program | default('/usr/sbin/porelo-host') }}"
+      - person
+      - purge
+      - "{{ __porelo_host_purging }}"
+      - --server-taken-off
+  changed_when: true

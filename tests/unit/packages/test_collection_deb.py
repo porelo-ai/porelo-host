@@ -31,7 +31,7 @@ def archive(tmp_path, extra=None):
     files.update(
         {
             f"playbooks/{name}.yml": (BUILD.parent.parent / f"playbooks/{name}.yml").read_text()
-            for name in ("up", "remove")
+            for name in ("up", "remove", "down")
         }
     )
     files.update(extra or {})

@@ -110,6 +110,16 @@ What `up` refuses or notes:
 5. **The firewall stays on**, so that a machine kept after `down` does not expose the next service unasked; `down`
    ends by saying so, with the command that takes it off.
 
+**When Porelo is taken off a server that is kept**, [the root entry](installation.md#taking-porelo-off) runs `down` with
+`porelo_host_taking_off` and the accounts its answer named, `porelo_host_accounts`:
+
+- After the second check each of these people is purged, before any feature, since the purge deletes their identities in
+  the forge and the homeserver. Somebody recorded whom the answer did not name stops the run.
+- `/var/lib/porelo-host/taking-off` then marks that every check has passed, so a run that broke off after the forge was
+  gone is not asked for its projects' work again. The next `up` takes the mark away.
+- No follow is run before: it would admit people and purge others while Porelo goes. The answer blocks on everybody who
+  is not locked yet, and the timer's own follow locks them.
+
 Every step takes down only what is there, so `down` after a failed `up` works too. A `down` that fails after its
 hold leaves the hold standing, and with it every follow refused, until the next `up`, whose person step releases it
 with `porelo-host starts release` first, before the follow timer starts and before `porelo-host org follow`; the same
@@ -182,6 +192,9 @@ names another person. Then the mark of a complete set-up, the recorded logins in
 the forge-token sudo rule and the kept settings go. Last, once Ansible has ended, the entry takes out the recorded
 packages nothing else needs, as apt's simulated autoremove names them, and the record itself; it stops when apt would
 change any other package. A package that one of the person's needs meanwhile stays.
+
+**When Porelo is taken off**, the same removal runs with the set-up, but the packages the entry itself runs on stay for
+Porelo's setup script ([Taking Porelo off](installation.md#taking-porelo-off)).
 
 **Inside WSL**, WSL writes `/etc/hosts` anew at each start unless told otherwise, so the homeserver's name `up` adds
 there may not survive a restart of the distribution.

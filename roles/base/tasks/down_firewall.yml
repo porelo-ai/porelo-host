@@ -25,5 +25,5 @@
       and {{ (__base_firewall_enabled.stdout | default('') | trim) or 'unknown' }}. While active it accepts only ssh on
       the public addresses, and while enabled it comes back after a reboot. To take it off:
       systemctl disable --now porelo-host-firewall.service &&
-      rm /etc/systemd/system/porelo-host-firewall.service /etc/porelo-host/firewall.nft
+      rm /etc/systemd/system/porelo-host-firewall.service /etc/porelo-host-firewall.nft
   tags: [porelo_host_note]

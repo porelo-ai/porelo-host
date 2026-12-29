@@ -31,9 +31,9 @@
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_firewall.yml"
   when: __base_firewall_unit.stat.exists
 
-- name: down | Take a local installation back to the minimal one
+- name: down | Take a machine that is kept back to what it was
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/down_local.yml"
-  when: porelo_host_installation == 'local'
+  when: porelo_host_installation == 'local' or porelo_host_taking_off | default(false) | bool
 
 # The file alone, and its folder only when nothing else lies there: a drop-in of the admin's own stays.
 - name: down | Take the bounds of the people, the system and the units the host program started away

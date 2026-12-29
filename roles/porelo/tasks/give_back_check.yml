@@ -13,6 +13,28 @@
     - name: give_back_check | Stop while any person still holds a membership on the host
       ansible.builtin.include_tasks: people.yml
       when: porelo_host_give_back_people | bool
+
+    # The answer named whose account goes. Somebody a follow admitted since was never named, and stops the run.
+    - name: give_back_check | Read everybody the host has recorded, for a taking off
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, -I, "{{ role_path }}/files/porelo-host-people", --all, "{{ __porelo_people_dir }}"]
+      register: __porelo_people_everybody
+      changed_when: false
+      check_mode: false
+      when: porelo_host_taking_off | default(false) | bool
+
+    - name: give_back_check | Stop on a person the taking off did not name
+      ansible.builtin.assert:
+        that: __porelo_people_unnamed | length == 0
+        fail_msg: >-
+          the taking off did not name these people, whom the host has recorded:
+          {{ __porelo_people_unnamed | join(', ') }}
+        quiet: true
+      vars:
+        __porelo_people_unnamed: >-
+          {{ __porelo_people_everybody.stdout | from_json | map(attribute='account')
+             | difference(porelo_host_accounts | default([])) }}
+      when: porelo_host_taking_off | default(false) | bool
   rescue:
     - name: give_back_check | Keep the refusal without changing the host
       ansible.builtin.fail:

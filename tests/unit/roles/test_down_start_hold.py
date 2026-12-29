@@ -44,7 +44,7 @@ def calls(tmp_path):
     return log.read_text().splitlines() if log.exists() else []
 
 
-def run_down(tmp_path, people, program):
+def run_down(tmp_path, people, program, **given):
     inventory = tmp_path / "inventory.yml"
     inventory.write_text(
         "all:\n  hosts:\n    localhost:\n  vars:\n    porelo_host_inventory_version: 3\n    porelo_host_installation: host\n"
@@ -59,7 +59,7 @@ def run_down(tmp_path, people, program):
             str(inventory),
             "porelo.host.down",
             "-e",
-            json.dumps({"__porelo_people_dir": str(people), "__porelo_host_program": str(program)}),
+            json.dumps({"__porelo_people_dir": str(people), "__porelo_host_program": str(program), **given}),
         ],
         env=dict(os.environ, ANSIBLE_STDOUT_CALLBACK="porelo.host.lines", ANSIBLE_NOCOLOR="1"),
         capture_output=True,
@@ -96,7 +96,7 @@ def test_the_organizations_keys_go_after_every_feature(tmp_path):
     code, started, output = run_down(tmp_path, people, program)
     assert code == 0, output
     features = [i for i, task in enumerate(started) if task.startswith("Read whether a feature is installed")]
-    keys = [i for i, task in enumerate(started) if "Remove the follow's units, the organization's keys" in task]
+    keys = [i for i, task in enumerate(started) if "Remove both timers' units, the organization's keys" in task]
     assert len(features) == 8 and len(keys) == 1, f"four locks taken, four features taken out, one removal: {started}"
     assert features[-1] < keys[0], f"the keys must outlive the features: {started}"
 
@@ -122,6 +122,36 @@ def test_a_refusal_after_the_hold_releases_it_and_stops_down(tmp_path):
     assert "erin (alpha developer)" in output, output
     assert calls(tmp_path) == ["starts hold", "starts release"], output
     assert not any(task.startswith(ROLE_DOWNS) for task in started), f"nothing may be taken down: {started}"
+
+
+def test_a_taking_off_stops_on_a_person_it_never_named(tmp_path):
+    """Prevent the account of somebody a follow admitted since the answer from staying behind or going unnamed."""
+    people, program = host(tmp_path, {"alice": HOST_ADMIN})
+    (tmp_path / "ADMIT").write_text(HOST_ADMIN)
+    code, started, output = run_down(
+        tmp_path, people, program, porelo_host_taking_off=True, porelo_host_accounts=["alice"]
+    )
+    assert code != 0 and "did not name these people" in output and "erin" in output, output
+    assert calls(tmp_path) == ["starts hold", "starts release"], output
+    assert not any(task.startswith(ROLE_DOWNS) for task in started), f"nothing may be taken down: {started}"
+
+
+def test_the_homeservers_lock_waits_for_the_people_to_be_purged(tmp_path):
+    """Prevent the Matrix adapter from refusing to expel a person because the run already takes the feature out."""
+    people, program = host(tmp_path, {"alice": HOST_ADMIN})
+    code, started, output = run_down(
+        tmp_path,
+        people,
+        program,
+        porelo_host_taking_off=True,
+        porelo_host_accounts=["alice"],
+        __base_feature_root=str(tmp_path),
+    )
+    purge = started.index("Purge a person whose account Porelo made")
+    locks = [i for i, task in enumerate(started) if task.startswith("Read whether a feature is installed")]
+    assert "person purge alice --server-taken-off" in calls(tmp_path), output
+    # Three locks before the people, the homeserver's after them; what follows is the removal.
+    assert [i < purge for i in locks[:4]] == [True, True, True, False], started
 
 
 def test_a_failed_release_after_a_refusal_is_said_beside_the_refusal(tmp_path):

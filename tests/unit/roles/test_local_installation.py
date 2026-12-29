@@ -252,3 +252,14 @@ def test_the_host_plan_names_the_host_card_and_no_group_step():
     steps = {step["task"] for step in plan("host")["steps"]}
     assert "Write and print what the host's card needs of the host" in steps
     assert "Put the person into the group porelo-people" not in steps
+
+
+def test_every_kind_of_set_up_makes_the_folder_its_mark_goes_into():
+    """Prevent up from failing on a server without an organization that no root entry prepared: a window runs the
+    playbook itself, and the folder was made for an organization's server alone."""
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    made = [task for task in tasks if task.get("ansible.builtin.file", {}).get("path") == "/var/lib/porelo-host"]
+    assert len(made) == 1 and "when" not in made[0], made
+    steps = [task["name"] for task in yaml.safe_load((ROOT / "playbooks/up.yml").read_text())[0]["tasks"]]
+    mark = steps.index("Record that the local installation's set-up is complete")
+    assert steps.index("Install Porelo's pinned programs") < mark, steps

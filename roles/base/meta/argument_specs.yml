@@ -164,6 +164,11 @@ argument_specs:
     options: {}
   kvm_down:
     short_description: Stop libvirt and keep it off at boot, as KVM's removal does; its packages stay.
+    options:
+      base_down_networks:
+        type: bool
+        default: false
+        description: Whether libvirt's networks end first, since the caller takes its packages out afterwards.
   added_check:
     short_description: Read the record of what Porelo added, and forget what is not there.
     options: {}
@@ -210,6 +215,16 @@ argument_specs:
         type: str
         default: ""
         description: The person's public ssh key, as up added it.
+      porelo_host_taking_off:
+        type: bool
+        default: false
+        description: >-
+          Whether Porelo is taken off a server that is kept: a host's group and its members go too, and the caller holds
+          the record's lock.
+      base_down_groups:
+        type: list
+        elements: str
+        description: The recorded groups that go; unset, every one of them.
   ssh:
     short_description: Seed host admin access and restrict SSH forwarding.
     options:

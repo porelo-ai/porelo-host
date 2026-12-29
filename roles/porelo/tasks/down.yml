@@ -7,20 +7,24 @@
     state: absent
 
 # What the follow holds, taken off the host before it is given back.
-- name: down | Stop the host's follow of its organization
+- name: down | Stop the host's follow of its organization and the daily token sweep
   ansible.builtin.systemd_service:
-    name: porelo-host-follow.timer
+    name: "{{ item }}"
     state: stopped
     enabled: false
+  loop: [porelo-host-follow.timer, porelo-host-task-sweep.timer]
   failed_when: false
 
-- name: down | Remove the follow's units, the organization's keys and what the fetch kept
+- name: down | Remove both timers' units, the organization's keys and what the fetch kept
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
     - /etc/systemd/system/porelo-host-follow.timer
     - /etc/systemd/system/porelo-host-follow.service
+    - /etc/systemd/system/porelo-host-task-sweep.timer
+    - /etc/systemd/system/porelo-host-task-sweep.service
+    - /var/lib/systemd/timers/stamp-porelo-host-task-sweep.timer
     - /etc/porelo-host/organization
     - /etc/porelo-host/signers
     - /var/lib/porelo-host-org-fetch
@@ -51,7 +55,7 @@
     path: /etc/porelo-host/waiting-banner
     state: absent
 
-- name: down | Forget the follow's units
+- name: down | Forget both timers' units
   ansible.builtin.systemd_service:
     daemon_reload: true
   when: __porelo_follow_removed.results | selectattr('changed') | list | length > 0

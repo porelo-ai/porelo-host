@@ -15,7 +15,7 @@ def test_down_holds_only_its_input_checks_and_role_calls():
         if "ansible.builtin.assert" not in task
         and "ansible.builtin.include_role" not in task
         and task.get("ansible.builtin.include_tasks")
-        not in ("tasks/limits.yml", "tasks/remove_feature.yml", "tasks/local_owner.yml")
+        not in ("tasks/limits.yml", "tasks/remove_feature.yml", "tasks/local_owner.yml", "tasks/taking_off.yml")
         and task.get("ansible.builtin.import_tasks") != "tasks/installation.yml"
     ]
     assert others == [], f"down.yml runs work of its own: {others}"

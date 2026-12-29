@@ -1,5 +1,12 @@
 ---
 # As the forge's accounts: subordinate ids, which useradd gives an account that is not a system one, and linger.
+- name: account | Mark the telemetry account when this run makes it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account
+  vars:
+    base_service_account: "{{ telemetry_account }}"
+
 - name: account | Make the telemetry account
   ansible.builtin.user:
     name: "{{ telemetry_account }}"

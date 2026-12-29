@@ -3,6 +3,24 @@
 - name: kvm_down | Load the variables of this system
   ansible.builtin.include_tasks: "{{ role_path }}/tasks/vars.yml"
 
+# Its networks run on without it, each with a dnsmasq and a bridge: they end while libvirt can still be asked, where its
+# packages go too. A run that broke off after libvirt was stopped has ended them already.
+- name: kvm_down | End libvirt's networks, which would outlive its packages
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      systemctl --quiet is-active libvirtd.socket || exit 0
+      active=$(virsh -c qemu:///system net-list --name)
+      for network in $active; do
+          virsh -c qemu:///system net-destroy "$network"
+      done
+    executable: /bin/bash
+  environment:
+    LC_ALL: C
+  register: __base_kvm_networks
+  changed_when: "'destroyed' in __base_kvm_networks.stdout"
+  when: base_down_networks | default(false)
+
 - name: kvm_down | Stop libvirt and keep it off at boot
   ansible.builtin.systemd_service:
     name: "{{ __base_libvirt_service }}"

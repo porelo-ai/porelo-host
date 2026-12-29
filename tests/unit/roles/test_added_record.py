@@ -43,7 +43,7 @@ def test_each_kind_is_written_in_the_contracts_form(root):
     assert run(root, "add", "package", "jq", "libstdc++6").stdout == "2\n"
     assert run(root, "add", "group", "porelo-people").stdout == "1\n"
     assert run(root, "add", "member", "porelo-people", "anna").stdout == "1\n"
-    firewall = ("/etc/porelo-host/firewall.nft", "porelo-host-firewall.service")
+    firewall = ("/etc/porelo-host-firewall.nft", "porelo-host-firewall.service")
     assert run(root, "add", "firewall", *firewall).stdout == "1\n"
     assert (
         run(root, "add", "ssh", "/etc/ssh/sshd_config.d/10-porelo-host.conf", "yes", "prohibit-password").stdout
@@ -54,7 +54,7 @@ def test_each_kind_is_written_in_the_contracts_form(root):
         '{"v":1,"by":"porelo-host","kind":"package","name":"libstdc++6"}',
         '{"v":1,"by":"porelo-host","kind":"group","name":"porelo-people"}',
         '{"v":1,"by":"porelo-host","kind":"member","group":"porelo-people","account":"anna"}',
-        '{"v":1,"by":"porelo-host","kind":"firewall","path":"/etc/porelo-host/firewall.nft",'
+        '{"v":1,"by":"porelo-host","kind":"firewall","path":"/etc/porelo-host-firewall.nft",'
         '"unit":"porelo-host-firewall.service"}',
         '{"v":1,"by":"porelo-host","kind":"ssh","path":"/etc/ssh/sshd_config.d/10-porelo-host.conf",'
         '"passwords":"yes","root":"prohibit-password"}',
@@ -88,7 +88,7 @@ def test_forgetting_takes_out_exactly_the_own_lines_whose_thing_is_not_there(roo
     run(root, "add", "package", "jq", "xorriso", "passt", "virtinst")
     run(root, "add", "group", "porelo-people", "other")
     run(root, "add", "member", "porelo-people", "anna", "porelo-people", "carla", "other", "anna")
-    run(root, "add", "firewall", "/etc/porelo-host/firewall.nft", "porelo-host-firewall.service")
+    run(root, "add", "firewall", "/etc/porelo-host-firewall.nft", "porelo-host-firewall.service")
     done = run(root, "forget")
     assert (done.returncode, done.stdout) == (0, "6\n"), done.stderr
     left = [json.loads(line) for line in record(root).read_text().splitlines()]

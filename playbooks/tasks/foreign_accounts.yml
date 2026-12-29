@@ -1,0 +1,59 @@
+---
+# The way back removes the services' accounts with their homes, so an account of such a name that is not up's own stops
+# up before it is used. A feature's record is written before its accounts are made: with one, they are up's.
+# A server set up before there were such records has none, and nobody can say who made its accounts: up goes on there,
+# and the taking off leaves them. The forge's or the homeserver's own gate shows such a server, and so do settings
+# without the features' folder.
+- name: Read which of the services' accounts stand
+  ansible.builtin.command:
+    argv: [getent, passwd, "{{ item.account }}"]
+  loop: "{{ __porelo_host_service_accounts | selectattr('feature', 'in', __porelo_host_coming) | list }}"
+  loop_control:
+    label: "{{ item.account }}"
+  register: __porelo_host_service_accounts_read
+  changed_when: false
+  failed_when: __porelo_host_service_accounts_read.rc not in [0, 2]
+  check_mode: false
+  vars:
+    # The telemetry is no feature somebody names: it comes with a host's set-up.
+    __porelo_host_coming: >-
+      {{ __porelo_host_changing
+         + (['telemetry'] if porelo_host_installation == 'host' and __porelo_host_set_up else []) }}
+
+- name: Read what is recorded of the features, and what stands of an installation without records
+  ansible.builtin.stat:
+    path: "{{ __base_feature_root | default('') }}/{{ item }}"
+  loop:
+    - etc/porelo-host
+    - etc/porelo-host/features
+    - etc/porelo-host/features/forge.json
+    - etc/porelo-host/features/matrix.json
+    - etc/systemd/system/porelo-forge-git.socket
+    - etc/systemd/system/porelo-matrix-gate.socket
+    - etc/porelo-host/host.yml
+    - var/lib/porelo-host/accounts/porelo-telemetry
+  register: __porelo_host_service_signs
+
+- name: Stop on an account of a service's name that Porelo did not make
+  ansible.builtin.assert:
+    that: __porelo_host_foreign_accounts | length == 0
+    fail_msg: >-
+      these accounts stand on this machine and are not Porelo's: {{ __porelo_host_foreign_accounts | join(', ') }};
+      Porelo would use them for its services and remove them with their homes later. Rename or remove them first
+    quiet: true
+  vars:
+    __porelo_host_there: >-
+      {{ __porelo_host_service_signs.results | selectattr('stat.exists') | map(attribute='item') | list }}
+    __porelo_host_older: >-
+      {{ 'etc/porelo-host' in __porelo_host_there and 'etc/porelo-host/features' not in __porelo_host_there }}
+    __porelo_host_known: >-
+      {{ (['forge'] if ['etc/porelo-host/features/forge.json', 'etc/systemd/system/porelo-forge-git.socket']
+                       | intersect(__porelo_host_there) else [])
+         + (['matrix'] if ['etc/porelo-host/features/matrix.json', 'etc/systemd/system/porelo-matrix-gate.socket']
+                          | intersect(__porelo_host_there) else [])
+         + (['telemetry'] if ['etc/porelo-host/host.yml', 'var/lib/porelo-host/accounts/porelo-telemetry']
+                             | intersect(__porelo_host_there) else []) }}
+    __porelo_host_foreign_accounts: >-
+      {{ [] if __porelo_host_older | bool else
+         __porelo_host_service_accounts_read.results | selectattr('rc', 'equalto', 0)
+         | rejectattr('item.feature', 'in', __porelo_host_known) | map(attribute='item.account') | list }}

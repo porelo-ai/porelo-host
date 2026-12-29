@@ -1,0 +1,8 @@
+---
+- name: Look for services' accounts that are not Porelo's
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Check the accounts
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/foreign_accounts.yml

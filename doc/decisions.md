@@ -19,6 +19,7 @@ says why.
 | The changelog | `CHANGELOG.md`, Keep a Changelog, as in every Porelo repository; no `antsibull-changelog`. | [Why](#the-changelog) |
 | An agent is installed from Porelo's catalogue as it is | Every package named as kind `agent` is installed; the catalogue reads every apt source on the host. | [Why](#an-agent-is-installed-from-porelos-catalogue-as-it-is) |
 | Porelo's setup script | `up` runs it for the package key, the source and podman's parts; the collection carries it by one pin, and no host downloads it. | [Why](#porelos-setup-script) |
+| Taking Porelo off a server | Accounts go through Porelo's own purge, before any feature; the firewall and SSH only by their own word, SSH only where nobody is locked out. | [Why](#taking-porelo-off-a-server) |
 | The forge's accounts | Forgejo and its runner run as `porelo-forge` and `porelo-runner`, never as Porelo's account. | [Why](#the-forges-accounts) |
 | Whether the forge runs | A host setting, `forge` in `porelo_host_features`, written by the interface beside the account; Porelo changes nothing for it. | [Why](#whether-the-forge-runs) |
 | How a job publishes to the registry | With the account `porelo-publisher-<project>`'s package token, an organization Actions secret, on every branch. | [Why](#how-a-job-publishes-to-the-registry) |
@@ -154,6 +155,27 @@ one way on every machine, and one record, `/var/lib/porelo/added.jsonl`, names w
 - **What stays in `up`** is what the script has no choice for: named versions and raising to the newest, porelo and the
   forges' adapters in one call that lets no package go, handed-over packages, `porelo-host`, the planner, the agents, and
   the filter where the inventory lists it.
+
+## Taking Porelo off a server
+
+- **A person's account goes through `porelo-host person purge`, never through `userdel` here.** Porelo alone can say
+  whether commits wait in it, stop its tasks, clear its vault and delete its identities in the forge and the homeserver.
+  The purge needs both, so the accounts go before any feature.
+- **A host administrator's membership alone does not block.** An organization always has one, so it would keep every
+  server for ever, and the taking off is that person's own act. One function in the root entry,
+  `holds_the_server`, decides which membership holds a server.
+- **SSH may refuse to be undone.** Without the policy sshd reads each account's own `authorized_keys` in its SSH
+  folder again; a server whose accounts have no key there would be closed to everybody. The firewall stays unless asked
+  too, and with it port 22 must be the one sshd listens on.
+- **Root must be able to log in by key before anything changes**, since every other account with a key may go. A key
+  file that is only a link to one that goes is no such key, and `sshd`'s lists of users and groups are read as well.
+- **What the answer does not name is not taken.** On a new installation a service's account that Porelo did not make
+  stops `up`, so that the removal of a feature never deletes somebody else's home. On a server set up before there was a
+  record nobody can say who made these accounts: `up` goes on there as ever.
+- **A service's account goes only by its number.** `up` notes the number of each such account it made in
+  `/var/lib/porelo-host/accounts`. The taking off leaves an account without that note, or with another number, and names
+  it as `unrecorded`: somebody may have made it later under the same name. Of what is in it only the containers, volumes
+  and settings with the service's own names go.
 
 ## The forge's accounts
 

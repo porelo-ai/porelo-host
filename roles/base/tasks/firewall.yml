@@ -15,17 +15,10 @@
     fail_msg: "no default route, so no public interface to close: {{ __base_routes.results | map(attribute='stdout') }}"
     quiet: true
 
-- name: firewall | Make the directory the rules are kept in
-  ansible.builtin.file:
-    path: /etc/porelo-host
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
+# Beside /etc/porelo-host, not in it: a taking off that leaves the firewall leaves no folder of porelo-host's.
 - name: firewall | Read whether the rules stand
   ansible.builtin.stat:
-    path: /etc/porelo-host/firewall.nft
+    path: /etc/porelo-host-firewall.nft
   register: __base_firewall_rules
 
 - name: firewall | Record the firewall before it is made
@@ -36,7 +29,7 @@
       - "{{ role_path }}/files/porelo-host-added"
       - add
       - firewall
-      - /etc/porelo-host/firewall.nft
+      - /etc/porelo-host-firewall.nft
       - porelo-host-firewall.service
   register: __base_firewall_recorded
   changed_when: __base_firewall_recorded.stdout | trim != '0'
@@ -45,7 +38,7 @@
 - name: firewall | Write the rules
   ansible.builtin.template:
     src: "{{ role_path }}/templates/firewall.nft.j2"
-    dest: /etc/porelo-host/firewall.nft
+    dest: /etc/porelo-host-firewall.nft
     owner: root
     group: root
     mode: "0644"

@@ -89,6 +89,19 @@
     mode: "0644"
   when: "'forge' not in porelo_host_features | default([])"
 
+- name: organization | Record the host administrators' group before it is made
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_groups: [porelo-host-admins]
+
+# The first follow would make it; until then the record would name a group that is not there, and each up change it.
+- name: organization | Make the host administrators' group
+  ansible.builtin.group:
+    name: porelo-host-admins
+    system: true
+
 # A re-rented host brings the identity it had: the organization's and the repositories' read keys and its SSH host
 # keys, which the host program writes in its own form. The file goes to the program on standard input alone and is
 # removed after, so no key text becomes a variable, an output or a command line; the import's own output and refusal

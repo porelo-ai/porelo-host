@@ -62,6 +62,10 @@
         porelo_host_give_back_hold: true
       when: porelo_host_take_set_up | default(false) | bool
 
+    - name: Mark a taking off whose checks have passed
+      ansible.builtin.include_tasks: tasks/taking_off.yml
+      when: porelo_host_taking_off | default(false) | bool
+
     - name: Take the VM pool out
       ansible.builtin.include_tasks: tasks/remove_feature.yml
       vars:

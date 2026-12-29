@@ -78,5 +78,5 @@ def test_only_the_removal_from_a_host_lets_the_host_go_on():
     down = yaml.safe_load((ROOT / "roles/porelo/tasks/down.yml").read_text())
     names = [t["name"] for t in down]
     gone = next(i for i, t in enumerate(down) if "/etc/porelo-host/forge.conf" in str(t.get("ansible.builtin.file")))
-    assert gone > names.index("down | Forget the follow's units")
+    assert gone > names.index("down | Forget both timers' units")
     assert down[gone]["ansible.builtin.file"]["state"] == "absent"

@@ -38,7 +38,16 @@
     key: "{{ telemetry_account }}"
     fail_key: false
 
-# Rootless podman's containers and the user manager must exit before userdel removes the account and its home.
+- name: down | Say whether the account goes with everything in it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account_whose
+  vars:
+    base_service_account: "{{ telemetry_account }}"
+  when: ansible_facts['getent_passwd'][telemetry_account] is not none
+
+# Rootless podman's containers and the user manager must exit before userdel removes the account and its home. In an
+# account that stays, only the telemetry's own pod goes.
 - name: down | Stop the account's containers, linger and user manager
   ansible.builtin.shell:
     cmd: |
@@ -49,10 +58,12 @@
       [ "$uid" != 0 ]
       as() { runuser -u "$account" -- env XDG_RUNTIME_DIR=/run/user/$uid \
                  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"; }
+      ours={{ __base_service_accounts_ours[telemetry_account] | ternary('yes', '') }}
       if [ -S "/run/user/$uid/bus" ]; then
-          as systemctl --user stop porelo-telemetry-pod.service podman.socket 2>/dev/null || true
-          as podman pod rm --all --force > /dev/null
+          as systemctl --user stop porelo-telemetry-pod.service ${ours:+podman.socket} 2>/dev/null || true
+          [ -z "$ours" ] || as podman pod rm --all --force > /dev/null
       fi
+      [ -n "$ours" ] || exit 0
       if [ -e "/var/lib/systemd/linger/$account" ]; then loginctl disable-linger "$account"; fi
       systemctl stop "user@$uid.service" 2>/dev/null || true
       loginctl terminate-user "$account" 2>/dev/null || true
@@ -73,13 +84,15 @@
   when: ansible_facts['getent_passwd'][telemetry_account] is not none
 
 - name: down | Remove the account and its home
-  ansible.builtin.user:
-    name: "{{ telemetry_account }}"
-    state: absent
-    remove: true
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account_down
+  vars:
+    base_service_account: "{{ telemetry_account }}"
   when: ansible_facts['getent_passwd'][telemetry_account] is not none
 
 - name: down | Remove any leftover linger file of the account
   ansible.builtin.file:
     path: "/var/lib/systemd/linger/{{ telemetry_account }}"
     state: absent
+  when: (__base_service_accounts_ours | default({}))[telemetry_account] | default(true)

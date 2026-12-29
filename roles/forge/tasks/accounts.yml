@@ -1,6 +1,16 @@
 ---
 # Accounts of their own with what rootless podman and user services need: subordinate ids, which useradd gives an
 # account that is not a system one, and the linger that keeps their services up without a login.
+- name: accounts | Mark which of the accounts this run makes
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account
+  vars:
+    base_service_account: "{{ __forge_marked_account }}"
+  loop: ["{{ forge_account }}", "{{ forge_runner_account }}"]
+  loop_control:
+    loop_var: __forge_marked_account
+
 - name: accounts | Make the forge's and the runner's accounts
   ansible.builtin.user:
     name: "{{ item }}"

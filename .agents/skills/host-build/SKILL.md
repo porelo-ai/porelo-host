@@ -21,9 +21,9 @@ description: porelo-host's programs and build: the files that are not Java, the 
   never installed on a host; `roles/vm_pool/files/porelo-pool-give-back`, shell, since it runs inside a pool VM;
   `roles/forge/templates/porelo-forge-pre-receive.j2`, shell, since it is the pre-receive hook inside Forgejo's container,
   a template only for its wait on the push judge;
-  `roles/base/files/porelo-host-added` and `roles/porelo/files/porelo-host-setup`, Python's standard library, run by
-  `python3 -I` from the collection's own folder, since they keep the record of what was added and start Porelo's setup
-  script before any Java is on the machine; `roles/porelo/files/porelo-setup.sh`, Porelo's own shell script, fetched by
+  `roles/base/files/porelo-host-added`, `roles/porelo/files/porelo-host-setup` and `roles/porelo/files/porelo-host-people`,
+  Python's standard library, run by `python3 -I` from the collection's own folder, since they keep the record of what was
+  added, start Porelo's setup script and read the people's records where no Java is on the machine, or no longer; `roles/porelo/files/porelo-setup.sh`, Porelo's own shell script, fetched by
   its pin through `build/fetch-setup.sh` and ignored by Git;
   `roles/check/files/porelo-host-check`, Python's standard library, since it runs on a machine before anything is installed;
   `roles/measure/files/porelo-host-measure`, one entry file with its modules in `roles/measure/files/porelo_host_measure/`,

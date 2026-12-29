@@ -13,6 +13,7 @@ description:
     a task's; a meta task writes none, since Ansible ends it with no result.
   - A task's own C(vars.porelo_host_step) adds its string C(text) and non-negative integer C(seconds) to C(started),
     as written, without templating. A boolean is no duration; invalid seconds are omitted, invalid text omits both.
+    A step whose condition is false is not announced; its C(started) has neither.
   - Before the first task, one C(plan) line lists the described steps of all plays in order, with their task names.
     Its C(steps) entries carry C(task), C(text) and optional C(seconds); C(task) matches the C(started) line's name.
     Conditions use the run's inventory, play, task and extra variables; false steps are omitted. A condition Ansible
@@ -115,6 +116,7 @@ class CallbackModule(CallbackBase):
     def __init__(self):
         super().__init__()
         self._play = ""
+        self._running_play = None
         self._playbook = None
         self._planned = False
         # The described step that runs now, and whether Ansible skipped it.
@@ -286,6 +288,7 @@ class CallbackModule(CallbackBase):
 
     def v2_playbook_on_play_start(self, play):
         self._play = play.get_name().strip()
+        self._running_play = play
         if not self._planned:
             if self._plan_only:
                 status = 1
@@ -306,7 +309,16 @@ class CallbackModule(CallbackBase):
         if description:
             self._end_step()
             self._running = task
+            if not self._goes(task):
+                description = {}
         self._line(play=self._play, task=task.get_name().strip(), state="started", msg="", **description)
+
+    def _goes(self, task):
+        """Whether a described step is run, as far as that can be told: one that cannot be told is announced."""
+        try:
+            return self._included(self._running_play, task)
+        except AnsibleError:
+            return True
 
     def _end_step(self, failed=False):
         """Ends the described step that runs, once the next one starts or the run is over."""

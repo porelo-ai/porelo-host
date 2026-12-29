@@ -180,6 +180,29 @@
       {{ porelo_host_version or __porelo_host_floor }}
     quiet: true
 
+# This collection's own package, whose root entry answers for the host and takes its part off before Porelo goes. Its
+# version is no choice of the inventory's, since nothing of the host runs from it until then.
+- name: install | Record what the package of the root entry adds
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: added
+  vars:
+    base_added_packages: [porelo-host-collection]
+    base_added_kept: [porelo-message-sluice-filter]
+  when: porelo_host_installation == 'host'
+
+- name: install | Install the package of the root entry
+  ansible.builtin.apt:
+    name: porelo-host-collection
+    state: latest  # noqa: package-latest
+    fail_on_autoremove: true
+  timeout: "{{ (1200 * __porelo_host_limits.services | float) | round(6) | round(0, 'ceil') | int }}"
+  register: __porelo_host_apt_tried
+  retries: "{{ (3 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  delay: "{{ (60 * __porelo_host_limits.retries | float) | round(6) | round(0, 'ceil') | int }}"
+  until: __porelo_host_apt_settled
+  when: porelo_host_installation == 'host'
+
 # Every published agent is installed (operator's decision, 2026-10-29): a person's project chooses among them without
 # root. The repository is the catalogue, read as Porelo's setup script and daemon read it: each agent package
 # declares Provides: porelo-agent, the acceptance suite's stub deliberately not. No agent package has a service or
@@ -249,7 +272,6 @@
     owner: root
     group: root
     mode: "0755"
-  when: porelo_host_installation == 'host'
 
 # The packaged host program reads its factors and day bounds here alone and hands the line on to each Porelo program
 # it starts; every program reads the installation's kind here (doc/installation.md).

@@ -30,11 +30,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A first install through the root entry works when Porelo's channel does not list the installed porelo, an older one
   or one installed from a file: it takes the channel that lists porelo's other versions. Where apt names no channel, or
   two, the refusal says what to do.
+- `up` sets up a server without an organization that the root entry did not prepare: it makes `/var/lib/porelo-host`
+  there too, where it stopped at its last step before.
+- A step `up` leaves out is no longer announced: its `started` line carries no text, so nothing says "Installing gVisor"
+  where none is installed (`doc/lines.md`).
+- `down` stops and removes the daily sweep of task tokens and the group `porelo-host-admins`, which stayed on a host taken
+  down, and ends the homeserver's `porelo-matrix-hold.service` in an account that is kept.
 - `up` checks that `porelo-matrix-homeserver.service` stays active after its start or restart, and fails at the
   homeserver step with the unit's name and last state when it does not.
 
 ### Added
 
+- Porelo is taken off a server that is kept: the root entry's `take-off --show` answers what blocks, what is lost, what
+  goes, what stays and what can be undone, and `take-off` takes porelo-host's part off by that answer. On an
+  organization's server the accounts Porelo made for people go first. The firewall and the SSH policy stay unless they
+  are named. `up` puts the package `porelo-host-collection` onto an organization's server too, so that it can be asked,
+  and on a new installation stops on an account named as one of its services' that it did not make
+  (`doc/installation.md`).
 - A server without an organization shares its memory evenly among its people: a `local` installation whose inventory
   names `porelo_host_people` gives each account, also one made after `up`, the same bound, and each service its own. A
   number below the people already there is refused before anything changes; without a number nothing is bounded, and
@@ -118,6 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The firewall's rules lie in `/etc/porelo-host-firewall.nft`, outside `/etc/porelo-host`: a server Porelo was taken off
+  keeps its firewall without a folder that says porelo-host is still there.
 - `up` prepares a machine with Porelo's own setup script in place of steps of its own for the package key, the package
   source and podman's parts. The collection carries the script by one pinned SHA-256, and an installed porelo that brings
   one following the contract is asked first; no host downloads it. The settings `porelo_key_url`, `porelo_key_sha256`,

@@ -48,16 +48,21 @@
         __porelo_test_switches: []
 
     # Every feature's lock is this run's before anything else of the host changes, so a held feature stops down whole.
+    # Where people's accounts go first, the homeserver's follows them: their purge has the Matrix adapter expel each,
+    # which it refuses while the feature is being taken out. The root entry's answer has already named its holders.
     - name: Take the lock of the VM pool, KVM, the forge and the homeserver, each refused while held
       ansible.builtin.include_tasks: tasks/remove_feature.yml
-      loop: [vm-pool, kvm, forge, matrix]
+      loop: "{{ ['vm-pool', 'kvm', 'forge'] + (['matrix'] if __porelo_host_purging_none else []) }}"
       loop_control:
         loop_var: __porelo_host_removing
       vars:
         __porelo_host_phase: take
+        __porelo_host_purging_none: >-
+          {{ not porelo_host_taking_off | default(false) | bool or porelo_host_accounts | default([]) | length == 0 }}
         porelo_host_step:
           text: Taking the features' locks for the run
           seconds: 5
+          part: locks
 
     - name: Stop while the host may not go down, with the follow paused for the last answer
       ansible.builtin.include_role:
@@ -68,6 +73,18 @@
         porelo_host_step:
           text: Checking that each project's work is at its central forge and that no people are admitted
           seconds: 25
+          part: setup
+
+    # Before any feature: the purge needs the forge, the homeserver, forge.conf and Porelo. A plain down keeps the
+    # accounts, since its machine is given back whole.
+    - name: Take the people's accounts off a server that is kept
+      ansible.builtin.include_tasks: tasks/taking_off.yml
+      vars:
+        porelo_host_step:
+          text: Removing the people's accounts
+          seconds: 60
+          part: accounts
+      when: porelo_host_taking_off | default(false) | bool
 
     # Every feature this collection sets up, in the reverse of the install order, each refused while held; the filter
     # and gVisor stay with Porelo, which a host given back keeps.
@@ -81,6 +98,7 @@
         porelo_host_step:
           text: Taking out the virtual machines, KVM, the forge and the Matrix homeserver
           seconds: 40
+          part: setup
 
     - name: Take the host's telemetry off with everything it kept
       ansible.builtin.include_role:
@@ -90,6 +108,7 @@
         porelo_host_step:
           text: Removing the telemetry
           seconds: 15
+          part: setup
 
     # After the forge, whose removal checks its projects' work once more with the organization's read keys; the order a
     # local installation's removal has too.
@@ -101,6 +120,7 @@
         porelo_host_step:
           text: Removing the organization's follow and the vault
           seconds: 10
+          part: setup
 
     - name: Take the person's key and the host summary off
       ansible.builtin.include_role:

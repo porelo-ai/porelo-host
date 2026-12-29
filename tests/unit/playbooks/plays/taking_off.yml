@@ -1,0 +1,8 @@
+---
+- name: Take the people's accounts off, then ask as a run that goes on does
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+      - name: Run the taking off's own steps
+        ansible.builtin.include_tasks: ../../../../playbooks/tasks/taking_off.yml

@@ -99,6 +99,8 @@ Each installed feature has its lock file and its holders' directory, as Porelo's
   Held, it removes nothing and exits 75, naming every holder and why; cannot check, it exits 69 and removes nothing.
   Holding the lock to its end, it removes the feature, then its `tmpfiles.d` file, then the lock file and the holders'
   directory, then its record.
+  A taking off with people's accounts takes the homeserver's lock only after them: the Matrix adapter expels each one,
+  and it refuses that while the feature is being taken out.
 
 ### The installation lock
 
@@ -145,6 +147,8 @@ collection with `-c local`.
 | `features` | prints each feature's state in one line and changes nothing |
 | `plan <install or remove as above>` | prints what the call would do and runs nothing |
 | `follow <run>` | prints a run's lines from its first and follows it to its end |
+| `take-off --show` | answers what stands before Porelo is taken off this machine, and changes nothing |
+| `take-off [--undo firewall] [--undo ssh]` | takes porelo-host's part off, for Porelo's setup script |
 
 - **`--person`** is needed where the machine is not set up and a feature needs it; without it the call is refused with
   64. It names an ordinary login, uid 1000 or more. On a set-up `local` machine it must name the same person. On a host
@@ -206,15 +210,58 @@ collection with `-c local`.
 - **A host keeps its set-up**: `--with-setup` is refused there with 64, in a `plan` too, and no `unneeded` line comes;
   `host down` asks its people and its organization first. Every action is refused where Porelo is not installed from its
   package.
+- **`take-off` is for Porelo's setup script alone**, which a person runs: [Taking Porelo off](#taking-porelo-off).
 
 | Exit | Meaning |
 |---|---|
 | 0 | done |
+| 7 | `take-off` alone: something blocks it; the answer is printed and nothing was changed |
 | 1 | a step failed; its line names it |
 | 64 | an unknown action, feature, flag or login, a missing `--person`, or one a host does not take; nothing ran |
 | 69 | a lock could not be checked; nothing was removed |
-| 75 | a feature is held; nothing was removed, and the lines name every holder and why |
+| 75 | a feature is held; nothing was removed, and the lines name every holder and why; `take-off`: another change runs |
 | 77 | refused to this account; nothing ran |
+
+## Taking Porelo off
+
+Porelo's setup script takes Porelo off a machine and is the one caller of `take-off`. It holds the lock of the record
+`/var/lib/porelo/added.jsonl` meanwhile, so the entry does not take it again.
+
+**The answer**, one line of JSON on standard output, has five lists: `blocks`, `lost`, `goes`, `stays` and `undo`. What
+is for a person goes to standard error. `take-off` makes it anew, prints it and stops with 7 while anything blocks.
+
+| What blocks | When |
+|---|---|
+| `membership` | somebody recorded still holds one, other than as host administrator alone |
+| `project` | its work on this machine's forge is not at its central forge |
+| `feature` | somebody holds it, or a virtual machine that is not the pool's keeps KVM |
+| `login` | root cannot log in by a key in its own home that sshd takes, on an organization's server; a link to a key file that goes is none |
+| `session` | the call came from a login of an account that goes; log in as root and call again |
+| `unanswered` | anything that could not be asked; a person whose membership ended and who is not locked yet; a `porelo-host` too old to purge |
+
+**What goes**, in this order, each step safe to run again after a break:
+
+1. On an organization's server the people's accounts, before any feature, a host administrator's last. Each goes
+   through `porelo-host person purge <login> --server-taken-off`; one refused stops the run with every feature standing.
+2. The features, the telemetry, the organization's follow, the settings, and the groups Porelo made that nobody else is
+   in.
+3. The message filter and gVisor.
+4. The firewall and the SSH policy, each only by its `--undo`.
+5. What a feature's own removal keeps for its next install: the JDK of the forge's jobs and the images the pool's VMs
+   were made from. libvirt's networks end in step 2 already, where its packages go.
+6. The packages the answer names. `porelo`, `porelo-host-collection`, `ansible-core` and what came with them are left to
+   the script, since the entry runs on them.
+
+**What stays is named with why**: `before` for what ran here before Porelo, `used` for what something else needs, such
+as the packages a firewall that stays runs on, `unrecorded` for what nobody can assign for certain, such as the
+accounts of the services on a server set up before there was a record. In such an account everything stays but the
+containers, volumes and settings with the service's own names.
+
+**SSH is undone only where nobody is locked out**: every account that stays and can log in must have a usable key in
+`authorized_keys` in its SSH folder, and sshd must still listen on port 22. The policy goes first, sshd judges and reads
+what is left, and only then the key folder and the revocation list go; where sshd refuses, the policy is back at once.
+
+A server set up without the package `porelo-host-collection` cannot be asked: run `up` once before.
 
 ## What `features` says
 

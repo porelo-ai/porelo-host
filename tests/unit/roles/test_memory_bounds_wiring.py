@@ -43,7 +43,8 @@ def test_every_role_that_makes_an_account_is_known_here():
         for path in (ROOT / "roles").glob("*/tasks/*.yml")
         if any(task.get("ansible.builtin.user", {}).get("create_home") for task in tasks(path.relative_to(ROOT)) or [])
     }
-    assert making == set(ACCOUNTS)
+    # The base role's own is the step each of them makes it by.
+    assert making == {*ACCOUNTS, "base"}
 
 
 @pytest.mark.parametrize("role", ACCOUNTS)
@@ -63,8 +64,38 @@ def test_a_services_bound_goes_after_its_processes_and_before_its_account(role):
     rows = tasks(f"roles/{role}/{ACCOUNTS[role][1]}")
     stopped = at(rows, lambda task: "terminate-user" in str(task.get("ansible.builtin.shell", "")))
     lifted = at(rows, calls("down_bounds"))
-    gone = at(rows, lambda task: task.get("ansible.builtin.user", {}).get("state") == "absent")
+    gone = at(rows, calls("service_account_down"))
     assert stopped < lifted < gone
+
+
+@pytest.mark.parametrize("role", ACCOUNTS)
+def test_a_services_account_is_marked_before_it_is_made(role):
+    """Harm: the taking off leaves an account of ours, or removes one with its home that somebody else made."""
+    rows = tasks(f"roles/{role}/{ACCOUNTS[role][0]}")
+    assert at(rows, calls("service_account")) < at(rows, lambda task: "ansible.builtin.user" in task)
+    mark = tasks("roles/base/tasks/service_account.yml")
+    assert all(task["when"] == "__base_service_account.rc == 2" for task in mark[1:]), "one that stands gets no mark"
+    made = at(mark, lambda task: "ansible.builtin.user" in task)
+    assert made < at(mark, lambda task: "__base_service_account_made.uid" in str(task.get("ansible.builtin.copy")))
+
+
+@pytest.mark.parametrize("role", ACCOUNTS)
+def test_an_account_that_stays_keeps_what_somebody_else_runs_in_it(role):
+    """Harm: the taking off ends every container in an account it says it leaves."""
+    rows = tasks(f"roles/{role}/{ACCOUNTS[role][1]}")
+    shell = at(rows, lambda task: "terminate-user" in str(task.get("ansible.builtin.shell", "")))
+    assert at(rows, calls("service_account_whose")) < shell
+    ours = False
+    for line in rows[shell]["ansible.builtin.shell"]["cmd"].splitlines():
+        # What follows a question for an account that goes, on its line or below it.
+        ours |= "$ours" in line and "ours:+" not in line
+        if re.search(r"rm --all|disable-linger|terminate-user|/runner|/tls|podman\.socket", line):
+            assert ours or "ours:+" in line, line
+
+
+def test_only_an_account_that_goes_is_removed():
+    removed = [task for task in tasks("roles/base/tasks/service_account_down.yml") if "ansible.builtin.user" in task]
+    assert [task["when"] for task in removed] == ["__base_service_accounts_ours[base_service_account]"]
 
 
 def test_the_bounds_stand_before_the_first_service_and_come_with_every_later_feature():

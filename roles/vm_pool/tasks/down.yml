@@ -54,6 +54,13 @@
     - __vm_pool_forge_conf.content is defined
     - __vm_pool_forge_conf.content | b64decode is search('(?m)^account=\\S')
 
+# systemd names a unit that ended by a signal as failed even after its file is gone.
+- name: down | Forget how the revert ended
+  ansible.builtin.command:
+    argv: [systemctl, reset-failed, porelo-pool-revert.service]
+  changed_when: false
+  failed_when: false
+
 - name: down | Remove the pool's keys and file
   ansible.builtin.file:
     path: "{{ item }}"

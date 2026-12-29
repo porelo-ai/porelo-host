@@ -1,0 +1,26 @@
+---
+# The taking off's own two steps between the last check and the first feature: the people's accounts, and the mark that
+# a run that broke off goes on from. Every check has passed, the follow is paused and nobody's tasks start any more.
+
+# Never userdel here: Porelo asks the person's own half, stops their tasks, clears their vault, deletes their identities
+# in the forge and the homeserver, and frees their ids. The purge needs both services, so it comes before they go. The
+# first one refused stops the run with every feature standing; run again, it goes on with the people who are left.
+- name: Purge each person Porelo made an account for, a host admin last
+  ansible.builtin.include_tasks: purge_person.yml
+  loop: "{{ porelo_host_accounts | default([]) }}"
+  loop_control:
+    loop_var: __porelo_host_purging
+
+- name: Take the homeserver's lock now that no person is expelled any more, refused while held
+  ansible.builtin.include_tasks: remove_feature.yml
+  vars:
+    __porelo_host_phase: take
+    __porelo_host_removing: matrix
+  when: porelo_host_accounts | default([]) | length > 0
+
+# From here on the forge's copies may be gone, which the check of the projects' work would take for missing answers.
+- name: Mark that every check has passed and the features go
+  ansible.builtin.copy:
+    dest: "{{ __base_feature_root | default('') }}/var/lib/porelo-host/taking-off"
+    content: "checked\n"
+    mode: "0600"

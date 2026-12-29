@@ -118,6 +118,17 @@ argument_specs:
         description: >-
           Whether every admitted person's unattended starts are held before the last answer, and released again on
           a refusal; true for down, whose next up releases them.
+      porelo_host_taking_off:
+        type: bool
+        default: false
+        description: >-
+          Whether Porelo is taken off a server that is kept, as the root entry does; it then refuses too while anybody
+          is recorded whom porelo_host_accounts does not name.
+      porelo_host_accounts:
+        type: list
+        elements: str
+        default: []
+        description: The recorded people whose accounts go, as the root entry's answer named them.
   people:
     short_description: >-
       Refuse at the start of down while any person record still holds a membership on the host.

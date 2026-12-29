@@ -1,4 +1,11 @@
 ---
+- name: Mark the homeserver's account when this run makes it
+  ansible.builtin.include_role:
+    name: porelo.host.base
+    tasks_from: service_account
+  vars:
+    base_service_account: "{{ matrix_account }}"
+
 - name: Make the homeserver's account
   ansible.builtin.user:
     name: "{{ matrix_account }}"

@@ -171,10 +171,11 @@ def test_down_checks_people_before_stopping_and_rechecks_after_the_follow():
     assert pause["loop"] == "{{ __porelo_follow_units.results }}"
     assert pause["ansible.builtin.systemd_service"] == {"name": "{{ item.item }}", "state": "stopped"}
     assert pause["when"] == "item.stat.exists", "absent units must be harmless"
-    work, people = held["block"]
+    work, people, everybody, named = held["block"]
     assert work["ansible.builtin.include_tasks"] == "central_work.yml"
     assert people["ansible.builtin.include_tasks"] == "people.yml"
     assert people["when"] == "porelo_host_give_back_people | bool"
+    assert {everybody["when"], named["when"]} == {"porelo_host_taking_off | default(false) | bool"}
     unused_release, restart, refuse = check["rescue"]
     assert restart["ansible.builtin.systemd_service"] == {"name": "porelo-host-follow.timer", "state": "started"}
     assert restart["when"] == "__porelo_follow_units.results[0].stat.exists"

@@ -68,6 +68,15 @@
         name: porelo.host.base
         tasks_from: added_check
 
+    - name: Stop on a service's account that somebody else made
+      ansible.builtin.include_tasks: tasks/foreign_accounts.yml
+      vars:
+        __porelo_host_service_accounts:
+          - {feature: forge, account: porelo-forge}
+          - {feature: forge, account: porelo-runner}
+          - {feature: matrix, account: porelo-matrix}
+          - {feature: telemetry, account: porelo-telemetry}
+
     - name: Judge the setup script that prepares this machine
       ansible.builtin.include_role:
         name: porelo.host.porelo
@@ -81,6 +90,12 @@
       ansible.builtin.include_tasks: tasks/keep.yml
       # A feature beside a standing set-up brings no setting of its own but the pool's.
       when: __porelo_host_set_up or 'vm-pool' in __porelo_host_changing
+
+    # What a taking off that broke off had already checked holds no longer: new work may come from here on.
+    - name: Forget a taking off that this run goes back on
+      ansible.builtin.file:
+        path: /var/lib/porelo-host/taking-off
+        state: absent
 
     # The set-up reads it itself; a feature that comes later must not meet the index of that day.
     - name: Read the package index anew for features beside a standing set-up

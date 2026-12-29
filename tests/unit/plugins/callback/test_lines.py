@@ -181,6 +181,8 @@ def test_a_run_with_only_disabled_steps_still_gives_its_empty_plan():
     assert lines[0] == {"v": 1, "state": "plan", "steps": []}, "the reader must see that no described step will run"
     assert [line["state"] for line in lines] == ["plan", "started", "skipped", "step"]
     assert lines[-1]["result"] == "skipped", "a false step must actually be skipped"
+    # A reader shows a start's text as what happens now: "Installing gVisor" where nothing is installed.
+    assert "text" not in lines[1] and "seconds" not in lines[1], "a step that is left out must not be announced"
 
 
 # A condition supplied later cannot be promised absent before its value exists.
