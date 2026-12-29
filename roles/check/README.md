@@ -20,7 +20,8 @@ offer before renting too. The form of the answer is in [What a program reads](..
 `--bounds` with the same `--choices`, run on the machine itself, answers how its memory is divided: the bound of a person
 (`person_kib`), of all logins together (`user_kib`), of the VMs (`machine_kib`) and of each service account (`services`),
 the number of `people`, the one worked out (`meant`) and the people `there`, whether the bounds hold together (`holds`),
-and who uses more than their new bound (`above`). `base`'s `bounds` writes that answer. A local installation is answered
+and who uses more than their new bound (`above`). `kvm` takes one share more on a local installation alone, for the VMs
+people start there. `base`'s `bounds` writes that answer. A local installation is answered
 only with `people`.
 
 The people there are, on a host, those its organization's follow recorded. On a local installation they are the logins

@@ -33,7 +33,7 @@ Ubuntu 26.04, run as root on the host itself (`-c local`) after `porelo.host.bas
 | Variable | Default | What it is |
 |---|---|---|
 | `telemetry_account` | `porelo-telemetry` | The account all five containers run as. |
-| `telemetry_web_socket` | `/run/porelo-telemetry/grafana.sock` | The page's socket for `porelo-people`. |
+| `telemetry_web_socket` | `/run/porelo-telemetry/grafana.sock` | The page's socket for the Machine Admins. |
 | `telemetry_intake_socket` | `/run/porelo-telemetry/otlp.sock` | The intake's socket for `porelo-people`. |
 | `telemetry_web_port` | `3310` | The port a person's machine forwards to the page. |
 | `telemetry_intake_port` | `3311` | The port a person's machine forwards to the intake. |

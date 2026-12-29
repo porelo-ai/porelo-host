@@ -80,6 +80,7 @@
         {{ ['/etc/porelo-host/host.json', '/var/lib/systemd/linger/porelo-matrix',
             '/var/lib/systemd/linger/porelo-telemetry', '/etc/systemd/system/porelo-telemetry-web.socket',
             '/etc/systemd/system/porelo-telemetry-http.socket', '/etc/systemd/system/porelo-telemetry-grpc.socket',
+            '/etc/systemd/system/porelo-telemetry-readers.service', '/etc/systemd/system/porelo-host-follow.service.d',
             '/run/porelo-telemetry/grafana.sock', '/run/porelo-telemetry/otlp.sock']
         + (['/var/lib/systemd/linger/porelo-forge', '/var/lib/systemd/linger/porelo-runner',
             '/etc/systemd/system/porelo-forge-web.socket', '/etc/systemd/system/porelo-forge-git.socket',
@@ -275,6 +276,9 @@
         - /home/porelo-telemetry
         - /var/lib/systemd/linger/porelo-telemetry
         - /run/porelo-telemetry
+        - /etc/systemd/system/porelo-telemetry-readers.service
+        - /etc/systemd/system/porelo-telemetry-web.socket.wants
+        - /etc/systemd/system/porelo-host-follow.service.d
         - /etc/systemd/system/porelo-telemetry-web.socket
         - /etc/systemd/system/porelo-telemetry-web.service
         - /etc/systemd/system/porelo-telemetry-http.socket

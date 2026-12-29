@@ -1,0 +1,37 @@
+{{ ansible_managed | comment }}
+[Unit]
+Description=Porelo's telemetry on this host, its page opened to the Machine Admins alone
+Requires=porelo-telemetry-web.socket
+After=porelo-telemetry-web.socket
+# It runs after every follow, and one that failed must not keep the next one from starting.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# The follow's slice: people's connections can fill the telemetry's.
+Slice=system-porelo-follow.slice
+NoNewPrivileges=yes
+TimeoutSec={{ (30 * __porelo_host_limits.machines | float) | round(6) | round(0, 'ceil') | int }}s
+# By the accounts' numbers in an access list, since an SSH session keeps the groups of its login. Closed first and
+# opened last, so a run broken off in between leaves the page to root. The page's service is stopped, not restarted:
+# only a stop drops the connections that wait.
+ExecStart=/bin/bash -euo pipefail -c ' \
+    socket={{ telemetry_web_socket }}; \
+    admins=$$(getent group porelo-host-admins) || { echo "cannot read the group porelo-host-admins" >&2; exit 1; }; \
+    admins=$${admins##*:}; ids=; \
+    [ -z "$$admins" ] || ids=$$(id -u -- $${admins//,/ } | sort -nu); \
+    want=$$(echo user::rw-; for id in $$ids; do echo "user:$$id:rw-"; done; \
+        echo group::---; [ -z "$$ids" ] || echo mask::rw-; echo other::---); \
+    now=$$(getfacl -cpnE -- "$$socket"); \
+    [ "$$now" != "$$want" ] || exit 0; \
+    chmod 000 "$$socket"; \
+    systemctl stop porelo-telemetry-web.service; \
+    echo "$$want" | setfacl --set-file=- -- "$$socket"'
+# Closed after every end but a clean one, and without its socket where its mode cannot be changed.
+ExecStopPost=/bin/bash -c ' \
+    [ "$$SERVICE_RESULT:$$EXIT_CODE:$$EXIT_STATUS" != success:exited:0 ] || exit 0; \
+    chmod 000 {{ telemetry_web_socket }} || systemctl --no-block stop porelo-telemetry-web.socket; \
+    systemctl stop porelo-telemetry-web.service'
+
+[Install]
+WantedBy=porelo-telemetry-web.socket

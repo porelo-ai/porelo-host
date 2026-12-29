@@ -245,8 +245,8 @@ loopback. A rule that narrows the port to the persons' and the forge's uids woul
 
 Porelo's parts run under many accounts, some of them in no common group, and the OpenTelemetry libraries they use speak
 to an address, not to a Unix socket. So the collector's intake listens on `127.0.0.1:4318` and `127.0.0.1:4317` and asks
-for no login. The exposure: any process on the host can send invented data, which every person then sees, or so much
-that real data is refused. It stays because sending gives nothing back: reading needs `porelo-people`, every value
+for no login. The exposure: any process on the host can send invented data, which the Machine Admins then see, or so
+much that real data is refused. It stays because sending gives nothing back: only a Machine Admin reads, every value
 passes the filter, the stores are bounded in memory, time and size, and no forge job reaches the host's loopback. A part
 whose decisions rest on this data would change the answer.
 

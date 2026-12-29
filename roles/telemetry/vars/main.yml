@@ -152,22 +152,32 @@ __telemetry_grafana:
   GF_LOG_LEVEL: warn
   GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/where-the-time-goes.json
 
-# The system sockets, held by systemd, each handed on to the account's own socket by systemd-socket-proxyd.
+# The system sockets, held by systemd, each handed on to the account's own socket by systemd-socket-proxyd. The page's
+# is root's alone until porelo-telemetry-readers.service opens it to the Machine Admins.
 __telemetry_sockets:
   - name: web
-    what: page for the people
+    what: page for the Machine Admins
+    group: root
+    mode: "0600"
+    flush: true
     listen: ["{{ telemetry_web_socket }}"]
     to: grafana.sock
   - name: http
     what: intake over HTTP
+    group: porelo-people
+    mode: "0660"
     listen: ["127.0.0.1:4318", "{{ telemetry_intake_socket }}"]
     to: otlp-http.sock
   - name: grpc
     what: intake over gRPC
+    group: porelo-people
+    mode: "0660"
     listen: ["127.0.0.1:4317"]
     to: otlp-grpc.sock
 __telemetry_socket_units: >-
   {{ __telemetry_sockets | map(attribute='name') | map('regex_replace', '^', 'porelo-telemetry-') | list }}
+# What the organization's follow gets beside its unit, which another role writes.
+__telemetry_follow_drop_in: /etc/systemd/system/porelo-host-follow.service.d/porelo-telemetry-readers.conf
 # What the containers may take of the host, the figure the check and every budget take off it.
 __telemetry_part: >-
   {{ (lookup('ansible.builtin.file', role_path ~ '/../check/files/limits.json') | from_json).telemetry }}

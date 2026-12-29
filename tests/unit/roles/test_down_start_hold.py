@@ -184,7 +184,8 @@ def test_up_releases_the_downs_hold_before_anything_follows():
     """Prevent an up after a down that failed past its hold from never following again, since follows refuse while
     the hold stands, or an up lifting more than that hold."""
     root = Path(__file__).resolve().parents[3]
-    tasks = yaml.safe_load((root / "roles/porelo/tasks/person.yml").read_text())
+    listed = yaml.safe_load((root / "roles/porelo/tasks/person.yml").read_text())
+    tasks = [step for task in listed for step in (task, *task.get("block", []))]
     argv = [task.get("ansible.builtin.command", {}).get("argv") for task in tasks]
     follow = argv.index(["env", "-i", "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "/usr/sbin/porelo-host", "org", "follow"])
     release = argv.index(

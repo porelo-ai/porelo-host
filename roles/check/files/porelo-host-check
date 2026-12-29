@@ -150,7 +150,8 @@ def fit_of(limits, choices, cpus, kib, pool_kib):
 
 def bounds(limits, choices, cpus, kib, there):
     """How a host's memory is divided: each service's bound and the system's part come off first, the VMs' too, and
-    the rest is shared evenly by the people the host is for. KVM takes one share more, for the VMs people start."""
+    the rest is shared evenly by the people the host is for. On a local machine KVM takes one share more, for the VMs
+    people start; on a host they start none of their own."""
     own = {name: size * 1024 for name, size in limits["bounds"].items()}
     pool_kib, machines = pool_kib_of(choices.get("pool"), limits)
     services = {}
@@ -165,7 +166,7 @@ def bounds(limits, choices, cpus, kib, there):
         services["forge"] = (forge or own["forge_mib"]) + own["account_mib"]
         services["runner"] = (runner or own["runner_mib"]) + own["account_mib"] + jobs["capacity"] * jobs["job_kib"]
     rest = kib - own["system_mib"] - sum(services.values()) - machines
-    beside = 1 if choices.get("kvm") else 0
+    beside = 1 if choices.get("kvm") and choices.get("installation") == "local" else 0
     meant = max(1, rest // own["person_mib"] - beside)
     asked = choices.get("people")
     people = max(meant, there) if asked is None else asked

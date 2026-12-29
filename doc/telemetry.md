@@ -1,7 +1,8 @@
 # Telemetry
 
-A host keeps the traces, measures and log lines Porelo's parts send, and shows them on a page of its own. Every
-person of the host reads all of it, nobody changes any of it, and nothing of it leaves the host.
+A host keeps the traces, measures and log lines Porelo's parts send, and shows them on a page of its own. Only the
+host's Machine Admins read it, since it shows when somebody works on which task and repository. Every person's parts
+send to it, nobody changes any of it, and nothing of it leaves the host.
 
 ## Looking at it
 
@@ -9,10 +10,10 @@ A host has it with every `up`, whatever features the inventory lists. The host's
 
 | Service | Port on your machine | What it is |
 |---|---|---|
-| `telemetry` | 3310 | the page, opened in the browser |
+| `telemetry` | 3310 | the page, opened in a Machine Admin's browser |
 | `otlp` | 3311 | where the parts on your machine send their own data |
 
-Without the window, the same page over ssh:
+Without the window, a Machine Admin opens the same page over ssh; anybody else's connection is refused:
 
     ssh -L 3310:/run/porelo-telemetry/grafana.sock <login>@host.example.org
 
@@ -57,7 +58,8 @@ Five containers in one pod with no network, under the account `porelo-telemetry`
 - **Counts are exact**: Prometheus counts from the last value before the time asked, up to 49 hours back, and a short
   process's first value counts from zero.
 - **A long call is found by its beginning**: Tempo takes a call that began up to 24 hours before it arrived.
-- **`down` removes** the pod, its units, sockets and settings, and the account with everything kept.
+- **`down` removes** the pod, its units, sockets and settings, what the organization's follow got for them, and the account
+  with everything kept.
 
 ### What it needs in practice
 
@@ -88,13 +90,21 @@ once a minute.
 
 | Way in | Who | What |
 |---|---|---|
-| `/run/porelo-telemetry/grafana.sock` | the group `porelo-people` | the page and, through it, questions to the three stores |
+| `/run/porelo-telemetry/grafana.sock` | the host's Machine Admins, and root | the page and, through it, questions to the three stores |
 | `/run/porelo-telemetry/otlp.sock` | the group `porelo-people` | the intake over HTTP |
 | `127.0.0.1:4318` and `127.0.0.1:4317` | every process of the host | the intake over HTTP and gRPC |
 
+- **The page follows the role**: `porelo-telemetry-readers.service` keeps the accounts of the group
+  `porelo-host-admins`, which the organization's follow fills, as an access list on the page's socket. It runs after
+  every follow, at every start of the socket and at the end of `up`. A change ends every open page and holds at once for
+  SSH sessions that stand already, so nobody has to sign in again.
+- **Root alone reads** before the first follow, while the host has no Machine Admin, and whenever that unit fails. It
+  then stands as failed, and the next run that succeeds opens the page again.
+- **Not through the stores' files either**: a member of the group `libvirt` could read them through the system's
+  libvirt, so nobody but an administrator of the host belongs in it.
 - **Nothing listens on another address**, and the stores and Grafana listen on no port of the host at all. systemd
   holds the sockets and hands each connection to the account's own.
-- **Everybody is a viewer**: there is no login, no administrator and no way to change a dashboard or a source.
+- **Whoever reads is a viewer**: there is no login, no administrator and no way to change a dashboard or a source.
 - **A viewer's question reaches a store's whole read interface**, and one of its addresses asks the store to stop. It
   is back within seconds and keeps what it had.
 - **Tempo's own switches are out of reach**: the page asks it under a path of its own, where its answers alone stand.

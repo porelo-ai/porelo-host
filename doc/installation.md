@@ -257,6 +257,10 @@ as the packages a firewall that stays runs on, `unrecorded` for what nobody can 
 accounts of the services on a server set up before there was a record. In such an account everything stays but the
 containers, volumes and settings with the service's own names.
 
+**An organization's server keeps the name `up` gave it**, with its line in `/etc/hosts`, `/etc/machine-info` and the
+file that keeps cloud-init from setting another, `/etc/cloud/cloud.cfg.d/90-porelo-host-hostname.cfg`. To change it, run
+`hostnamectl set-hostname <name>` and put the new name into that line.
+
 **SSH is undone only where nobody is locked out**: every account that stays and can log in must have a usable key in
 `authorized_keys` in its SSH folder, and sshd must still listen on port 22. The policy goes first, sshd judges and reads
 what is left, and only then the key folder and the revocation list go; where sshd refuses, the policy is back at once.

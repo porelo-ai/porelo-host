@@ -2,7 +2,8 @@
 # The account all five containers run as, which holds nothing else of Porelo's.
 telemetry_account: porelo-telemetry
 
-# What a member of porelo-people reaches over SSH: Grafana's page, and the intake for their own machine's data.
+# What is reached over SSH: Grafana's page by a Machine Admin, and the intake by every member of porelo-people for their
+# own machine's data.
 telemetry_web_socket: /run/porelo-telemetry/grafana.sock
 telemetry_intake_socket: /run/porelo-telemetry/otlp.sock
 

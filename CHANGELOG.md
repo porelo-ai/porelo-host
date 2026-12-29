@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Only a host's Machine Admins read its telemetry page and the stores behind it, where every person of the host could.
+  Everybody's parts send as before. The page follows the role with every follow of the organization, and a standing
+  host changes with its next `up` (`doc/telemetry.md`).
+- On a host with `kvm` no share of the memory is set aside any more for virtual machines people start themselves, so
+  each person's share is as large as on a host without; a `local` machine keeps it (`doc/machines-details.md`).
+
 ### Fixed
 
 - The refusal to remove the message filter without `--unsafe-confirmed` gives the right reason: without a filter Porelo

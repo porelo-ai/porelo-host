@@ -145,7 +145,7 @@ HOST_ONLY = {
         "Configure the organization",
         "Write or take away the host's test mode",
         "Allow people their own commands",
-        "Restore private runtime directories",
+        "Follow the organization once",
         "Install the daily task token sweep",
         "Enable the daily task token sweep",
     ],

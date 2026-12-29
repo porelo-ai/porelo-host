@@ -1,0 +1,5 @@
+{{ ansible_managed | comment }}
+# After every follow, a failed one too: it may have changed who is a Machine Admin. The follow neither waits for it nor
+# fails with it, and a run under way is replaced by one that reads the group anew.
+[Service]
+ExecStopPost=-/usr/bin/systemctl --no-block restart porelo-telemetry-readers.service

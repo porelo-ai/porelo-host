@@ -155,6 +155,26 @@
   delay: 3
   changed_when: false
 
+# The organization's one Machine Admin by then, whom the follow admitted, and nobody beside them.
+- name: Read whom the telemetry's page lets in after the reboot
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      getent group porelo-host-admins | cut -d: -f4
+      getfacl -cpE /run/porelo-telemetry/grafana.sock | sed -n 's/^user:\(..*\):rw-$/\1/p'
+    executable: /bin/bash
+  register: verify_reboot_readers
+  until: verify_reboot_readers.stdout_lines == ['hostadmin', 'hostadmin']
+  retries: 10
+  delay: 2
+  changed_when: false
+  failed_when: false
+
+- name: Assert the page's readers are the Machine Admins again
+  ansible.builtin.assert:
+    that: verify_reboot_readers.stdout_lines == ['hostadmin', 'hostadmin']
+    fail_msg: "{{ verify_reboot_readers.stdout_lines }}"
+
 - name: Wait until the telemetry's intake takes data again after the reboot
   ansible.builtin.command:  # noqa: command-instead-of-module
     argv: [curl, -fsS, --max-time, "10", --header, "Content-Type: application/json", --data, "{}",

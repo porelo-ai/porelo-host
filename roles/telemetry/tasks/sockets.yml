@@ -1,15 +1,17 @@
 ---
-- name: sockets | Record the people's socket group before it is made
+- name: sockets | Record the people's and the Machine Admins' groups before they are made
   ansible.builtin.include_role:
     name: porelo.host.base
     tasks_from: added
   vars:
-    base_added_groups: [porelo-people]
+    base_added_groups: [porelo-people, porelo-host-admins]
 
-- name: sockets | Make the people's socket group
+# Who sends, and who reads: the organization's follow keeps the members of both.
+- name: sockets | Make both groups
   ansible.builtin.group:
-    name: porelo-people
+    name: "{{ item }}"
     system: true
+  loop: [porelo-people, porelo-host-admins]
 
 - name: sockets | Write the socket units
   ansible.builtin.template:
@@ -34,6 +36,38 @@
   loop_control:
     label: "{{ item.name }}"
   notify: Restart the telemetry sockets
+
+- name: sockets | Write the unit that opens the page to the Machine Admins
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry-readers.service.j2"
+    dest: /etc/systemd/system/porelo-telemetry-readers.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart the telemetry sockets
+
+- name: sockets | Make the directory for what the follow's unit gets
+  ansible.builtin.file:
+    path: "{{ __telemetry_follow_drop_in | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: sockets | Have each follow bring the page's readers up to date
+  ansible.builtin.template:
+    src: "{{ role_path }}/templates/porelo-telemetry-readers.conf.j2"
+    dest: "{{ __telemetry_follow_drop_in }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+# Before the sockets, which start it with the page's own.
+- name: sockets | Enable the unit that opens the page
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry-readers.service
+    enabled: true
+    daemon_reload: true
 
 - name: sockets | Enable and start the sockets
   ansible.builtin.systemd_service:

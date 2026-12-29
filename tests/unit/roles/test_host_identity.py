@@ -26,7 +26,8 @@ def test_the_identity_is_imported_before_any_read_key_is_made_or_followed():
     assert named(tasks, "private credential directories") < block < named(tasks, "Generate the organization's read key")
     assert block < named(tasks, "Enable the follow"), "the follow's timer starts only after the import"
     assert named(tasks, "Name the host to the helper") < block, "the host program refuses before forge.conf exists"
-    person = yaml.safe_load((ROOT / "roles/porelo/tasks/person.yml").read_text())
+    listed = yaml.safe_load((ROOT / "roles/porelo/tasks/person.yml").read_text())
+    person = [step for task in listed for step in (task, *task.get("block", []))]
     follow = next(
         index
         for index, task in enumerate(person)

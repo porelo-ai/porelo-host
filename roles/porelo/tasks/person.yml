@@ -31,11 +31,27 @@
     backup: true
   when: porelo_host_installation == 'host' or 'forge' in (porelo_host_features | default([]))
 
-- name: person | Restore private runtime directories and boot rules for recorded people
-  ansible.builtin.command:
-    argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, org, follow]
-  changed_when: false
+- name: person | Follow the organization once, and open the telemetry's page to its Machine Admins
   when: porelo_host_installation == 'host'
+  block:
+    - name: person | Restore private runtime directories and boot rules for recorded people
+      ansible.builtin.command:
+        argv: [env, -i, 'PATH=/usr/sbin:/usr/bin:/sbin:/bin', /usr/sbin/porelo-host, org, follow]
+      changed_when: false
+  always:
+    # An up for one feature alone leaves the telemetry as it is, and a host set up earlier has no such unit yet.
+    - name: person | Read whether the telemetry's readers have their unit
+      ansible.builtin.stat:
+        path: /etc/systemd/system/porelo-telemetry-readers.service
+      register: __porelo_telemetry_readers
+
+    # A follow that failed may have changed them all the same, and this one did not run through its unit.
+    - name: person | Bring the readers of the telemetry's page up to date
+      ansible.builtin.systemd_service:
+        name: porelo-telemetry-readers.service
+        state: restarted
+      changed_when: false
+      when: __porelo_telemetry_readers.stat.exists
 
 - name: person | Install the daily task token sweep
   ansible.builtin.template:

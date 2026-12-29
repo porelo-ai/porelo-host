@@ -126,8 +126,8 @@ its inventory names a number of people. A person's own computer, which names non
 - **Who counts as already there:** on a host, everybody its organization's follow recorded; on a `local` machine, each
   login Porelo runs for, as [the check](https://github.com/porelo-ai/porelo-host/blob/main/roles/check/README.md) says.
 - **How it is divided:** 1 GiB for the system comes off first, then the bounds of the telemetry, the homeserver, the
-  forge and its runner with its jobs, and the VM pool. The rest is shared evenly. A host with `kvm` takes one share more,
-  for the VMs people start through the system's libvirt.
+  forge and its runner with its jobs, and the VM pool. The rest is shared evenly. A `local` machine with `kvm` takes one
+  share more, for the VMs people start through the system's libvirt; on a host they start none of their own.
 - **What that gives,** calculated for a machine of exactly that memory with a homeserver, no pool and no number set:
 
   | Memory | With a forge | Without |

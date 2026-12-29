@@ -7,6 +7,44 @@
   loop: "{{ __telemetry_socket_units }}"
   register: __telemetry_down_units
 
+- name: down | Read whether up installed the unit that opens the page
+  ansible.builtin.stat:
+    path: /etc/systemd/system/porelo-telemetry-readers.service
+  register: __telemetry_down_readers
+
+# Before the sockets: a run of it would start the page's again.
+- name: down | Stop and disable the unit that opens the page
+  ansible.builtin.systemd_service:
+    name: porelo-telemetry-readers.service
+    state: stopped
+    enabled: false
+  when: __telemetry_down_readers.stat.exists
+
+- name: down | Remove it, and what the follow got for it
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ __telemetry_follow_drop_in }}"
+    - /etc/systemd/system/porelo-telemetry-readers.service
+  notify: Reload systemd for the telemetry sockets
+
+- name: down | Read whether the follow's unit has other settings beside it
+  ansible.builtin.find:
+    paths: "{{ __telemetry_follow_drop_in | dirname }}"
+    file_type: any
+    hidden: true
+  register: __telemetry_down_beside
+
+- name: down | Remove the empty directory
+  ansible.builtin.file:
+    path: "{{ __telemetry_follow_drop_in | dirname }}"
+    state: absent
+  when: __telemetry_down_beside.matched == 0
+
+- name: down | Have systemd forget them before the sockets go
+  ansible.builtin.meta: flush_handlers
+
 - name: down | Stop and disable the sockets
   ansible.builtin.systemd_service:
     name: "{{ item.item }}.socket"

@@ -66,3 +66,10 @@
             dest: "{{ out }}/porelo-telemetry-{{ item.name }}.service"
             mode: "0644"
         loop: "{{ __telemetry_sockets }}"
+
+      - name: Make the readers' unit and what the follow adds for it
+        ansible.builtin.template:
+            src: "{{ role_path }}/templates/{{ item }}.j2"
+            dest: "{{ out }}/{{ item }}"
+            mode: "0644"
+        loop: [porelo-telemetry-readers.service, porelo-telemetry-readers.conf]

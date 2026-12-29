@@ -7,6 +7,7 @@ import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -65,7 +66,7 @@ def person(login):
 
 
 def answer(revision, **wanted):
-    done = run("/root/org-answer.py", revision * 40, json.dumps(wanted))
+    done = run("/root/org-answer.py", (revision * 40)[:40], json.dumps(wanted))
     check(done.returncode == 0, f"the stand-in's answer {revision}", done.stderr)
 
 
@@ -199,6 +200,103 @@ check(
     "sudo to refuse follow-now with an argument",
     widened.stderr,
 )
+
+# The telemetry's page follows the role at once, over the SSH sessions that stand, whose groups stay as at their login.
+# Each state here has a revision no other act uses, since a follow refuses one it has held before.
+READER = """
+import http.client, socket, sys
+def ask(kept=None):
+    try:
+        c = kept or http.client.HTTPConnection("localhost")
+        if kept is None:
+            c.sock = socket.socket(socket.AF_UNIX)
+            c.sock.settimeout(20)
+            c.sock.connect("/run/porelo-telemetry/grafana.sock")
+        c.auto_open = 0
+        c.request("GET", "/api/health")
+        a = c.getresponse()
+        a.read()
+        return c, str(a.status)
+    except (OSError, http.client.HTTPException) as e:
+        return None, type(e).__name__
+kept = None
+for line in sys.stdin:
+    if line == "again\\n":
+        said = ask(kept)[1] if kept else "none"
+    else:
+        kept, said = ask()
+    print(said, flush=True)
+"""
+
+
+class Session:
+    """One SSH session of a person that stays open, asking for the page as told."""
+
+    def __init__(self, login):
+        self.ssh = subprocess.Popen(
+            [
+                "ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-i", str(KEYS / login),
+                f"{login}@127.0.0.1", f"python3 -I -u -c {shlex.quote(READER)}",
+            ],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=ENVIRON,
+        )  # fmt: skip
+
+    def ask(self, how="new"):
+        """The page's status over a new connection, or over the kept one with again."""
+        self.ssh.stdin.write(f"{how}\n")
+        self.ssh.stdin.flush()
+        return self.ssh.stdout.readline().strip()
+
+
+def readers():
+    said = run("getfacl", "-cpE", "/run/porelo-telemetry/grafana.sock").stdout
+    return sorted(re.findall(r"(?m)^user:(.+):rw-$", said))
+
+
+def readers_become(*wanted):
+    """The follow does not wait for the page, so it is looked at until it is as wanted, for some seconds."""
+    end = time.monotonic() + 10
+    while readers() != sorted(wanted) and time.monotonic() < end:
+        time.sleep(0.2)
+    check(readers() == sorted(wanted), f"the page's readers to be {sorted(wanted)}", readers())
+
+
+def roles(revision, *admins):
+    answer(revision, admins=list(admins), persons=EVERYONE[:3], projects={PROJECT: BOTH})
+
+
+readers_become("hostadmin")
+open_sessions = {login: Session(login) for login in BOTH}
+check(open_sessions["fa"].ask() == "PermissionError", "fa, no Machine Admin, to be refused at the page")
+roles("a1", "hostadmin", "fa")
+check(run("systemctl", "start", "porelo-host-follow.service").returncode == 0, "the follow that makes fa one")
+readers_become("fa", "hostadmin")
+said = [open_sessions["fa"].ask(), open_sessions["fa"].ask("again"), open_sessions["fb"].ask()]
+check(said == ["200", "200", "PermissionError"], "fa to read over the session that stood, and fb not", said)
+roles("a2", "hostadmin", "fb")
+began = time.monotonic()
+check(run("runuser", "-u", "fb", "--", "sudo", "-n", HELPER, "org", "follow-now").returncode == 0, "fb's follow-now")
+print(f"follow-now took {time.monotonic() - began:.1f} s")
+readers_become("fb", "hostadmin")
+said = [open_sessions["fa"].ask("again"), open_sessions["fa"].ask(), open_sessions["fb"].ask()]
+check(said[0] not in ("200", "none"), "fa's open page to have ended with the role", said)
+check(said[1:] == ["PermissionError", "200"], "fa refused and fb reading, each over the session that stood", said)
+was = os.stat("/run/porelo-telemetry/grafana.sock").st_ino
+done = run("systemctl", "restart", "porelo-telemetry-web.socket")
+check(done.returncode == 0, "the page's socket to start again", done.stderr)
+check(os.stat("/run/porelo-telemetry/grafana.sock").st_ino != was, "the page's socket to be a new one")
+readers_become("fb", "hostadmin")
+said = [open_sessions["fa"].ask(), open_sessions["fb"].ask()]
+check(said == ["PermissionError", "200"], "the same readers after the page's socket was made anew", said)
+for session in open_sessions.values():
+    session.ssh.stdin.close()
+    session.ssh.wait(timeout=30)
+roles("a3", "hostadmin")
+helper("org", "follow")
+run("systemctl", "restart", "porelo-telemetry-readers.service")
+readers_become("hostadmin")
+before = ACCESS.read_text(encoding="utf-8")
 
 # On the host's forge: the follow put the project there, and the members' push configs are their own.
 RECORD = Path("/etc/porelo-host/projects") / f"{PROJECT}.conf"
@@ -948,7 +1046,7 @@ if FORGE_ON:
 done = helper("org", "follow", expected=65)
 check(done.returncode == 65, "a refused state to answer 65", done.stdout + done.stderr)
 check(
-    "refused-state" in str(status()["refused"]) and status()["commit"] == "a" * 40,
+    "refused-state" in str(status()["refused"]) and status()["commit"] == "a3" * 20,
     "org status to show the refusal and keep the state",
     status(),
 )

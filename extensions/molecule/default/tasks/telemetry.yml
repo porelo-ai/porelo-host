@@ -1,15 +1,28 @@
 ---
-# The host's telemetry as people and programs meet it: a person of the host reads all and changes nothing, nobody else
-# reaches it, no known token and no key outside the list is kept, and all of it runs with no way out of the host.
-- name: telemetry | Make a person of the host and an account that is none
+# The host's telemetry as people and programs meet it: a Machine Admin reads all and changes nothing, every other person
+# of the host only sends, nobody else reaches it, no known token and no key outside the list is kept, and all of it runs
+# with no way out of the host.
+# Before the Machine Admin is put in by hand, whom a follow would take out again.
+- name: telemetry | Hold the follow
+  ansible.builtin.command:
+    argv: [systemctl, stop, porelo-host-follow.timer, porelo-host-follow.service]
+  changed_when: true
+
+- name: telemetry | Make a Machine Admin, a person who is none, and an account that is no person
   ansible.builtin.user:
     name: "{{ item.name }}"
     groups: "{{ item.groups }}"
     append: true
     shell: /bin/bash
   loop:
+    - {name: moladmin, groups: [porelo-people, porelo-host-admins]}
     - {name: molperson, groups: [porelo-people]}
     - {name: moloutsider, groups: []}
+
+- name: telemetry | Open the page to the Machine Admin
+  ansible.builtin.command:
+    argv: [systemctl, restart, porelo-telemetry-readers.service]
+  changed_when: true
 
 - name: telemetry | Copy the proof and the role's files it reads
   ansible.builtin.copy:
@@ -45,12 +58,12 @@
       become_user: porelo-telemetry
       changed_when: true
 
-    - name: telemetry | Wait until the page reaches each store as a person
+    - name: telemetry | Wait until the page reaches each store as the Machine Admin
       ansible.builtin.command:  # noqa: command-instead-of-module
         argv: [curl, -fsS, --max-time, "10", --unix-socket, /run/porelo-telemetry/grafana.sock,
                "http://localhost/api/datasources/uid/{{ item }}/health"]
       become: true
-      become_user: molperson
+      become_user: moladmin
       loop: [traces, logs, measures]
       register: verify_telemetry_health
       until: verify_telemetry_health.rc == 0
@@ -68,12 +81,12 @@
       delay: 3
       changed_when: false
 
-    - name: telemetry | Send invented data as a person and ask every panel for it
+    - name: telemetry | Send invented data as the Machine Admin and ask every panel for it
       ansible.builtin.command:
         argv: [python3, -I, /opt/telemetry-proof/proof.py, /opt/telemetry-proof/files,
                /run/porelo-telemetry/otlp.sock, /run/porelo-telemetry/grafana.sock]
       become: true
-      become_user: molperson
+      become_user: moladmin
       register: verify_telemetry_proof
       changed_when: false
       failed_when: false
@@ -89,12 +102,12 @@
         argv: [nft, delete, table, inet, molecule_telemetry]
       changed_when: true
 
-- name: telemetry | Try to change something as a person, and to reach either socket as somebody else
+- name: telemetry | Send as each person, try to read and to change, and to reach either socket as somebody else
   ansible.builtin.shell:
     cmd: |
       set -uo pipefail
       page=/run/porelo-telemetry/grafana.sock
-      ask() { runuser -u molperson -- curl -sS -o /dev/null -w "$1=%{http_code}\n" --max-time 10 --unix-socket "$page" \
+      ask() { runuser -u moladmin -- curl -sS -o /dev/null -w "$1=%{http_code}\n" --max-time 10 --unix-socket "$page" \
           -H 'Content-Type: application/json' -X "$2" ${4:+--data "$4"} "http://localhost$3"; }
       ask dashboard POST /api/dashboards/db '{"dashboard":{"title":"planted"},"overwrite":true}'
       ask source POST /api/datasources '{"name":"planted","type":"loki","access":"proxy","url":"http://127.0.0.1:1"}'
@@ -105,11 +118,40 @@
       stores=/api/datasources/proxy/uid
       ask push POST $stores/logs/loki/api/v1/push '{}'
       ask switch POST $stores/traces/live-store/prepare-downscale
+      # Each way in as the person who is no Machine Admin, whose data the Machine Admin then finds.
+      send() {
+          trace=$(od -An --read-bytes=16 -tx1 /dev/urandom | tr -d ' \n')
+          span='{"traceId":"'$trace'","spanId":"0123456789abcdef","name":"sent","startTimeUnixNano":"'$(date +%s%N)'"}'
+          body='{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"sent"}}]},
+              "scopeSpans":[{"spans":['$span']}]}]}'
+          runuser -u molperson -- curl -sS -o /dev/null -w "send-$1=%{http_code}\n" --max-time 10 \
+              -H 'Content-Type: application/json' --data "$body" "${@:3}" "$2/v1/traces"
+          for _ in $(seq 20); do
+              found=$(runuser -u moladmin -- curl -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+                  --unix-socket "$page" "http://localhost/api/datasources/proxy/uid/traces/api/v2/traces/$trace")
+              [ "$found" != 200 ] || break
+              sleep 1
+          done
+          echo "found-$1=$found"
+      }
+      send port http://127.0.0.1:4318
+      send socket http://localhost --unix-socket /run/porelo-telemetry/otlp.sock
+      # An empty request in gRPC's frame: a flag and a length, five bytes of zero.
+      head -c 5 /dev/zero | runuser -u molperson -- curl -sS --max-time 10 --http2-prior-knowledge -D - -o /dev/null \
+          -H 'Content-Type: application/grpc' -H 'TE: trailers' --data-binary @- \
+          http://127.0.0.1:4317/opentelemetry.proto.collector.trace.v1.TraceService/Export \
+          | tr -d '\r' | sed -n 's/^grpc-status: /send-grpc=/p'
+      for path in / /api/datasources/uid/traces/health /api/datasources/uid/logs/health \
+          /api/datasources/uid/measures/health; do
+          runuser -u molperson -- curl -sS --max-time 10 --unix-socket "$page" "http://localhost$path" > /dev/null 2>&1
+          echo "person-reads=$?"
+      done
       for socket in grafana otlp; do
           runuser -u moloutsider -- curl -sS --max-time 10 --unix-socket "/run/porelo-telemetry/$socket.sock" \
               http://localhost/ > /dev/null 2>&1
           echo "outsider-$socket=$?"
       done
+      getfacl -cpE "$page" | sed -n 's/^user:\(..*\):rw-$/reader=\1/p'
       stat -c '%n=%U:%G:%a' /run/porelo-telemetry /run/porelo-telemetry/*.sock
       ss -Hltn | awk '{print "listener=" $4}'
       XDG_RUNTIME_DIR=/run/user/$(id -u porelo-telemetry) runuser -u porelo-telemetry -- \
@@ -120,7 +162,7 @@
   register: verify_telemetry_limits
   changed_when: false
 
-- name: telemetry | Assert a person changes nothing, nobody else connects, and only the intake listens, on loopback
+- name: telemetry | Assert who reads and who sends, that nobody changes anything, and that only the intake listens
   ansible.builtin.assert:
     that:
       - >-
@@ -128,9 +170,13 @@
         | length == 7
       # With no form and no password to sign in by, a login is a request Grafana does not know.
       - verify_said | select('match', '^login=(400|401|403|404)$') | length == 1
+      - verify_said | select('match', '^send-(port|socket)=200$') | length == 2 and 'send-grpc=0' in verify_said
+      - verify_said | select('match', '^found-(port|socket)=200$') | length == 2
       # curl's 7: the connection itself was refused.
+      - verify_said | select('match', '^person-reads=') | list == ['person-reads=7'] * 4
+      - verify_said | select('match', '^reader=') | list == ['reader=moladmin']
       - "'outsider-grafana=7' in verify_said and 'outsider-otlp=7' in verify_said"
-      - "'/run/porelo-telemetry/grafana.sock=root:porelo-people:660' in verify_said"
+      - "'/run/porelo-telemetry/grafana.sock=root:root:660' in verify_said"
       - "'/run/porelo-telemetry/otlp.sock=root:porelo-people:660' in verify_said"
       - verify_listeners | select('search', ':(4317|4318)$') | sort == ['127.0.0.1:4317', '127.0.0.1:4318']
       - verify_listeners | select('search', ':(3100|3200|3300|3310|3311|9090|9095|13133|14317|14318)$') | list == []
@@ -141,6 +187,21 @@
   vars:
     verify_said: "{{ verify_telemetry_limits.stdout_lines }}"
     verify_listeners: "{{ verify_said | select('match', '^listener=') | map('replace', 'listener=', '') | list }}"
+
+- name: telemetry | Take the Machine Admin back, and see the page closed to all but root
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      gpasswd --delete moladmin porelo-host-admins > /dev/null
+      systemctl restart porelo-telemetry-readers.service
+      stat -c %a /run/porelo-telemetry/grafana.sock
+      ! runuser -u moladmin -- curl -sS --max-time 10 --unix-socket /run/porelo-telemetry/grafana.sock \
+          http://localhost/ > /dev/null 2>&1
+      systemctl start porelo-host-follow.timer
+    executable: /bin/bash
+  register: verify_telemetry_closed
+  changed_when: true
+  failed_when: verify_telemetry_closed.rc != 0 or verify_telemetry_closed.stdout != '600'
 
 # A job shares the proxy's namespace, so what the proxy's container cannot reach, no job can.
 - name: telemetry | Try the host's intake from where a forge job runs

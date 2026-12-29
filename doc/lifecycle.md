@@ -26,7 +26,7 @@ The second play:
 2. **`forge` and `vm_pool`**, where the host settings ask for them.
 3. **The Matrix homeserver**, where `porelo_host_features` lists `matrix`.
 4. **`porelo`'s person part**: the people's sudo rules, the organization's follow and the daily task token sweep,
-   after the identity a re-rented host brings.
+   after the identity a re-rented host brings. The telemetry's page then opens to the Machine Admins that follow found.
 5. **`base`'s host part**, which writes and prints what the host's card needs.
 
 **A second `up`** runs both plays from the top and changes only what differs, read from the commands' own exit codes
@@ -47,7 +47,7 @@ entry of your own.
 | The homeserver's gate | | 128 MiB and 128 MiB for each person | |
 | The telemetry's sockets | | 128 MiB | |
 | The push judge | | 512 MiB and 128 MiB for each person, 192 MiB a run | |
-| The follow, the token sweep and the VM pool's revert | | 512 MiB, 192 MiB a run of the follow | |
+| The follow, the token sweep, the VM pool's revert and the telemetry's readers | | 512 MiB, 192 MiB a run of the follow | |
 
 - **The runner's unset job count, CPU and memory bounds** fit the host's share for work beside the VM pool and the
   telemetry, `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.

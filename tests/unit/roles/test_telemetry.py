@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -135,11 +136,161 @@ def test_nothing_of_the_pod_can_be_reached_or_can_reach_out(rendered):
         "/run/porelo-telemetry/grafana.sock",
         "/run/porelo-telemetry/otlp.sock",
     }
-    for unit in rendered.glob("*.socket"):
-        assert {"SocketMode=0660", "SocketGroup=porelo-people"} <= set(unit.read_text().splitlines()), unit.name
-    for unit in rendered.glob("*.service"):
+    proxies = [rendered / f"{unit.stem}.service" for unit in rendered.glob("*.socket")]
+    assert len(proxies) == 3
+    for unit in proxies:
         assert {"User=porelo-telemetry", "NoNewPrivileges=yes"} <= set(unit.read_text().splitlines()), unit.name
-    assert len(list(rendered.glob("*.service"))) == len(list(rendered.glob("*.socket"))) == 3
+
+
+def test_the_page_opens_to_root_alone_and_the_intakes_to_the_people(rendered):
+    """Prevent each person of a host reading when the others work on what, while their parts must go on sending."""
+    access = {
+        unit.stem.removeprefix("porelo-telemetry-"): dict(
+            line.split("=", 1)
+            for line in unit.read_text().splitlines()
+            if line.startswith(("SocketGroup", "SocketMode"))
+        )
+        for unit in rendered.glob("*.socket")
+    }
+    people = {"SocketGroup": "porelo-people", "SocketMode": "0660"}
+    assert access == {"web": {"SocketGroup": "root", "SocketMode": "0600"}, "http": people, "grpc": people}
+    # Without it a connection that waited while its person lost the role is answered by the page's next start.
+    assert "FlushPending=yes" in (rendered / "porelo-telemetry-web.socket").read_text().splitlines()
+
+
+# The programs the readers' unit calls, over a file that stands for the socket's access list. Each says what it did.
+FAKES = {
+    "getent": '[ "$*" = "group porelo-host-admins" ] && [ -e "$STATE/group" ] && cat "$STATE/group"',
+    "id": """[ "$1 $2" = "-u --" ] && shift 2 && [ $# -gt 0 ] || exit 1
+for name in "$@"; do case $name in ann) echo 1002 ;; bea) echo 1001 ;; *) exit 1 ;; esac; done""",
+    "getfacl": 'cat "$STATE/acl"',
+    "setfacl": '[ "$1" = --set-file=- ] || exit 1; [ ! -e "$STATE/broken" ] || exit 1; cat > "$STATE/acl"; echo set >> "$STATE/did"',
+    "chmod": '[ "$1" = 000 ] && [ ! -e "$STATE/stuck" ] || exit 1; echo closed > "$STATE/acl"; echo close >> "$STATE/did"',
+    "systemctl": 'echo "$*" >> "$STATE/did"',
+}
+CLOSED = "user::rw-\ngroup::---\nother::---\n"
+ANN = "user::rw-\nuser:1002:rw-\ngroup::---\nmask::rw-\nother::---\n"
+BOTH = ANN.replace("user:1002", "user:1001:rw-\nuser:1002")
+STOP = "stop porelo-telemetry-web.service"
+
+
+class Readers:
+    """The readers' unit as systemd runs it: its start, and what follows its end."""
+
+    def __init__(self, unit, root):
+        self.lines = unit.read_text().replace("\\\n", " ").splitlines()
+        self.root = root
+        (root / "bin").mkdir()
+        for name, body in FAKES.items():
+            (root / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+            (root / "bin" / name).chmod(0o755)
+        self.acl(CLOSED)
+
+    def acl(self, text=None):
+        if text is not None:
+            (self.root / "acl").write_text(text)
+        return (self.root / "acl").read_text()
+
+    def admins(self, *names):
+        (self.root / "group").write_text(f"porelo-host-admins:x:990:{','.join(names)}\n")
+
+    def call(self, key, **more):
+        (line,) = [line.partition("=")[2] for line in self.lines if line.startswith(f"{key}=")]
+        environ = {"PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "STATE": str(self.root), **more}
+        words = [word.replace("$$", "$") for word in shlex.split(line)]
+        return subprocess.run(words, env=environ, capture_output=True, text=True, check=False).returncode
+
+    def run(self):
+        """The start's exit code, and what was done until the unit had ended."""
+        (self.root / "did").write_text("")
+        code = self.call("ExecStart")
+        result = "exit-code" if code else "success"
+        self.call("ExecStopPost", SERVICE_RESULT=result, EXIT_CODE="exited", EXIT_STATUS=str(code))
+        return code, (self.root / "did").read_text().splitlines()
+
+
+@pytest.fixture
+def readers(rendered, tmp_path):
+    return Readers(rendered / "porelo-telemetry-readers.service", tmp_path)
+
+
+def test_the_readers_are_the_machine_admins_and_each_change_ends_the_open_pages(readers):
+    """Prevent a former Machine Admin reading on, over an open page or a new one."""
+    readers.admins("ann", "bea")
+    assert readers.run() == (0, ["close", STOP, "set"]) and readers.acl() == BOTH
+    readers.admins("ann")
+    assert readers.run() == (0, ["close", STOP, "set"]) and readers.acl() == ANN
+    readers.admins()
+    assert readers.run() == (0, ["close", STOP, "set"]) and readers.acl() == CLOSED
+
+
+def test_readers_that_stay_the_same_keep_their_open_pages(readers):
+    """Prevent every follow, one each five minutes, closing the page somebody reads."""
+    readers.admins()
+    assert readers.run() == (0, [])
+    readers.admins("bea", "ann")
+    readers.acl(BOTH)
+    assert readers.run() == (0, [])
+
+
+@pytest.mark.parametrize("fault", ["no group", "unknown account", "no list set"])
+def test_a_run_that_fails_leaves_the_page_to_root(readers, fault):
+    """Prevent the old readers staying because the new ones could not be told."""
+    readers.acl(ANN)
+    if fault == "unknown account":
+        readers.admins("ann", "gone")
+    elif fault == "no list set":
+        readers.admins("bea")
+        (readers.root / "broken").touch()
+    code, did = readers.run()
+    assert code != 0 and did[-2:] == ["close", STOP] and readers.acl() == "closed\n"
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [
+        ("signal", "killed", "KILL"),
+        ("success", "killed", "TERM"),
+        ("timeout", "exited", "0"),
+        ("exec", "exited", "203"),
+    ],
+)
+def test_a_run_that_was_broken_off_closes_the_page_and_the_next_one_finishes(readers, ended):
+    """Prevent a run ended by its time limit or for want of memory leaving a list nobody checked."""
+    readers.acl(ANN)
+    readers.call("ExecStopPost", **dict(zip(("SERVICE_RESULT", "EXIT_CODE", "EXIT_STATUS"), ended, strict=True)))
+    assert readers.acl() == "closed\n" and (readers.root / "did").read_text().splitlines() == ["close", STOP]
+    readers.admins("ann")
+    assert readers.run() == (0, ["close", STOP, "set"]) and readers.acl() == ANN
+
+
+def test_a_page_that_cannot_be_closed_loses_its_socket(readers):
+    """Prevent the old readers reading on where the socket's mode cannot be changed."""
+    readers.acl(ANN)
+    (readers.root / "stuck").touch()
+    code, did = readers.run()
+    assert code != 0 and did == ["--no-block stop porelo-telemetry-web.socket", STOP]
+
+
+def test_each_follow_and_each_new_socket_asks_for_the_readers_again(rendered):
+    """Prevent a role that moved staying without effect, and a follow failing or waiting for it."""
+    drop_in = (rendered / "porelo-telemetry-readers.conf").read_text().splitlines()
+    called = "-/usr/bin/systemctl --no-block restart porelo-telemetry-readers.service"
+    assert [line for line in drop_in if not line.startswith("#")] == ["[Service]", f"ExecStopPost={called}"]
+    unit = (rendered / "porelo-telemetry-readers.service").read_text().splitlines()
+    assert "WantedBy=porelo-telemetry-web.socket" in unit and "StartLimitIntervalSec=0" in unit
+
+
+def test_up_brings_the_readers_up_to_date_also_after_a_follow_that_failed():
+    """Prevent an up whose follow took somebody's role and then failed leaving them the page."""
+    steps = yaml.safe_load((ROOT / "roles/porelo/tasks/person.yml").read_text())
+    (follow,) = [step for step in steps if "org, follow" in str(step.get("block")).replace("'", "")]
+    asked, after = follow["always"]
+    unit = "porelo-telemetry-readers.service"
+    assert after["ansible.builtin.systemd_service"] == {"name": unit, "state": "restarted"}
+    # An up for one feature alone leaves the telemetry as it is, and a host set up earlier has no such unit yet.
+    assert asked["ansible.builtin.stat"] == {"path": f"/etc/systemd/system/{unit}"}
+    assert after["when"] == f"{asked['register']}.stat.exists"
 
 
 def test_each_processor_runs_its_own_image_of_the_same_version(rendered):

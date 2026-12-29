@@ -12,7 +12,7 @@ argument_specs:
       telemetry_web_socket: &telemetry_web_socket
         type: path
         default: /run/porelo-telemetry/grafana.sock
-        description: The socket the group porelo-people reaches Grafana's page through.
+        description: The socket the host's Machine Admins reach Grafana's page through.
       telemetry_intake_socket: &telemetry_intake_socket
         type: path
         default: /run/porelo-telemetry/otlp.sock

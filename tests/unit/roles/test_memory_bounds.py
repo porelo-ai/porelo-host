@@ -231,14 +231,20 @@ def test_a_service_that_stands_keeps_its_bound_when_the_features_leave_it_out(tm
     assert set(bounds(host(tmp_path / "none", 64), matrix=False, accounts=accounts)["services"]) == {"telemetry"}
 
 
-def test_the_vms_have_one_bound_and_kvm_takes_one_persons_share_more(tmp_path):
-    """Harm: a person's VM through the system's libvirt takes the memory of everybody."""
+def test_the_vms_have_one_bound_and_kvm_takes_a_share_only_where_people_start_their_own(tmp_path):
+    """Harm: a person's VM on a machine of their own takes everybody's memory, or a host sets a share aside for VMs
+    nobody there can start."""
     root = host(tmp_path, 64)
-    assert bounds(root)["machine_kib"] == 0
-    kvm = bounds(root, kvm=True)
-    assert kvm["machine_kib"] == kvm["person_kib"] > 0
+    without = bounds(root)
+    assert without["machine_kib"] == 0
+    assert bounds(root, kvm=True) == without
     pool = bounds(root, kvm=True, forge=True, pool=POOL)
-    assert pool["machine_kib"] > pool["person_kib"] + POOL["memory"] * 1024
+    assert pool["machine_kib"] > POOL["memory"] * 1024
+    assert pool == bounds(root, forge=True, pool=POOL)
+    own = {"installation": "local", "telemetry": False, "people": 3}
+    local = bounds(root, kvm=True, **own)
+    assert local["machine_kib"] == local["person_kib"] > 0
+    assert local["person_kib"] < bounds(root, **own)["person_kib"]
 
 
 def test_the_people_whose_memory_in_use_is_above_their_new_bound_are_named(tmp_path):
