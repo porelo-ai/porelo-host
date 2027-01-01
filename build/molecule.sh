@@ -50,7 +50,7 @@ if [ -n "$images" ]; then
 fi
 
 # --- the acceptance tooling, handed over from a checked build -------------------------------------------------------
-# The measuring scenario and a local installation make no pool, so they need none handed over.
+# The measuring scenario makes no pool, and a local installation only when asked for one.
 case "$scenario" in measure | local) pool_default=off ;; *) pool_default=on ;; esac
 pool_check=${PORELO_HOST_MOLECULE_POOL:-$pool_default}
 case "$pool_check" in on|off) ;; *) fail 'PORELO_HOST_MOLECULE_POOL must be on or off' ;; esac
@@ -64,8 +64,11 @@ forge_check=${PORELO_HOST_MOLECULE_FORGE:-on}
 case "$forge_check" in on|off) ;; *) fail 'PORELO_HOST_MOLECULE_FORGE must be on or off' ;; esac
 [ "$forge_check" = on ] || [ "$pool_check" = off ] \
     || fail 'PORELO_HOST_MOLECULE_FORGE=off requires PORELO_HOST_MOLECULE_POOL=off: pool jobs need the forge runner'
+# Only the default scenario rents from its pool.
+rents=$pool_check
+[ "$scenario" != local ] || rents=off
 machines=
-if [ "$pool_check" = on ]; then
+if [ "$rents" = on ]; then
     machines=${PORELO_HOST_MACHINES:?set PORELO_HOST_MACHINES to the checked runtime JAR directory}
     machines_digest=${PORELO_HOST_MACHINES_SHA256:?set PORELO_HOST_MACHINES_SHA256 to its manifest SHA-256}
     printf '%s\n' "$machines_digest" | grep -Eqx '[0-9a-f]{64}' || fail 'no SHA-256 for the tooling manifest'
@@ -136,7 +139,7 @@ base=porelo-host-base-$(printf '%s' "$digest" | cut -c1-12).qcow2
 # --- the run's keys and seed -----------------------------------------------------------------------------------------
 mkdir -p "$dir"
 chmod 700 "$dir"
-if [ "$pool_check" = on ]; then
+if [ "$rents" = on ]; then
     mkdir "$dir/machines"
     cp "$machines"/*.jar "$machines/revision" "$machines/SHA256SUMS" "$dir/machines/"
     machines=/work/ansible_collections/porelo/host/target/molecule/$run/machines

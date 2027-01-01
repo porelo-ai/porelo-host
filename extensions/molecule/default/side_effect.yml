@@ -138,6 +138,20 @@
         mode: "0600"
       when: side_effect_forge == 'on'
 
+    # A registration makes it before the record; the pool's down takes the run key from it.
+    - name: Make that project's organization on the forge
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          home=$(getent passwd porelo-forge | cut -d: -f6)
+          printf 'header = "Authorization: token %s"\n' "$(cat "$home/.config/porelo-forge/api.token")" \
+              | curl -fsS --max-time 60 -K - --unix-socket "/run/user/$(id -u porelo-forge)/porelo-forge/http.sock" \
+                  -H 'Content-Type: application/json' -d '{"username": "given-back", "visibility": "private"}' \
+                  -o /dev/null http://localhost/api/v1/orgs
+        executable: /bin/bash
+      changed_when: true
+      when: side_effect_forge == 'on' and side_effect_vm_pool == 'on'
+
     # As the follow writes them while people wait for a place.
     - name: Give sshd the settings for people who wait
       ansible.builtin.shell:
@@ -371,18 +385,15 @@
           {{ side_effect_forge_gates_loaded['stdout'] }} {{ side_effect_forge_gates_loaded['stderr'] }}
       when: side_effect_forge == 'on'
 
-    - name: Read which pool VMs or volumes libvirt still lists, and what of the pool's keys or unit is left
+    - name: Read which pool VMs or volumes libvirt still holds, and what of the pool's keys or unit is left
       ansible.builtin.shell:
         cmd: |
           set -euo pipefail
-          # A host that asked for no KVM has no virsh, so nothing of a pool can stand.
-          domains= volumes=
-          if command -v virsh >/dev/null; then
-              domains=$(virsh -c qemu:///system list --all --name)
-              volumes=$(virsh -c qemu:///system vol-list images | awk 'NR > 2 {print $1}')
-          fi
-          printf '%s\n' "$domains" | grep '^porelo-pool-' || true
-          printf '%s\n' "$volumes" | grep -E '^porelo-pool-(ubuntu|fedora)-' || true
+          # KVM's removal stopped libvirt, so its files are read: a VM's definition, a volume's disk. The base stays.
+          for dir in /etc/libvirt/qemu /var/lib/libvirt/images; do
+              [ ! -d "$dir" ] || find "$dir" -maxdepth 1 \
+                  \( -name 'porelo-pool-*.xml' -o -name 'porelo-pool-ubuntu-*' -o -name 'porelo-pool-fedora-*' \)
+          done
           find /var/lib/porelo-host/pool -maxdepth 1 \
               \( -name 'porelo-pool-*' -o -name 'run-key*' -o -name cloud-config \) 2>/dev/null || true
           for path in /etc/porelo-host/pool /etc/systemd/system/porelo-pool-revert.service; do

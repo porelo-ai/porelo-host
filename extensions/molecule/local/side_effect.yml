@@ -4,7 +4,26 @@
   hosts: all
   gather_facts: false
   become: true
+  vars:
+    side_effect_vm_pool: "{{ lookup('ansible.builtin.env', 'PORELO_HOST_MOLECULE_POOL', default='off') }}"
   tasks:
+    # Before the person's own libvirt is put in anew below: its network would then run without a stored definition.
+    - name: Install the VM pool and take it alone out again
+      ansible.builtin.script:
+        cmd: files/pool.sh molperson
+        executable: /bin/bash
+      register: side_effect_pool
+      changed_when: true
+      failed_when: false
+      when: side_effect_vm_pool == 'on'
+
+    - name: Assert that the pool is gone, and the forge and KVM stayed
+      ansible.builtin.assert:
+        that: side_effect_pool.rc == 0
+        fail_msg: "{{ side_effect_pool.stdout_lines }} {{ side_effect_pool.stderr }}"
+        success_msg: "{{ side_effect_pool.stdout_lines }}"
+      when: side_effect_vm_pool == 'on'
+
     - name: Install over the person's own KVM and take it out again, and be refused over their homeserver
       ansible.builtin.script:
         cmd: files/standing.sh molperson

@@ -54,6 +54,11 @@ The pool scenario also needs `PORELO_HOST_MACHINES`, the checked runtime JAR dir
 
     PORELO_HOST_MOLECULE_POOL=on build/molecule.sh default
 
+With the pool on, the scenario `local` has the package's root entry install the VM pool and take it alone out again,
+while the forge and KVM stay; it runs no pool acceptance, so it needs no JARs:
+
+    PORELO_HOST_MOLECULE_POOL=on build/molecule.sh local
+
 - The pool run needs KVM and the forge enabled.
 - Package version and legacy-program absence verification are active.
 - Organization follow and pool/gate acceptance use the package.
