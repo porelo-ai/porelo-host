@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -62,10 +63,37 @@ def ar_members(deb):
     return members
 
 
-def build(tmp_path, source):
+def build(tmp_path, source, *options):
     return subprocess.run(
-        [sys.executable, str(BUILD), str(source), str(tmp_path / "out")], text=True, capture_output=True, check=False
+        [sys.executable, str(BUILD), *options, str(source), str(tmp_path / "out")],
+        text=True,
+        capture_output=True,
+        check=False,
     )
+
+
+# A hand-over that sorts above a later channel build would keep a machine from ever taking that one.
+def test_a_hand_over_lies_between_the_installed_snapshot_and_the_next(tmp_path):
+    source, version = archive(tmp_path)
+    release = version.split("~")[0]
+    done = build(tmp_path, source, "--installed", f"{release}~snapshot.75")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (deb,) = (tmp_path / "out").glob("*.deb")
+    made = re.fullmatch(r"porelo-host-collection_(.+)_all\.deb", deb.name)[1]
+    assert re.fullmatch(re.escape(f"{release}~snapshot.75+local.") + r"[0-9]{8}T[0-9]{6}", made), made
+    with tarfile.open(fileobj=io.BytesIO(ar_members(deb)["control.tar.gz"])) as meta:
+        assert f"Version: {made}\n" in meta.extractfile("./control").read().decode()
+    if shutil.which("dpkg"):
+        for lower, higher in ((f"{release}~snapshot.75", made), (made, f"{release}~snapshot.76")):
+            subprocess.run(["dpkg", "--compare-versions", lower, "lt", higher], check=True)
+
+
+@pytest.mark.parametrize("installed", ["0.0.1~snapshot.75", "{release}~snapshot", "{release}~snapshot.75+local.1"])
+def test_a_hand_over_for_another_release_or_an_unnumbered_snapshot_is_refused(tmp_path, installed):
+    source, version = archive(tmp_path)
+    done = build(tmp_path, source, "--installed", installed.format(release=version.split("~")[0]))
+    assert done.returncode != 0 and "REFUSED" in done.stderr, done.stdout + done.stderr
+    assert not list(tmp_path.rglob("*.deb"))
 
 
 def test_deb_contains_only_packaged_code_and_exact_polkit_authorization(tmp_path):

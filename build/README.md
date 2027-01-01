@@ -30,4 +30,6 @@ prints the `porelo-host` package for `PORELO_HOST_DEB`.
 plans with. It reads the version from the tarball's manifest, maps `-snapshot` to Debian's `~snapshot`, rejects links
 and paths outside the collection, and gives every payload member root ownership. The package adds the fixed
 installation entry and its polkit action from `../packages/porelo-host-collection/`. A release attaches the Debian
-package beside the tarball, with its digest in `SHA256SUMS`.
+package beside the tarball, with its digest in `SHA256SUMS`. With `--installed 0.5.14~snapshot.75`, the numbered
+snapshot a machine holds, it builds a hand-over `0.5.14~snapshot.75+local.<UTC stamp>`: dpkg installs it over that
+snapshot, and the channel's next one over it. The Build and the release call it without.

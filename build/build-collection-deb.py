@@ -11,6 +11,7 @@ import shutil
 import sys
 import tarfile
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -54,6 +55,14 @@ def unpack(source, destination):
     if identity["namespace"] != "porelo" or identity["name"] != "host" or not VERSION.fullmatch(version):
         raise ValueError("The archive must name porelo.host and a release or snapshot version")
     return version.replace("-snapshot", "~snapshot")
+
+
+def hand_over(version, installed):
+    """The version of a hand-over: above the installed snapshot, below the channel's next, so that one still comes."""
+    numbered = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)~snapshot\.[0-9]+", installed)
+    if not numbered or numbered[1] != version.split("~")[0]:
+        raise ValueError(f"--installed must be a numbered snapshot of {version.split('~')[0]}, not {installed}")
+    return f"{installed}+local.{datetime.now(timezone.utc):%Y%m%dT%H%M%S}"
 
 
 def first_porelo(collection):
@@ -127,13 +136,15 @@ def write_deb(stage, artifact):
             target.write(ar_member(name, content))
 
 
-def build(source, output):
+def build(source, output, installed=None):
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="collection-deb-", dir=output) as temporary:
         stage = Path(temporary)
         collection = stage / "usr/share/porelo-host/collection/ansible_collections/porelo/host"
         collection.mkdir(parents=True)
         version = unpack(source, collection)
+        if installed is not None:
+            version = hand_over(version, installed)
         copy(PACKAGE / "installation", stage / "usr/libexec/porelo-host/installation", 0o755)
         copy(
             PACKAGE / "org.porelo.host.installation.policy",
@@ -177,9 +188,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tarball", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--installed",
+        metavar="VERSION",
+        help="build a hand-over, versioned <VERSION>+local.<UTC stamp>, for a machine that holds this snapshot",
+    )
     args = parser.parse_args()
     try:
-        build(args.tarball, args.output)
+        build(args.tarball, args.output, args.installed)
     except (OSError, ValueError, KeyError, TypeError, tarfile.TarError) as error:
         print(f"REFUSED: {error}", file=sys.stderr)
         return 1
