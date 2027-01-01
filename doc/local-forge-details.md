@@ -651,10 +651,14 @@ approved `main` stands against the central forge, as one JSON object with `proje
   receives it only as a header in its environment, never on a command line, and the command's output names no token.
 - The token for a project's initial repository migration arrives only on `org refresh` standard input. A project stands
   as `waiting-for-token` until it arrives.
-- Refresh takes a token only while the last pass recorded something waiting for one - a project, a repository or a
-  take-off held on the host - or before any pass has recorded anything, on a host with a forge of its own as on one
-  without. Otherwise it changes nothing and exits 65 with "nothing on this host waits for a token; org refresh requires
-  empty standard input".
+- Refresh with a token first adds the host's organization key where the host has added none yet. On a host that
+  already follows, one with an imported identity among them, it first fetches the organization with the host's own
+  key, and only where that fetch cannot reach the organization does it add the key again with the token.
+- Where that fetch works, the key is left alone, and the token is taken only while something waits for one - a project,
+  a repository or a take-off held on the host - or before any follow has recorded anything, on a host with a forge of
+  its own as on one without. Otherwise refresh changes nothing and exits 65 with "nothing on this host waits for a
+  token; org refresh requires empty standard input".
+- A host with an imported identity that holds at least one repository follows without a token.
 - A project or repository signed since the last pass is seen only after the next one, so `org follow` runs first.
 
 ### Migrating a repository

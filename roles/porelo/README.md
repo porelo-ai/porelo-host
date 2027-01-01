@@ -69,17 +69,19 @@ before then restores the existing account, completing subordinate IDs and linger
 Purge deletes the person's Forgejo users and their tokens, including the task gate's user.
 A person still listed in a project, locked there or holding a revoked card,
 is locked and never purged. A card replaced under another key takes the login back, while the old key stays on the KRL
-for good. Nothing is followed until `org refresh`, given the host admin's central token once on
+for good. A host with an imported identity that holds at least one repository follows without a token. On any other,
+nothing is followed until `org refresh`, given the host admin's central token once on
 standard input, has had `porelo org add-read-key` add the host's read key; the token is kept nowhere, and until then
 `org status` answers `"organization":"waiting-for-token"`. Each follow also compares the projects in the taken
 state with the host's project records. With a forge, it registers each new project under an unlocked project admin
 and that admin's current signing key. The project stands as `waiting-for-token` until `org refresh` receives the host
 admin's central token on standard input and migrates the repository the state names. The token is kept in memory
 for that refresh alone. Empty standard input follows immediately without migrating a waiting repository. A token
-is taken only while the last pass recorded a project, a repository or a held take-off waiting for one, or before any
-pass recorded anything, with a forge or without; otherwise refresh changes nothing and exits 65 with "nothing on this
-host waits for a token; org refresh requires empty standard input". A project or repository signed since the last pass
-is seen only after the next one, so `org follow` runs first.
+first adds the host's organization key where the host has added none yet, and adds it again where the host's own key no
+longer reaches the organization. Where that key works, a token is taken only while a project, a repository or a held
+take-off waits for one, or before any follow recorded anything, with a forge or without; otherwise refresh changes
+nothing and exits 65 with "nothing on this host waits for a token; org refresh requires empty standard input". A
+project or repository signed since the last pass is seen only after the next one, so `org follow` runs first.
 A host without a forge admits the members without running a forge command.
 
 Taking a project off runs the project helper's removal after membership revocation. An unpushed commit keeps the
