@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a machine without Porelo, `up` tries the install of missing packages up to three more times, after 5, 20 and 60
+  seconds, also when a package source refuses a package. It stopped at once on such a refusal.
 - A removal run with a plain `ansible-playbook`, without the lines callback, takes a feature's lock for its own process.
   It took the lock for another run's process when one was changing the installation, and was refused when none was
   (`doc/installation.md`).

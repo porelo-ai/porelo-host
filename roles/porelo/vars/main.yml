@@ -51,8 +51,8 @@ __porelo_gvisor_script: /usr/share/porelo/setup/porelo-gvisor.sh
 # Porelo's setup script, which the collection carries for a machine without a porelo that brings it: the one place its
 # version and digest are pinned. The build fetches it from here; no step fetches it on a host.
 __porelo_setup_script:
-  url: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb/setup/porelo-setup-0.5.2~snapshot.774.sh
-  sha256: bb9e9beb6e00122f0f2bc6e6088aa9ffdb8fde356c0ee3a491cf14f68f66ce5f
+  url: https://fuinorg.jfrog.io/artifactory/porelo-dist-deb/setup/porelo-setup-0.5.2~snapshot.802.sh
+  sha256: bd0c3f0f09cd967775d85529ef2f23550f971c84aab4ec007165a109e356b97b
 # The first porelo whose own script follows the contract Setup; from it on the installed one runs.
 __porelo_setup_floor: "0.5.2~snapshot.774"
 # What each exit code of the script means for up, and 70 of the program that runs it.
