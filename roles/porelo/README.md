@@ -74,9 +74,10 @@ nothing is followed until `org refresh`, given the host admin's central token on
 standard input, has had `porelo org add-read-key` add the host's read key; the token is kept nowhere, and until then
 `org status` answers `"organization":"waiting-for-token"`. Each follow also compares the projects in the taken
 state with the host's project records. With a forge, it registers each new project under an unlocked project admin
-and that admin's current signing key. The project stands as `waiting-for-token` until `org refresh` receives the host
-admin's central token on standard input and migrates the repository the state names. The token is kept in memory
-for that refresh alone. Empty standard input follows immediately without migrating a waiting repository. A token
+and that admin's current signing key. The follow takes each repository the state names with the read key the host
+carries for it, without a token. The project stands as `waiting-for-token` until the host holds them all; one it carries
+no key for, or whose key the central forge refuses, needs `org refresh` with the host admin's central token on standard
+input. The token is kept in memory for that refresh alone. Empty standard input follows immediately without one. A token
 first adds the host's organization key where the host has added none yet, and adds it again where the host's own key no
 longer reaches the organization. Where that key works, a token is taken only while a project, a repository or a held
 take-off waits for one, or before any follow recorded anything, with a forge or without; otherwise refresh changes

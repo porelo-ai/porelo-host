@@ -305,7 +305,7 @@ Success prints one compact JSON line, in this field order:
 `porelo-host project remove <project>` first lists every repository and package version, then compares before it
 deletes:
 
-- A project migrated by refresh has a separate read-only deploy key for each migrated repository, under root's private
+- A project has a separate read-only deploy key for each repository taken from the central forge, under root's private
   `/etc/porelo-host/organization/read/projects/<project>/`.
 - Removal fetches every central ref with those keys and the organization's pinned SSH host keys, then compares all
   commits reachable from local refs, including task branches and tags.
@@ -413,7 +413,7 @@ The follow reconciles each project's persons with the [state it took](#the-hosts
 - The required organization follow fetches the signed organization from the central forge five minutes after each
   follow ended, times `porelo_host_limits_polling`.
 - Its immediate refresh needs empty stdin, and takes the host admin's central token on standard input to add the
-  organization's read key after setup or migrate projects waiting for that token.
+  organization's read key after setup or to take the repositories that wait for that token.
 - Setup supplies the initial admin pin and organization deploy key; a taken state advances the pin.
 - Project files are readable through per-member ACLs, and membership loss locks an account for seven days before
   automatic purge.
@@ -520,8 +520,8 @@ The first accepted push of a commit to the host's forge is its arrival, and ther
 A repository's migration is not an arrival. The follow arms each repository:
 
 1. It links the hook first.
-2. It records the history the repository holds as `migrated`, not judged here, since the central forge took those
-   commits.
+2. It records the history the repository holds as `migrated`, not judged here. Of a repository taken with its read key
+   that is only what came from the central forge.
 3. Last it writes an `armed` line.
 
 A commit pushed between the link and the listing is judged and kept once. Only later pushes are arrivals. A repository
@@ -577,7 +577,8 @@ the project and repositories.
   for credentials.
 - **The config.** It is read only from the caller's `getent passwd` home (never `$HOME`): a plain file of theirs, not
   a link, mode `0600`, in a `0700` directory of theirs, written by the host's follow, as that person, from the
-  project's repositories on the forge and their `original_url`. Anything else is refused naming what was found.
+  project's repositories on the forge and their confirmed addresses at the central forge. Anything else is refused
+  naming what was found.
 - **The local token.** It reads local `main` with the person's own local forge token from `sudo -n
   /usr/sbin/porelo-host forge issue-token`, which refuses a locked person or one no project holds (a failed token
   request refuses with `69`).
@@ -637,7 +638,7 @@ approved `main` stands against the central forge, as one JSON object with `proje
 | `ahead` | With `commits` |
 | `up-to-date` | Up to date |
 | `moved-on` | The central forge moved on or the two went apart, so a push would be refused |
-| `cannot-say` | With `why`: `no-read-key`, `unreachable`, `no-central-main` or `local` |
+| `cannot-say` | With `why`: `no-read-key`, `unreachable`, `no-central-main`, `not-on-host` or `local` |
 
 - No repositories at all means the host could not say.
 - The follow reads it with the repository's read key by `git ls-remote`, clones nothing, and writes
@@ -649,8 +650,9 @@ approved `main` stands against the central forge, as one JSON object with `proje
 
 - The gathered push asks for the central token with hidden input in the SSH terminal and stores it nowhere; git
   receives it only as a header in its environment, never on a command line, and the command's output names no token.
-- The token for a project's initial repository migration arrives only on `org refresh` standard input. A project stands
-  as `waiting-for-token` until it arrives.
+- The host takes a repository with the read key it carries for it, in any follow and without a token. It needs the token
+  only for a repository it carries no key for, or whose key the central forge refuses. That token arrives only on
+  `org refresh` standard input. A project stands as `waiting-for-token` until the host holds every repository.
 - Refresh with a token first adds the host's organization key where the host has added none yet. On a host that
   already follows, one with an imported identity among them, it first fetches the organization with the host's own
   key, and only where that fetch cannot reach the organization does it add the key again with the token.
@@ -663,18 +665,23 @@ approved `main` stands against the central forge, as one JSON object with `proje
 
 ### Migrating a repository
 
-- Refresh passes the token once to the root project helper on a pipe; the helper adds a read-only deploy key to the
-  central repository and migrates the repository the organization state names through Forgejo's private socket API,
-  with the token in the request body alone.
+- A repository whose read key the host carries is fetched from the central forge with that key alone, all its branches
+  and tags, and pushed to the host's forge. That starts no workflow run, and the central forge's API is not asked. One
+  that does not fit into a follow's time is tried again by the next follow.
+- For any other, refresh passes the token once to the root project helper on a pipe; the helper adds a read-only deploy
+  key to the central repository and migrates the repository the organization state names through Forgejo's private
+  socket API, with the token in the request body alone.
 - The central forge is reached through the adapter the organization's settings name (`settings.forge_adapter`), which
   `up` installs; where they name none, `up` says so in a note and the host adds no read key.
-- HTTPS and git SSH project addresses are normalized to the central forge's HTTPS clone address.
+- With a token, HTTPS and git SSH project addresses are normalized to the central forge's HTTPS clone address. A
+  repository taken with its read key is fetched over SSH, at the recorded address and port.
 - The central forge must match the organization's adapter settings, which this helper reads as an indented
   `repository:` setting, optionally single- or double-quoted; other spellings are refused before sending the token.
 - An existing matching migration and deploy key are kept on retry.
 - A refusal stands as the project's `why` in `org status` until a later try ends, in the helper's last line and with
   its exit code, and reaches the journal; its other output never does.
-- The follow then writes members' push configs from Forgejo's repositories and their `original_url`.
+- The follow then writes members' push configs for the repositories with a confirmed address at the central forge. It
+  leaves out any other and names it.
 
 ### Deploy keys at the central forge
 
@@ -701,8 +708,8 @@ At each follow the host also reads the project's signed file:
 
 - The file's `repositories.<name>.central` names what else is taken: with the token at hand, all of them in the same
   follow, each with its own read key.
-- One named later waits for a token and says so; one refused is named in `why`, and the rest go on; one taken out of
-  the file stays with its work.
+- One named later waits for a token and says so, unless the host carries its read key; one refused is named in `why`,
+  and the rest go on; one taken out of the file stays with its work.
 - Where the host's card in the organization's state names some of the file's repositories (`repositories: [...]` on its
   project; absent, null or empty carries all), only those are taken; the project's own repository is taken in any
   case, as its file lives there.
