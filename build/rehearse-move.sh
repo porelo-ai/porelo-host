@@ -853,6 +853,7 @@ sys.exit(0 if person.get("state") == "active" and any(row.get("project") == sys.
         [ "$tries" -gt 0 ] || { echo "the follow did not admit $person to $project; its last answer, if any, is in $report/org-status.json"; return 1; }
         sleep "$pause"
     done
+    # read-keys must know every repository whatever later steps did, one a resumed run no longer finds too.
     # Asked of the person's own client, since their Porelo on the host is in no organization.
     timeout --kill-after=5 300 "$org_program" project show --refresh --json "$project" > "$report/project-show.json.tmp"
     mv "$report/project-show.json.tmp" "$report/project-show.json"
@@ -861,10 +862,13 @@ repositories = json.load(open(sys.argv[1]))["repositories"]
 if repositories["state"] != "read":
     sys.exit("project show read no repositories: " + str(repositories.get("why")))
 own = repositories["own"]
+with open(sys.argv[2], "a") as kept:
+    for address in [own] + [row.get("central") or row["name"] for row in repositories["names"]]:
+        print(address, file=kept)
 chosen = next((row["name"] for row in repositories["names"] if row["name"] != own), own)
 if not re.fullmatch("[a-z0-9][a-z0-9-]*", chosen or ""):
     sys.exit(f"project show names no repository by a plain name: {chosen!r}")
-print(chosen)' "$report/project-show.json" > "$state/repository"
+print(chosen)' "$report/project-show.json" "$report/project-repositories" > "$state/repository"
 }
 
 # Puts the central token on standard input into the person's Porelo as the credential the host's push finds by need: a
@@ -1014,7 +1018,7 @@ rented_read_keys() {
     else
         python3 -I -c '
 import json, re, subprocess, sys, urllib.error, urllib.request
-program, machine, states, shown, project, repository, since, fingerprint = sys.argv[1:9]
+program, machine, states, kept, project, repository, since, fingerprint = sys.argv[1:9]
 done = subprocess.run([program], stdout=subprocess.PIPE)
 token = done.stdout.decode().strip()
 if done.returncode != 0 or not token:
@@ -1024,9 +1028,25 @@ found = re.search(r"repository: *[\x22\x27]?git@github\.com:([A-Za-z0-9-]+)/([A-
 if not found:
     sys.exit("the machine file names no organization repository on github.com")
 owner, org_repo = found.groups()
-names = {project, repository}
+org = f"{owner}/{org_repo}"
+names = {f"{owner}/{name}" for name in (project, repository) if name}
+unknown = []
 try:
-    names |= {row["repository"] for row in json.load(open(states)).get("repositories", [])}
+    addresses = open(kept).read().split()
+except OSError as error:
+    addresses = []
+    unknown.append(f"{type(error).__name__}: {error}")
+for address in addresses:
+    # A plain name is a repository of the organization; an address may name another owner and another name.
+    at = re.fullmatch(r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9-]+/[A-Za-z0-9._-]+?)(?:\.git)?/?", address)
+    if at:
+        names.add(at.group(1))
+    elif re.fullmatch("[A-Za-z0-9._-]+", address):
+        names.add(f"{owner}/{address}")
+    else:
+        unknown.append(f"{address} is no repository on github.com")
+try:
+    names |= {owner + "/" + row["repository"] for row in json.load(open(states)).get("repositories", [])}
 except (OSError, ValueError):
     pass
 def call(method, path):
@@ -1038,7 +1058,7 @@ def call(method, path):
 def keys(repo):
     found, page = [], 1
     while True:
-        batch = call("GET", f"/repos/{owner}/{repo}/keys?per_page=100&page={page}")
+        batch = call("GET", f"/repos/{repo}/keys?per_page=100&page={page}")
         found += batch
         if len(batch) < 100:
             return found
@@ -1046,28 +1066,33 @@ def keys(repo):
 def ours(repo, key):
     if key["created_at"] < since:
         return False
-    if repo == org_repo:
+    if repo == org:
         return bool(fingerprint) and key["title"] == "porelo host read key " + fingerprint
     return key["title"] == "porelo host rented project " + project
 if not fingerprint:
-    print(f"left {owner}/{org_repo}: the host read key fingerprint was not recorded, its key is not identified")
+    print(f"left {org}: the host read key fingerprint was not recorded, its key is not identified")
 left = 0 if fingerprint else 1
-for repo in [org_repo] + sorted(names - {org_repo}):
+for reason in unknown:
+    print(f"keys may be left, a repository of {project} is not known: {reason}")
+    left += 1
+for repo in [org] + sorted(names - {org}):
     try:
         for key in [k for k in keys(repo) if ours(repo, k)]:
             ident, title = key["id"], key["title"]
-            call("DELETE", f"/repos/{owner}/{repo}/keys/{ident}")
-            print(f"removed {owner}/{repo} {ident} {title}")
+            call("DELETE", f"/repos/{repo}/keys/{ident}")
+            print(f"removed {repo} {ident} {title}")
         for key in [k for k in keys(repo) if ours(repo, k)]:
             ident, title = key["id"], key["title"]
-            print(f"left {owner}/{repo} {ident} {title}")
+            print(f"left {repo} {ident} {title}")
             left += 1
+        print(f"asked {repo}")
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
-        print(f"no repository {owner}/{repo} at central")
+        print(f"no repository {repo} at central")
 sys.exit(1 if left else 0)
-' "$central_token" "$machine_file" "$report/central-state.json" "$project" "$repository" "$run_started" \
+' "$central_token" "$machine_file" "$report/central-state.json" "$report/project-repositories" "$project" "$repository" \
+            "$run_started" \
             "$(cat "$state/org-read-key" 2>/dev/null || true)" >> "$report/read-keys.log" 2>&1 || keys_status=$?
     fi
     if [ "$keys_status" = 0 ]; then

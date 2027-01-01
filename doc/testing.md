@@ -227,6 +227,10 @@ Without the phase 2 options `rented` stops after `up`. With them it also:
 - **Leaving** (`org-follow`). Before `down`, takes the project off `rented` and has the host follow that as root
   while the organization still lists it, so the persons' project memberships are gone, since `down` refuses a host
   where any are left; then takes `rented` out of the organization, and names it if that fails.
+- **The read keys** (`read-keys`). Takes this run's read keys off the organization's repository and every repository of
+  the project, by their addresses at central, and lists them again. It knows them from every answer `project show` gave
+  in the run, so a run that ended before push-pull leaves none, nor does a resumed one; without an answer the step
+  fails and says that keys may be left.
 
 ### The story tests
 
