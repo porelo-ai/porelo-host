@@ -38,8 +38,8 @@ def archive(tmp_path, extra=None):
     with tarfile.open(source, "w:gz") as tar:
         for name, content in files.items():
             record = tarfile.TarInfo(name)
-            if content is None:
-                record.type, record.linkname = tarfile.SYMTYPE, "/tmp/echo-marker"
+            if isinstance(content, tuple):
+                record.type, record.linkname = content
                 tar.addfile(record)
             else:
                 payload = content.encode()
@@ -133,10 +133,17 @@ def test_a_first_porelo_that_is_no_version_makes_no_package(tmp_path, floor):
     assert not list(tmp_path.rglob("*.deb"))
 
 
-# A collection archive must never overwrite the builder's files or install a symlink to caller-owned code.
+# A collection archive must never overwrite the builder's files or install a link or a hidden file.
 @pytest.mark.parametrize(
     "name, content",
-    [("../echo-marker", "marker"), ("/tmp/echo-marker", "marker"), ("plugins/callback/planted.py", None)],
+    [
+        ("../echo-marker", "marker"),
+        ("/tmp/echo-marker", "marker"),
+        ("plugins/callback/planted.py", (tarfile.SYMTYPE, "/tmp/echo-marker")),
+        # To a member the archive holds, so only its kind can refuse it.
+        ("plugins/callback/planted.py", (tarfile.LNKTYPE, "plugins/callback/lines.py")),
+        ("plugins/callback/.planted.py", "marker"),
+    ],
 )
 def test_unsafe_archive_is_refused_without_a_package(tmp_path, name, content):
     source = archive(tmp_path, {name: content})[0]
