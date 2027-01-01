@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A removal run with a plain `ansible-playbook`, without the lines callback, takes a feature's lock for its own process.
+  It took the lock for another run's process when one was changing the installation, and was refused when none was
+  (`doc/installation.md`).
 - The refusal to remove the message filter without `--unsafe-confirmed` gives the right reason: without a filter Porelo
   sends nothing a task writes, rather than sending it unchecked (`doc/installation.md`).
 - A server with a 64-bit ARM processor is set up from start to end: `up` takes the telemetry's images and the JDK of the

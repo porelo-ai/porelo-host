@@ -2,7 +2,9 @@
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -19,8 +21,9 @@ HOLDER = {
 }
 
 
-def machine(tmp_path, feature, state="installed", lock=True, run_lock=True, also=(), lock_file=True):
-    """A test root with the features' records and lock files, and /proc/locks naming this run's installation lock."""
+def machine(tmp_path, feature, state="installed", lock=True, also=()):
+    """A test root with the features' records and lock files, and /proc/locks naming another run, pid 5151, as the holder
+    of the installation lock."""
     root = tmp_path / "root"
     (root / "etc/porelo-host/features").mkdir(parents=True)
     (root / "run/porelo-features").mkdir(parents=True)
@@ -38,11 +41,9 @@ def machine(tmp_path, feature, state="installed", lock=True, run_lock=True, also
     status = installation.stat()
     device = "%02x:%02x" % (os.major(status.st_dev), os.minor(status.st_dev))
     (root / "proc/locks").write_text(
-        ("1: FLOCK  ADVISORY  WRITE 5151 %s:%d 0 EOF\n" % (device, status.st_ino) if run_lock else "")
+        "1: FLOCK  ADVISORY  WRITE 5151 %s:%d 0 EOF\n" % (device, status.st_ino)
         + "2: FLOCK  ADVISORY  READ 4242 00:19:99 0 EOF\n"
     )
-    if not lock_file:
-        installation.unlink()
     return root
 
 
@@ -70,17 +71,18 @@ def stubs(tmp_path, take, holders=0):
     return folder, calls
 
 
-def remove(root, folder, feature, play="remove.yml", **given):
+def run(root, folder, feature, play="remove.yml", callback="porelo.host.lines", program=("ansible-playbook",), **given):
+    """The run's exit code, its output and the pid of its ansible-playbook."""
     environment = dict(
         os.environ,
-        ANSIBLE_STDOUT_CALLBACK="porelo.host.lines",
+        ANSIBLE_STDOUT_CALLBACK=callback,
         ANSIBLE_NOCOLOR="1",
         PATH=f"{folder}:{os.environ['PATH']}",
     )
     environment.pop("PORELO_HOST_LINES_FILE", None)
-    done = subprocess.run(
+    with subprocess.Popen(
         [
-            "ansible-playbook",
+            *program,
             "-i",
             "localhost,",
             str(HERE / "plays" / play),
@@ -92,14 +94,20 @@ def remove(root, folder, feature, play="remove.yml", **given):
             ),
         ],
         env=environment,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=False,
-    )
-    lines = [json.loads(line) for line in done.stdout.splitlines()]
+    ) as process:
+        out, err = process.communicate()
+    return process.returncode, out, err, process.pid
+
+
+def remove(root, folder, feature, **given):
+    code, out, err = run(root, folder, feature, **given)[:3]
+    lines = [json.loads(line) for line in out.splitlines()]
     for line in lines:
         del line["at"]
-    return done.returncode, lines, done.stdout + done.stderr
+    return code, lines, out + err
 
 
 def started(lines):
@@ -112,7 +120,6 @@ def test_a_held_feature_is_refused_with_its_holders_before_anything_changes(tmp_
     code, lines, output = remove(root, folder, "forge")
     assert code != 0, output
     assert lines[-1] == {"v": 1, "state": "held", "feature": "forge", "holders": [HOLDER]}, output
-    assert "feature take forge --until-pid 5151 --at-most 3600" in calls.read_text(), calls.read_text()
     assert not [task for task in started(lines) if "being taken out" in task or "Stop the forge" in task], output
     assert json.loads((root / "etc/porelo-host/features/forge.json").read_text())["state"] == "installed"
 
@@ -135,12 +142,29 @@ def test_an_installed_feature_without_its_lock_file_is_unchecked(tmp_path):
     assert not calls.exists()
 
 
-def test_a_run_holding_no_installation_lock_is_unchecked(tmp_path):
-    root = machine(tmp_path, "vm-pool", run_lock=False)
+# Bound to another run's process, the lock would go with that run while this one still takes the feature out.
+@pytest.mark.parametrize("callback", ["ansible.builtin.default", "porelo.host.lines"])
+def test_the_lock_is_bound_to_this_runs_own_process_while_another_run_holds_the_installation_lock(tmp_path, callback):
+    root = machine(tmp_path, "forge")
+    folder, calls = stubs(tmp_path, take=69)
+    unused_code, out, err, pid = run(root, folder, "forge", callback=callback)
+    assert calls.read_text() == f"feature take forge --until-pid {pid} --at-most 3600\n", out + err
+
+
+def test_the_entrys_own_process_is_taken_when_it_names_one(tmp_path):
+    root = machine(tmp_path, "forge")
+    folder, calls = stubs(tmp_path, take=69)
+    output = remove(root, folder, "forge", porelo_host_run_pid=4711)[2]
+    assert calls.read_text() == "feature take forge --until-pid 4711 --at-most 3600\n", output
+
+
+def test_a_run_whose_own_process_is_not_found_is_unchecked(tmp_path):
+    root = machine(tmp_path, "vm-pool")
     folder, calls = stubs(tmp_path, take=0)
-    code, lines, output = remove(root, folder, "vm-pool")
+    # Started through its interpreter, the process has the interpreter's name.
+    code, lines, output = remove(root, folder, "vm-pool", program=(sys.executable, shutil.which("ansible-playbook")))
     assert code != 0, output
-    assert lines[-1]["state"] == "unchecked" and "installation lock" in lines[-1]["msg"], output
+    assert lines[-1]["state"] == "unchecked" and "ansible-playbook process" in lines[-1]["msg"], output
     assert not calls.exists()
 
 
@@ -176,15 +200,6 @@ def test_the_remove_playbook_refuses_a_feature_list_it_cannot_mean_before_any_fe
     assert "Take the lock of each named feature" not in done.stdout + done.stderr
 
 
-def test_a_run_whose_installation_lock_file_is_gone_is_unchecked(tmp_path):
-    root = machine(tmp_path, "forge", lock_file=False)
-    folder, calls = stubs(tmp_path, take=0)
-    code, lines, output = remove(root, folder, "forge")
-    assert code != 0, output
-    assert lines[-1]["state"] == "unchecked" and "installation lock" in lines[-1]["msg"], output
-    assert not calls.exists()
-
-
 # Held, but nobody can say by whom: never a held line naming nobody, never a plain failure.
 def test_a_held_feature_whose_holders_cannot_be_read_is_unchecked(tmp_path):
     root = machine(tmp_path, "forge")
@@ -215,10 +230,8 @@ def test_several_features_are_all_locked_before_any_is_taken_out(tmp_path):
     code, lines, output = remove(root, folder, ["forge", "matrix"], play="remove-many.yml")
     assert code != 0, output
     assert lines[-1] == {"v": 1, "state": "held", "feature": "matrix", "holders": [HOLDER]}, output
-    assert calls.read_text().splitlines()[:2] == [
-        "feature take forge --until-pid 5151 --at-most 3600",
-        "feature take matrix --until-pid 5151 --at-most 3600",
-    ], calls.read_text()
+    taken = [call.split()[:3] for call in calls.read_text().splitlines()[:2]]
+    assert taken == [["feature", "take", "forge"], ["feature", "take", "matrix"]], calls.read_text()
     assert not [
         line for line in lines if "Run the removal" in line.get("task", "") and line["state"] in ("ok", "changed")
     ], output

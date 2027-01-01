@@ -110,8 +110,9 @@ it. The entry's playbooks inherit it. The directory is `root:root 0755`, the fil
 running change from a partial one by whether the lock is held, as `/proc/locks` shows, and never takes it.
 
 A removal's tasks run in several processes, so it takes a feature's lock with Porelo's `porelo feature take <feature>
---until-pid <pid> --at-most 3600`, the pid being that of the entry's run or of the `ansible-playbook` that holds the
-installation lock: the feature's lock is kept until the run ends, and at most an hour.
+--until-pid <pid> --at-most 3600`, the pid being that of the entry's run or of the run's own `ansible-playbook`: the
+feature's lock is kept until that run ends, and at most an hour. A run whose `ansible-playbook` is not a process of the
+same machine is refused as unchecked.
 
 ### The set-up
 
