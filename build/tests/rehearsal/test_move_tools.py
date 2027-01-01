@@ -829,6 +829,9 @@ elif name == 'ansible-playbook':
     sys.exit(settings.get('down_rc', 2 if partial else 0))
 elif name == 'sshd':
     event(name, args=args)
+elif name == 'org-program' and args[:2] == ['project', 'show']:
+    names = [dict(name=args[-1], central='https://github.com/org/' + args[-1])]
+    print(json.dumps(dict(repositories=dict(state='read', own=args[-1], names=names))))
 elif name == 'org-program':
     event('org', args=args)
     verb = args[2] if len(args) > 2 else ''
@@ -955,6 +958,7 @@ class RentedServer:
             command.write_text(f"#!{sys.executable}\n" + RENTED_COMMANDS)
             command.chmod(0o755)
         fake(self.root / "build", "tools.sh", 'exec "$REHEARSAL_TEST_BIN/collection-build" "$@"\n')
+        fake(self.root / "build", "fetch-setup.sh", "exit 0\n")
         for name in ("virsh", "podman", "scp"):
             fake(self.bin, name, f'echo "unexpected {name}" >&2\nexit 99\n')
         self.key = tmp_path / "private key"
@@ -1668,6 +1672,7 @@ PHASE_TWO_STEPS = [
     "OK up",
     "OK org",
     "OK project",
+    "OK repository",
     "OK stop",
     "OK host-program",
     "SKIP tasks",
@@ -2139,12 +2144,13 @@ def test_rented_phase_two_resumes_a_held_run_from_up_and_its_failed_step(rented)
     steps = server.report()[1]
     marks = [line.split(" ", 2)[0] + " " + line.split(" ", 2)[1] for line in steps]
     after = marks[marks.index("FAIL project") :]
-    assert after[:18] == [
+    assert after[:19] == [
         "FAIL project",
         "HOLD failure",
         "RESUME the",
         "OK up",
         "OK project",
+        "OK repository",
         "OK stop",
         "OK host-program",
         "SKIP tasks",

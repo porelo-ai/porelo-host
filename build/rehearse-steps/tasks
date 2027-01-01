@@ -160,9 +160,8 @@ cat "$REHEARSAL_REPORT/tasks-all.start"
 running=$(on_host podman inspect --format '{{.State.Running}}' "$container") \
     || { echo "the container $container of $all_task cannot be inspected"; exit 1; }
 [ "$running" = true ] || { echo "the container $container of $all_task is not up after its start: $running"; exit 1; }
-# Every repository the project names, and its own, from `porelo project show --json`; one it could not read fails here.
-on_host porelo project show --json "$REHEARSAL_PROJECT" > "$REHEARSAL_REPORT/tasks-all.project.json" \
-    || { echo "porelo project show --json $REHEARSAL_PROJECT failed"; exit 1; }
+# Every repository the project names, and its own, from the answer the project step kept.
+[ -s "$REHEARSAL_REPORT/project-show.json" ] || { echo "the run kept no answer of porelo project show"; exit 1; }
 python3 -I -c 'import json, sys
 answer = json.load(open(sys.argv[1]))
 repositories = answer.get("repositories") if isinstance(answer, dict) else None
@@ -172,7 +171,7 @@ if not isinstance(names, list): sys.exit("porelo project show --json answered no
 if not isinstance(own, str) or not own: sys.exit("porelo project show --json answered no repositories.own")
 for each in names:
     print(each["name"])
-print(own)' "$REHEARSAL_REPORT/tasks-all.project.json" > "$REHEARSAL_REPORT/tasks-all.expected" || exit 1
+print(own)' "$REHEARSAL_REPORT/project-show.json" > "$REHEARSAL_REPORT/tasks-all.expected" || exit 1
 # The own repository may be among those the project names; each is looked at once.
 expected=$(awk '!seen[$0]++' "$REHEARSAL_REPORT/tasks-all.expected")
 [ -n "$expected" ] || { echo "porelo project show names no repository of $REHEARSAL_PROJECT"; exit 1; }

@@ -727,8 +727,7 @@ rented_phase_two_options() {
     [ -n "$org_program" ] && [ -n "$org_key" ] && [ -n "$person" ] && [ -n "$person_agent" ] && [ -n "$central_token" ] \
         && [ -n "$project" ] \
         || fail 'phase 2 needs --org, --org-key, --person, --person-agent, --central-token and --project together'
-    repository=${repository:-$project}
-    for name in "$person" "$project" "$repository" ${retire_host:+"$retire_host"}; do
+    for name in "$person" "$project" ${repository:+"$repository"} ${retire_host:+"$retire_host"}; do
         case $name in -*|*[!a-z0-9-]*) fail "not a plain name: $name" ;; esac
     done
     [ "$retire_host" != rented ] || fail 'the host to retire cannot be this run'"'"'s own'
@@ -848,12 +847,24 @@ status=json.load(open(sys.argv[1]))
 person=next((row for row in status.get("persons", []) if row.get("login") == sys.argv[2]), {})
 sys.exit(0 if person.get("state") == "active" and any(row.get("project") == sys.argv[3] for row in person.get("projects", [])) else 1)' \
             "$report/org-status.json" "$person" "$project"; then
-            return 0
+            break
         fi
         tries=$((tries - 1))
         [ "$tries" -gt 0 ] || { echo "the follow did not admit $person to $project; its last answer, if any, is in $report/org-status.json"; return 1; }
         sleep "$pause"
     done
+    # Asked of the person's own client, since their Porelo on the host is in no organization.
+    timeout --kill-after=5 300 "$org_program" project show --refresh --json "$project" > "$report/project-show.json.tmp"
+    mv "$report/project-show.json.tmp" "$report/project-show.json"
+    python3 -I -c 'import json, re, sys
+repositories = json.load(open(sys.argv[1]))["repositories"]
+if repositories["state"] != "read":
+    sys.exit("project show read no repositories: " + str(repositories.get("why")))
+own = repositories["own"]
+chosen = next((row["name"] for row in repositories["names"] if row["name"] != own), own)
+if not re.fullmatch("[a-z0-9][a-z0-9-]*", chosen or ""):
+    sys.exit(f"project show names no repository by a plain name: {chosen!r}")
+print(chosen)' "$report/project-show.json" > "$state/repository"
 }
 
 # Puts the central token on standard input into the person's Porelo as the credential the host's push finds by need: a
@@ -1003,7 +1014,7 @@ rented_read_keys() {
     else
         python3 -I -c '
 import json, re, subprocess, sys, urllib.error, urllib.request
-program, machine, states, project, repository, since, fingerprint = sys.argv[1:8]
+program, machine, states, shown, project, repository, since, fingerprint = sys.argv[1:9]
 done = subprocess.run([program], stdout=subprocess.PIPE)
 token = done.stdout.decode().strip()
 if done.returncode != 0 or not token:
@@ -1245,6 +1256,11 @@ rented_steps() {
     if rented_due org; then rented_step org "put the host into the organization and carry $project" rented_org; fi
     if rented_due project; then
         rented_step project "refresh the host and wait for the follow to admit $person to $project" rented_project
+        if [ -z "$repository" ]; then
+            # Porelo refuses a task in the project's own repository while the project names others.
+            repository=$(cat "$state/repository")
+            rented_line "OK repository the run takes $repository, as no --repository was given"
+        fi
     fi
     if rented_due stop; then
         rented_step stop "give $person's stop a new vault, a forge token and the central token" rented_stop

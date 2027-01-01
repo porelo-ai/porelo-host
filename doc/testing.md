@@ -203,7 +203,12 @@ Without the phase 2 options `rented` stops after `up`. With them it also:
   its card (the address, ssh port 22, the host key pinned at the first connection, and the forge as the services
   `forge=3000:browser` and `forge-git=3001:git`), and carries the project.
 - **The follow.** Has `org host refresh` hand the organization's token to the host, and waits for the follow to admit
-  the person to the project, read from `porelo-host org status --json`.
+  the person to the project, read from `porelo-host org status --json`. Then it keeps what the
+  person's own client answers to `porelo project show --refresh --json` in the report, since their Porelo on the host is
+  in no organization.
+- **The repository** (`repository`). Without `--repository` the run takes the first repository that answer names, since
+  Porelo refuses a task in the project's own repository while the project names others; a project that names no other
+  gives its own.
 - **The person's vault.** Logs in as the person through their agent alone (`--person-agent`, no key files), gives
   the stop a new vault on standard input from a passphrase made for the run, mints the person's forge token, and
   declares the central token that `--central-token` prints as the person's credential `central-forge`, a token for
@@ -302,7 +307,7 @@ It is given, in the environment alone and nothing secret:
 Besides its three pi tasks, `tasks` starts a fourth, `rehearsal-all`, with porelo's `--all-repositories`, prompt-less
 and detached on the host. Once its container is up, it checks that:
 
-- the task sees every repository `porelo project show --json` names, and its own (`repositories.own`), as a non-empty
+- the task sees every repository the kept `porelo project show` answer names, and its own (`repositories.own`), as a non-empty
   `/workspace/<repository>/` without `.git`;
 - a write to `/workspace` and to each repository there is refused by the file system, while one to the task's `/tmp`
   goes through;
