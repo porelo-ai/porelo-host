@@ -446,6 +446,16 @@ def test_a_set_up_run_again_keeps_the_channel_the_first_one_named(entry, machine
     assert inventory_vars(machine)["porelo_host_distribution"] == "releases"
 
 
+# Dropped here, the next action would write the host's settings without it and refuse the same large repository again.
+def test_a_later_action_keeps_the_bound_of_a_fetch(entry, machine):
+    fresh(machine)
+    kept = {"porelo_host_installation": "local", "porelo_host_person": LOGIN, "porelo_host_fetch_gigabytes": 25}
+    (machine / "etc/porelo-host/inventory.json").write_text(json.dumps(kept))
+    code, lines, errors = ask(entry, machine, ["install", "matrix", "--person", LOGIN])
+    assert code == 0, (lines, errors)
+    assert inventory_vars(machine)["porelo_host_fetch_gigabytes"] == 25
+
+
 # apt-cache's answer where apt lists the installed porelo no longer, or never did: only dpkg's own record names it.
 UNLISTED = """porelo:
   Installed: 0.5.1~snapshot.70

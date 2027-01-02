@@ -33,3 +33,16 @@
     label: "{{ item.name }}"
   vars:
     __porelo_host_day_bound: "{{ lookup('ansible.builtin.vars', 'porelo_host_' ~ item.name, default=item.default) }}"
+
+# Without the setting porelo-host's own default holds, so nothing is asked of it then.
+- name: Stop on a fetch bound that is no whole number from 1 to 1000
+  ansible.builtin.assert:
+    that:
+      - porelo_host_fetch_gigabytes is integer
+      - porelo_host_fetch_gigabytes is not boolean
+      - 1 <= porelo_host_fetch_gigabytes <= 1000
+    fail_msg: >-
+      porelo_host_fetch_gigabytes must be a whole number of gigabytes from 1 to 1000;
+      got {{ porelo_host_fetch_gigabytes | to_json }}
+    quiet: true
+  when: porelo_host_fetch_gigabytes is defined

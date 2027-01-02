@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `porelo_host_fetch_gigabytes` sets how many gigabytes one repository's fetch from the central forge may bring, a whole
+  number from 1 to 1000, and stays over every later action of the installation entry. Without it nothing changes and
+  porelo-host's default of 10 holds. `up` refuses it with a porelo-host that does not know it
+  (`doc/machines-details.md`).
 - Porelo is taken off a server that is kept: the root entry's `take-off --show` answers what blocks, what is lost, what
   goes, what stays and what can be undone, and `take-off` takes porelo-host's part off by that answer. On an
   organization's server the accounts Porelo made for people go first. The firewall and the SSH policy stay unless they

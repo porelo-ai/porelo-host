@@ -247,6 +247,7 @@ def test_the_root_entry_knows_every_setting_up_keeps():
     kept = json.dumps(tasks("playbooks/tasks/keep.yml")[1]["vars"])
     assert entry.KEPT.fullmatch("porelo_host_people") and "|people|" in kept
     assert not entry.KEPT.fullmatch("porelo_host_peoples")
+    assert entry.KEPT.fullmatch("porelo_host_fetch_gigabytes") and "|fetch_gigabytes|" in kept
 
 
 def test_down_lets_sshd_forget_the_waiting_people_before_the_text_it_names_goes():

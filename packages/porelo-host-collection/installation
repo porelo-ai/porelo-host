@@ -45,7 +45,7 @@ RECORDED = ("installing", "installed", "removing")
 # The settings up keeps in /etc/porelo-host/inventory.json, as doc/installation.md names them; any other key is refused.
 KEPT = re.compile(
     r"porelo_host_(installation|name|person|distribution|version|vm_pool|work_share|people|certificate_days"
-    r"|lent_token_days|limits_[a-z_]+)|porelo_version|porelo_local_(packages|setup_script|setup_sha256)|forge_(runner_capacity|job_cpus|job_memory)"
+    r"|lent_token_days|fetch_gigabytes|limits_[a-z_]+)|porelo_version|porelo_local_(packages|setup_script|setup_sha256)|forge_(runner_capacity|job_cpus|job_memory)"
 )
 UNSAFE = "--unsafe-confirmed"
 WITH_SETUP = "--with-setup"

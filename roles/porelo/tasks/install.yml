@@ -180,6 +180,24 @@
       {{ porelo_host_version or __porelo_host_floor }}
     quiet: true
 
+# An older porelo-host refuses its whole host.yml for a key it does not know. A dry run has not raised the package yet.
+- name: install | Compare the installed host package with the first that bounds a fetch
+  ansible.builtin.command:
+    argv: [dpkg, --compare-versions, "{{ __porelo_host_package.stdout }}", ge, "{{ __porelo_fetch_floor }}"]
+  register: __porelo_fetch_comparison
+  changed_when: false
+  failed_when: __porelo_fetch_comparison.rc not in [0, 1]
+  when: porelo_host_fetch_gigabytes is defined and not ansible_check_mode
+
+- name: install | Refuse a fetch bound the installed host package does not know
+  ansible.builtin.assert:
+    that: __porelo_fetch_comparison.rc == 0
+    fail_msg: >-
+      porelo_host_fetch_gigabytes is set, which the installed porelo-host {{ __porelo_host_package.stdout }} does not
+      know: take porelo-host {{ __porelo_fetch_floor }} or newer, or leave the setting out
+    quiet: true
+  when: porelo_host_fetch_gigabytes is defined and not ansible_check_mode
+
 # This collection's own package, whose root entry answers for the host and takes its part off before Porelo goes. Its
 # version is no choice of the inventory's, since nothing of the host runs from it until then.
 - name: install | Record what the package of the root entry adds
@@ -273,15 +291,17 @@
     group: root
     mode: "0755"
 
-# The packaged host program reads its factors and day bounds here alone and hands the line on to each Porelo program
-# it starts; every program reads the installation's kind here (doc/installation.md).
-- name: install | Write the installation's kind, the host's time factors and day bounds for the host program
+# The packaged host program reads its factors and bounds here alone and hands the line on to each Porelo program it
+# starts; every program reads the installation's kind here (doc/installation.md).
+- name: install | Write the installation's kind, the host's time factors and bounds for the host program
   ansible.builtin.copy:
     content: >-
-      {{ {'installation': porelo_host_installation,
-          'limits': __porelo_host_limits_line,
-          'certificate_days': __porelo_host_days.certificate_days | int,
-          'lent_token_days': __porelo_host_days.lent_token_days | int} | to_nice_yaml(indent=2) }}
+      {{ ({'installation': porelo_host_installation,
+           'limits': __porelo_host_limits_line,
+           'certificate_days': __porelo_host_days.certificate_days | int,
+           'lent_token_days': __porelo_host_days.lent_token_days | int}
+          | combine({'fetch_gigabytes': porelo_host_fetch_gigabytes | int}
+                    if porelo_host_fetch_gigabytes is defined else {})) | to_nice_yaml(indent=2) }}
     dest: /etc/porelo-host/host.yml
     owner: root
     group: root

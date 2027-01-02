@@ -46,6 +46,9 @@ __porelo_host_floor: "0.5.1~snapshot.718"
 # The first porelo that brings gVisor's script and knows gvisor as a feature. The collection's package depends on it,
 # and a host that lists gvisor is refused an older one by it.
 __porelo_gvisor_floor: "0.5.1~snapshot.735"
+# The first porelo-host that reads fetch_gigabytes in host.yml; only a host whose inventory sets
+# porelo_host_fetch_gigabytes is refused an older one by it.
+__porelo_fetch_floor: "0.5.2~snapshot.811"
 # Porelo's own script, which alone holds the release and its digest; the unit tests name a stand-in in its place.
 __porelo_gvisor_script: /usr/share/porelo/setup/porelo-gvisor.sh
 # Porelo's setup script, which the collection carries for a machine without a porelo that brings it: the one place its

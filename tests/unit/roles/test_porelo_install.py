@@ -353,6 +353,28 @@ def test_the_newest_host_program_is_held_to_the_collections_floor():
     assert argv[-1] == values["__porelo_host_floor"] == "0.5.1~snapshot.718", argv
 
 
+def test_a_host_program_too_old_for_the_fetch_bound_is_refused_before_its_settings_are_written():
+    """Prevent a host program stopping on every call, since an older one refuses the whole file for the unknown key."""
+    tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())
+    floor = yaml.safe_load((ROOT / "roles/porelo/vars/main.yml").read_text())["__porelo_fetch_floor"]
+    compare = next(t for t in tasks if t.get("register") == "__porelo_fetch_comparison")
+    refusal = next(t for t in tasks if "__porelo_fetch_comparison.rc" in str(t.get("ansible.builtin.assert")))
+    written = next(t for t in tasks if t.get("ansible.builtin.copy", {}).get("dest") == "/etc/porelo-host/host.yml")
+    installed = [t for t in tasks if t.get("register") == "__porelo_host_package"][0]
+    assert tasks.index(installed) < tasks.index(compare) < tasks.index(refusal) < tasks.index(written)
+    values = {"__porelo_host_package": {"stdout": "0.5.1"}, "__porelo_fetch_floor": floor, "ansible_check_mode": False}
+    given = values | {"porelo_host_fetch_gigabytes": 25}
+    argv = [rendered(arg, given) for arg in compare["ansible.builtin.command"]["argv"]]
+    assert argv == ["dpkg", "--compare-versions", "0.5.1", "ge", floor]
+    for task in (compare, refusal):
+        assert runs(task, given) and not runs(task, values), "a host without the setting may stay on an older one"
+    for code, accepted in ((0, True), (1, False)):
+        given["__porelo_fetch_comparison"] = {"rc": code}
+        assert ENV.compile_expression(refusal["ansible.builtin.assert"]["that"])(**given) is accepted
+    said = rendered(refusal["ansible.builtin.assert"]["fail_msg"], given)
+    assert "porelo_host_fetch_gigabytes" in said and "0.5.1" in said and floor in said
+
+
 def test_local_installation_refreshes_its_new_repository_before_dependencies():
     """Prevent fresh hosts from failing to resolve dependencies of the supplied local packages."""
     tasks = yaml.safe_load((ROOT / "roles/porelo/tasks/install.yml").read_text())

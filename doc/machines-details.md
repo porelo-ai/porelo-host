@@ -169,15 +169,20 @@ Every time limit of the host is a default times one of four factors, each 1.0 un
   `--limits`.
 - **Not scaled:** the measuring program's limits and the daily sweep of expired task tokens stay as they are.
 
-### Day bounds
+### Day bounds and the size of a fetch
 
-Two day bounds go into the same file. Each is a whole number from 1 to 3650; anything else stops `up` and `down`
-before they change the host.
+Two day bounds, each a whole number from 1 to 3650, and the size of a fetch, a whole number from 1 to 1000, go into the
+same file; anything else stops `up` and `down` before they change the host.
 
 | Variable | Bounds | Unset |
 | --- | --- | --- |
 | `porelo_host_certificate_days` | the longest a task certificate may hold on this host; a person certifies within it | 7 |
 | `porelo_host_lent_token_days` | how long the host program keeps a forge token it lent | 1 |
+| `porelo_host_fetch_gigabytes` | how many gigabytes one repository's fetch from the central forge may bring, so that it cannot fill the host's disk; raise it for a repository that really is larger | porelo-host's own default, 10 |
+
+`porelo_host_fetch_gigabytes` is written only where the inventory sets it, as `fetch_gigabytes`, and needs a porelo-host
+that knows it: with an older one `up` stops before it writes the file and names the first version that does. A host
+without the setting needs no newer porelo-host.
 
 ## What `up` tells you early
 

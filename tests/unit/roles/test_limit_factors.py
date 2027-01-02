@@ -236,25 +236,30 @@ def test_the_check_program_waits_and_looks_by_its_factors():
     assert (plain.reach_seconds(), plain.probe_seconds(), plain.package_poll_seconds()) == (10.0, 5.0, 2.0)
 
 
-def test_the_host_program_reads_the_limits_line_from_its_own_configuration_and_down_takes_it_away():
+@pytest.mark.parametrize("given", [{}, {"porelo_host_fetch_gigabytes": 25}])
+def test_the_host_program_reads_the_limits_line_from_its_own_configuration_and_down_takes_it_away(given):
     install = task(
         "roles/porelo/tasks/install.yml",
-        "install | Write the installation's kind, the host's time factors and day bounds for the host program",
+        "install | Write the installation's kind, the host's time factors and bounds for the host program",
     )
     copy = install["ansible.builtin.copy"]
     assert copy["dest"] == "/etc/porelo-host/host.yml" and copy["owner"] == "root" and copy["mode"] == "0644"
     env = environment()
     env.filters["to_nice_yaml"] = lambda value, indent=2: yaml.safe_dump(value, indent=indent, default_flow_style=False)
+    env.filters["combine"] = lambda value, more: value | more
     written = env.from_string(copy["content"]).render(
         __porelo_host_limits_line="services=2.0,machines=1.0,polling=1.0,retries=1.0",
         __porelo_host_days={"certificate_days": "30", "lent_token_days": "2"},
         porelo_host_installation="host",
+        **given,
     )
+    # Left out where nobody set it: a porelo-host that does not know the key refuses its whole file.
     assert yaml.safe_load(written) == {
         "installation": "host",
         "limits": "services=2.0,machines=1.0,polling=1.0,retries=1.0",
         "certificate_days": 30,
         "lent_token_days": 2,
+        **({"fetch_gigabytes": 25} if given else {}),
     }
     removed = task("roles/porelo/tasks/down.yml", "down | Remove the host's time factors")["ansible.builtin.file"]
     assert removed == {"path": "/etc/porelo-host/host.yml", "state": "absent"}
@@ -304,6 +309,23 @@ def test_a_day_bound_is_a_whole_number_from_1_to_3650(value, good):
     env.tests["integer"] = lambda item: isinstance(item, int)
     env.tests["boolean"] = lambda item: isinstance(item, bool)
     assert all(env.compile_expression(test)(__porelo_host_day_bound=value) for test in check["that"]) is good
+
+
+@pytest.mark.parametrize(
+    ("value", "good"),
+    [(1, True), (25, True), (1000, True), (0, False), (1001, False), (-1, False), (1.5, False), (25.0, False)]
+    + [(True, False), ("25", False), (None, False)],
+)
+def test_a_fetch_bound_is_a_whole_number_from_1_to_1000_wherever_it_is_given(value, good):
+    """Harm: a value porelo-host refuses reaches host.yml, and the host program stops on every call."""
+    checks = yaml.safe_load((ROOT / "playbooks/tasks/limits.yml").read_text())
+    (check,) = [item for item in checks if "porelo_host_fetch_gigabytes" in str(item)]
+    env = environment()
+    env.tests["integer"] = lambda item: isinstance(item, int)
+    env.tests["boolean"] = lambda item: isinstance(item, bool)
+    given = {"porelo_host_fetch_gigabytes": value}
+    assert env.compile_expression(check["when"])(**given) and not env.compile_expression(check["when"])()
+    assert all(env.compile_expression(test)(**given) for test in check["ansible.builtin.assert"]["that"]) is good
 
 
 def test_a_role_called_on_its_own_gets_the_plays_limits_file():

@@ -126,10 +126,11 @@ it again. A host's set-up is `host up`'s.
 `up` keeps the settings its inventory gave in `/etc/porelo-host/inventory.json`, `root:root 0644`, one JSON object of
 the variables it names one by one: `porelo_host_installation`, `porelo_host_name`, `porelo_host_person`,
 `porelo_host_distribution`, `porelo_host_version`, `porelo_version`, `porelo_local_packages`, `porelo_host_vm_pool`,
-`porelo_host_people`, the limit factors and day bounds, and the forge's `forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`,
-each only where the inventory set it; it holds no secret, since an inventory holds none. The root entry starts each
-action from it, setting `porelo_host_features` itself and, with the set-up, `porelo_host_person`, so a host's name and
-settings and a local installation's person stay as they were set; it refuses the file when it holds any other key.
+`porelo_host_people`, the limit factors and day bounds, `porelo_host_fetch_gigabytes`, and the forge's
+`forge_runner_capacity`, `forge_job_cpus` and `forge_job_memory`, each only where the inventory set it; it holds no
+secret, since an inventory holds none. The root entry starts each action from it, setting `porelo_host_features` itself
+and, with the set-up, `porelo_host_person`, so a host's name and settings and a local installation's person stay as they
+were set; it refuses the file when it holds any other key.
 `down` and the removal of the set-up take it away.
 
 ## The root entry
@@ -328,6 +329,7 @@ other program reads. A removal leaves that and says so in a `note` line.
 | `porelo_host_name` | one lower-case DNS label | `host` only; on `local` the machine's own name is read and made a label, never set |
 | `porelo_host_person` | a login with uid 1000 or more | `local` only |
 | `porelo_host_people` | a whole number above 0, no fewer than the people already there | optional; unset, a `host` works it out and a `local` machine bounds nobody's memory |
+| `porelo_host_fetch_gigabytes` | a whole number from 1 to 1000 | optional; unset, porelo-host's own default holds, as [the host's bounds](machines-details.md#day-bounds-and-the-size-of-a-fetch) say |
 | `porelo_host_features` | a list of the feature names, each at most once | always; `[]` installs none |
 | `porelo_host_vm_pool` | `systems` from `ubuntu` and `fedora`, each at most once, `accounts` 1 to 8 | only with `vm-pool` |
 
