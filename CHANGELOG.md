@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The root entry `installation` says which package a step sets up also when that step starts and ends at once. The line was
+  lost when the entry read both together.
 - `down` also removes `/var/lib/porelo-host/scratch` and `/var/cache/porelo-host-project-copy`, where an interrupted
   landing or follow can leave a repository's content.
 - On a machine without Porelo, `up` tries the install of missing packages up to three more times, after 5, 20 and 60

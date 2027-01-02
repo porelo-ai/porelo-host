@@ -1172,17 +1172,21 @@ class Installation:
 
     def follow_child(self, child, stream, log, task, lines, each):
         """Hands each line of a child's stream to each, with dpkg's log beside it as the running step's output."""
-        pending = b""
+        pending, early = b"", []
         try:
             while True:
                 ready = select.select([stream], [], [], POLL_SECONDS)[0]
                 data = os.read(stream.fileno(), 65536) if ready else None
                 # Read together with a step's end or start, they are the step's that ran before or runs after.
-                texts = self.outputs(list(log.new()), task, lines)
+                seen = list(log.new())
+                texts = self.outputs(early + seen, task, lines)
                 *complete, pending = (pending + (data or b"")).split(b"\n")
                 for raw in complete:
                     each(raw.decode("utf-8", "replace"))
-                self.outputs(texts, task, lines)
+                    # At once, since the step's end may be among the lines still to come.
+                    texts = self.outputs(texts, task, lines)
+                # The log may be read before the line that starts its step, which the next read then brings.
+                early = seen if texts else []
                 if data == b"":
                     break
             if pending:

@@ -1140,6 +1140,38 @@ def test_a_run_has_one_plan_and_shows_dpkg_s_work_as_the_running_step_s(entry, m
     assert lines[4] == {"v": 1, "state": "output", "task": step["task"], "text": "configure podman"}
 
 
+# The playbook has ended before the entry reads anything, as on a loaded machine; log_first has dpkg's log read before the
+# playbook's lines.
+@pytest.mark.parametrize("log_first", [False, True])
+def test_a_step_read_from_start_to_end_at_once_keeps_its_output(entry, machine, monkeypatch, log_first):
+    log = machine / "var/log/dpkg.log"
+    log.parent.mkdir(mode=0o755)
+    log.write_text("")
+    step = next(step for step in catalogue()["up"] if step["part"] == "matrix")
+    playbook(
+        machine,
+        f"    say(state='started', play='p', msg='', **{step!r})\n"
+        f"    open({str(log)!r}, 'a').write('2026-12-18 07:00:00 configure podman:amd64 5 <none>\\n')\n"
+        f"    say(state='step', task={step['task']!r}, result='done')",
+    )
+    follow, ready = entry.Installation.follow_child, entry.select.select
+    unread = [log_first]
+
+    def after_its_end(self, child, *rest):
+        if str(child.args[0]).endswith("ansible-playbook"):
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            monkeypatch.setattr(
+                entry.select, "select", lambda *wanted: ([], [], []) if unread and unread.pop() else ready(*wanted)
+            )
+        return follow(self, child, *rest)
+
+    monkeypatch.setattr(entry.Installation, "follow_child", after_its_end)
+    code, lines, errors = ask(entry, machine, ["install", "matrix"])
+    assert code == 0, (lines, errors)
+    assert [line["state"] for line in lines] == ["run", "plan", "started", "output", "step", "end"], lines
+    assert lines[3] == {"v": 1, "state": "output", "task": step["task"], "text": "configure podman"}
+
+
 # What cannot be checked is never taken out, and neither is anything named beside it.
 def test_a_filter_whose_holders_cannot_be_read_keeps_the_features_named_beside_it(entry, machine):
     feature(machine, "matrix")
