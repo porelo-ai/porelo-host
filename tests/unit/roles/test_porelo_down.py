@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 TASKS = Path(__file__).resolve().parents[3] / "roles/porelo/tasks"
@@ -37,6 +38,19 @@ def test_down_takes_every_unit_the_role_installs():
     assert {"porelo-host-follow.timer", "porelo-host-task-sweep.timer"} <= installed
     assert removed == installed
     assert stopped == {unit for unit in installed if unit.endswith(".timer")}
+
+
+@pytest.mark.parametrize("scratch", ["/var/lib/porelo-host/scratch", "/var/cache/porelo-host-project-copy"])
+def test_only_a_whole_down_removes_the_host_program_s_working_folders(scratch):
+    """Prevent a repository's content staying on a server given back, and a running landing losing its folder."""
+    down = tasks("down.yml")
+    stopped = next(i for i, task in enumerate(down) if "porelo-host-follow.timer" in str(task.get("loop")))
+    removing = [i for i, task in enumerate(down) if scratch in task.get("loop", [])]
+    assert len(removing) == 1 and removing[0] > stopped, removing
+    task = down[removing[0]]
+    assert task["ansible.builtin.file"] == {"path": "{{ item }}", "state": "absent"} and "when" not in task
+    forge = (TASKS.parents[1] / "forge/tasks/down.yml").read_text()
+    assert scratch not in forge, "the forge alone is taken out of a host whose follow goes on"
 
 
 def test_up_makes_the_administrators_group_it_records():

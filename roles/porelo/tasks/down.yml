@@ -15,7 +15,8 @@
   loop: [porelo-host-follow.timer, porelo-host-task-sweep.timer]
   failed_when: false
 
-- name: down | Remove both timers' units, the organization's keys and what the fetch kept
+# The working folders go here and not with the forge alone: there the follow runs on and may be using them.
+- name: down | Remove both timers' units, the organization's keys, what the fetch kept and the working folders
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
@@ -29,6 +30,8 @@
     - /etc/porelo-host/signers
     - /var/lib/porelo-host-org-fetch
     - /var/lib/private/porelo-host-org-fetch
+    - /var/lib/porelo-host/scratch
+    - /var/cache/porelo-host-project-copy
   register: __porelo_follow_removed
 
 # What the follow keeps while people wait for a place: sshd forgets the file before the text it names goes. The text

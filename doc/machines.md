@@ -118,10 +118,13 @@ does not offer them. That VMs really start shows only later in `up`.
 | each agent that works at the same time | – | 0.5 GB | 10 GB |
 | each build at the same time | 2 | 3 GB | – |
 | Forgejo with two builds of its own at once | 4 | 11.25 GB | 40 GB |
+| a repository being taken over from the central forge | – | – | your largest one's size |
 | each VM you start yourself | its own, usually 2 | its own, usually 8 GB, and 0.25 GB | 40 GB |
 | each test VM of the pool, beside Forgejo | 1 | 2 GB | 20 GB |
 
 - **Add 6 % to the memory**, since a server shows a little less than it is sold with.
+- **A repository taken over from the central forge** needs its size twice until it stands in Forgejo, then once. Without
+  [another number](machines-details.md#day-bounds-and-the-size-of-a-fetch) a host takes over none larger than 10 GB.
 - **Builds at the same time:** a third of the agents, rounded up and at least one, if you do not know better.
 - **People with different numbers of agents:** take the highest number for everyone, since the memory is shared evenly.
 - **A native image of a larger Java program (Graal):** count 5 GB for each build. That fits the two larger programs

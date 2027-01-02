@@ -153,6 +153,13 @@
       when: side_effect_forge == 'on' and side_effect_vm_pool == 'on'
 
     # As the follow writes them while people wait for a place.
+    - name: Leave what a killed landing leaves of a repository
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: [/var/lib/porelo-host/scratch/landing-killed, /var/cache/porelo-host-project-copy/killed]
+
     - name: Give sshd the settings for people who wait
       ansible.builtin.shell:
         cmd: |
@@ -310,6 +317,8 @@
         - /etc/systemd/system/porelo-host-follow.service
         - /etc/systemd/system/porelo-host-follow.timer
         - /var/lib/private/porelo-host-org-fetch
+        - /var/lib/porelo-host/scratch
+        - /var/cache/porelo-host-project-copy
         - /etc/porelo-host/forge
         - /etc/porelo-host/forge.conf
         - /etc/systemd/system/porelo-forge-web.socket
