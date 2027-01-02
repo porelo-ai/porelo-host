@@ -184,6 +184,10 @@ same file; anything else stops `up` and `down` before they change the host.
 that knows it: with an older one `up` stops before it writes the file and names the first version that does. A host
 without the setting needs no newer porelo-host.
 
+**The size is not the only limit.** While a repository is taken over, Git holds memory for each of its objects, and the
+follow may take 768 MiB. A repository of 1 GB with 747,000 objects came through, measured; one with many more objects
+may not, whatever the size allowed here.
+
 ## What `up` tells you early
 
 `up` checks the machine before it installs anything, Ansible itself being the one change before that. In a person's

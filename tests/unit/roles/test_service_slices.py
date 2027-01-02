@@ -60,6 +60,16 @@ def test_a_push_that_takes_too_much_ends_whole_and_alone():
         assert re.search(r"(?m)^MemoryMax=.+M$", text) and re.search(r"(?m)^OOMPolicy=kill$", text)
 
 
+def test_a_follow_has_the_memory_git_holds_for_a_large_repository_and_waits_for_the_disk_above_it():
+    """Harm: one large repository's landing stands still, or the kernel ends the follow of every project with it."""
+    unit = (ROOT / "roles/porelo/templates/porelo-host-follow.service.j2").read_text()
+    bounds = {name: int(mib) for name, mib in re.findall(r"(?m)^Memory(High|Max)=(\d+)M$", unit)}
+    assert set(bounds) == {"High", "Max"}, bounds
+    # Measured with 747,000 objects in 1 GB, git's own defaults and 4 CPUs: still at 384, through at 512.
+    assert 512 <= bounds["High"] <= bounds["Max"] * 2 // 3, bounds
+    assert VARS["__base_service_slices"]["follow"]["mib"] >= bounds["Max"] + VARS["__base_service_run_mib"]
+
+
 def test_the_slices_stand_before_the_first_role_that_names_one_on_every_installation():
     """Harm: the telemetry's proxies or a later forge run in a slice nobody wrote."""
     rows = yaml.safe_load((ROOT / "playbooks/up.yml").read_text())[0]["tasks"]

@@ -47,7 +47,7 @@ entry of your own.
 | The homeserver's gate | | 128 MiB and 128 MiB for each person | |
 | The telemetry's sockets | | 128 MiB | |
 | The push judge | | 512 MiB and 128 MiB for each person, 192 MiB a run | |
-| The follow, the token sweep, the VM pool's revert and the telemetry's readers | | 512 MiB, 192 MiB a run of the follow | |
+| The follow, the token sweep, the VM pool's revert and the telemetry's readers | | 1 GiB, 768 MiB a run of the follow | |
 
 - **The runner's unset job count, CPU and memory bounds** fit the host's share for work beside the VM pool and the
   telemetry, `porelo_host_work_share` percent of it, 1 to 100 and unset 50, as the forge role's README says.
@@ -59,7 +59,8 @@ entry of your own.
   the people's bound until the next `up`.
 
 - **The last five rows** are the slices `system-porelo-<name>.slice`, on a person's own computer too, where they count
-  one person unless a number is named. They are limits, reached in a flood alone, and nothing is set aside for them.
+  one person unless a number is named. They are limits, reached in a flood or by the follow while it takes over a large
+  repository, and nothing is set aside for them.
 - **Connections at once:** 48 and 16 for each person at the forge's page, 16 and 8 at its Git gate, 64 at its runner's,
   32 and 32 at the homeserver's, 8 and 2 pushes being judged. One more is refused until another closes. A push whose
   judgement takes more than a run may is refused, and the pushes beside it go on.

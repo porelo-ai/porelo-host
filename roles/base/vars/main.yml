@@ -51,7 +51,7 @@ __base_service_slices:
   matrix: {what: gate of the homeserver, mib: "{{ 4 * __base_connections.matrix | int }}"}
   telemetry: {what: telemetry sockets, mib: 128}
   judge: {what: judge of pushes and task certificates, mib: "{{ 64 * __base_connections.judge | int }}"}
-  follow: {what: follow of the organization and helpers, mib: 512}
+  follow: {what: follow of the organization and helpers, mib: 1024}
 
 # What one run may take of its slice, in MiB, and the units the host program starts itself through systemd-run, by their
 # name or its prefix, each with its slice.

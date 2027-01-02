@@ -6,7 +6,11 @@ After=network-online.target
 
 [Service]
 Slice=system-porelo-follow.slice
-MemoryMax=192M
+# Git holds memory for each object of a repository it lands, and what it writes counts until it is on the disk. Past the
+# soft bound the kernel has the writer wait for the disk; at the hard one alone it ends the follow. A soft bound below
+# what git holds makes the landing stand still.
+MemoryHigh=512M
+MemoryMax=768M
 OOMPolicy=kill
 Type=oneshot
 User=root

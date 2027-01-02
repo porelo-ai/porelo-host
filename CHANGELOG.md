@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The follow of the organization may take 768 MiB instead of 192, and waits for the disk from 512 MiB on. The kernel ended
+  it, for every project, while it took over a large repository (`doc/lifecycle.md`).
 - The root entry `installation` says which package a step sets up also when that step starts and ends at once. The line was
   lost when the entry read both together.
 - `down` also removes `/var/lib/porelo-host/scratch` and `/var/cache/porelo-host-project-copy`, where an interrupted
