@@ -273,7 +273,7 @@ checkout root as its directory and umask 077.
 - **Its exit is its answer:** 0 is `OK`, 77 is `SKIP` with its last printed line as the reason, anything else `FAIL`,
   held like any failed step.
 - **Its output:** both its streams go to `<report>/<name>.log`.
-- **The read keys** at central are taken off by the operator's own script.
+- **The read keys** at central are no step's to take off: the run's own `read-keys` step does it.
 
 It is given, in the environment alone and nothing secret:
 
@@ -341,8 +341,8 @@ no KVM asked; `up`'s lines stay on the VM in `/root/rehearsal-up.lines`.
 - **Without `--machine-file`** the organization is Molecule's stand-in on the host's own forge, and nothing outside the
   machine is touched.
 - **With it** the file is the machine file a person's interface writes for a real organization, and the follow puts the
-  host's read keys on that organization's repositories, where they stay until the repositories' owner removes them,
-  as for any host.
+  host's read keys on that organization's repositories, where they stay until the repositories' owner removes them:
+  such a run keeps no identity that `porelo host give-up` could take them off by.
 - **It refuses** while any rehearsal's domain or volume is still there. A failed or interrupted `start` deletes what it
   made and exits 1 naming anything libvirt still lists.
 - **`up` is believed only by its lines:** none failed, none waiting, and its summary of the host written.

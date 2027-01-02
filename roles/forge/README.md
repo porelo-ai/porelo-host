@@ -49,7 +49,8 @@ Root's administration helpers reach the private upstream socket; a person's forg
 password, and the person's sudoers configuration provides no password-setting command.
 
 `up` retains `/etc/porelo-host/forge/central-ca.conf` (`0644`, holding `forge_central_ca`) as configuration for
-`porelo-host project check-central <project> <repository>...`. The collection installs no gathered-push wrapper.
+`porelo-host project check-central <project> <repository>...`. The gathered push itself is
+Porelo's `porelo host push`, in each person's own account.
 The packaged central check requires explicit repository names and is separate from the complete-project
 `porelo-host project give-back-check` used before down.
 APIs use `git.sock`; local Git uses `127.0.0.1:<git_port>`, a second listener of `porelo-forge-git.socket` with the

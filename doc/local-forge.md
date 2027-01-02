@@ -80,19 +80,19 @@ has. The commits reach `main` unchanged, by fast-forward.
 
 You want to send the work you merged to the central forge.
 
-The gathered push is not packaged yet: the collection installs no gathered-push wrapper. It works like this:
+- **In the window:** open the project on the host and choose *Bring it to central…* in its menu.
+- **In the terminal:** sign in to the host with your own account and name the project and, if you like, some of its
+  repositories. Without names it pushes every repository of the project:
 
-1. Start the gathered push from your own account, naming the project and, if you like, some of its repositories.
-   Without names it pushes every repository of the project.
-2. Give your central forge write token when it asks. It is not shown and kept only for the run:
+        porelo host push <project> [<repository>...]
 
-        Token for the central forge (not shown):
-
-3. It pushes local `main` to each repository's central address, one after the other, with a plain `git push`.
+Your token for the central forge comes from your vault on the host; it is never asked for. If the vault holds none, the
+command names the one that stores it. It then pushes local `main` to each repository's central address, one after the
+other, with a plain `git push`.
 
 When the central `main` holds commits your local `main` lacks, the push is refused and nothing is lost. The command
-names those commits and brings the central `main` to the local forge as the branch `central/main`. A task joins the two
-on a branch of its own; you merge that branch as in the first decision and run the push again.
+names the newest of them and brings the central `main` to the local forge as the branch `central/main`. A task joins the
+two on a branch of its own; you merge that branch as in the first decision and run the push again.
 
 ## Seeing where your work stands
 

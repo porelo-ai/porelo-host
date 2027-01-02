@@ -318,8 +318,9 @@ deletes:
   no central token is at hand then: they are read-only and can no longer be used, and a person with admin rights on the
   central repository removes them by hand. Success's JSON names each one in `left_at_central`, by address and title,
   and the follow writes that to its journal. Putting the project on the same host again replaces that key.
-- Manual removal of a legacy registration without read keys retains the gathered push's `--check` comparison and
-  hidden central-token input.
+- A repository without a confirmed read key keeps its project from being removed. Root compares single repositories
+  with `porelo-host project check-central <project> <repository>...`, which takes a central token on standard input or
+  asks for it without showing it.
 
 Once the check passes:
 
@@ -421,9 +422,11 @@ The follow reconciles each project's persons with the [state it took](#the-hosts
 
 See the porelo role's README for the machine file handover and host summary.
 
-The host's read key on the organization's repository is taken off by nobody. Porelo titles it by its fingerprint, so a
-host set up anew adds its new key beside the old one, and a host set up anew or given up leaves its old key able to
-read until the repository's owner removes it.
+The host's read key on the organization's repository stays at the central forge by itself. Porelo titles it by its
+fingerprint, so a host set up anew adds its new key beside the old one, which can still read until the repository's
+owner removes it. `porelo host give-up <host>`, run by a person who keeps the host's identity in their vault, removes
+the host's own read keys at the central forge, this one and each project's, and then the saved identity. `down` does
+not.
 
 ### What is applied
 
@@ -567,25 +570,28 @@ additional review and lifecycle steps are not built:
 
 ### The gathered push
 
-Second, the person starts a gathered push of accepted local `main` to the central forge. This is a separate decision
-about sending the merged work outward. Its packaged replacement is unavailable; the
-collection installs no gathered-push wrapper. The required behavior uses the developer or admin's own account and names
-the project and repositories.
+Second, the person sends accepted local `main` to the central forge. This is a separate decision about sending the
+merged work outward. It is Porelo's own command, run in the person's account on the host:
+
+    porelo host push <project> [<repository>...]
+
+The window does the same with *Bring it to central…* in the project's menu. Every detail stands with the command in
+[Porelo's commands](https://github.com/porelo-ai/porelo/blob/main/doc/commands-details.md#host-push).
 
 - **Which repositories.** Without repository names it pushes every repository `porelo-host/push/<project>.conf` in the
-  config folder names, in the config's order; with names, those, refusing an unknown or duplicate name before asking
-  for credentials.
-- **The config.** It is read only from the caller's `getent passwd` home (never `$HOME`): a plain file of theirs, not
-  a link, mode `0600`, in a `0700` directory of theirs, written by the host's follow, as that person, from the
-  project's repositories on the forge and their confirmed addresses at the central forge. Anything else is refused
-  naming what was found.
+  config folder names, in the config's order; with names, those, refusing an unknown or duplicate name before any
+  token is read.
+- **The config.** It is a plain file of the person's, not a link, mode `0600`, in a `0700` directory of theirs, written
+  by the host's follow, as that person, from the project's repositories on the forge and their confirmed addresses at
+  the central forge. Anything else is refused naming what was found.
 - **The local token.** It reads local `main` with the person's own local forge token from `sudo -n
-  /usr/sbin/porelo-host forge issue-token`, which refuses a locked person or one no project holds (a failed token
-  request refuses with `69`).
-- **The central token.** It asks once on the terminal for their central forge write token without showing it (`Token
-  for the central forge (not shown): `) and keeps it only for the run.
-- **The push.** It pushes local `main` to each repository's central address with a plain `git push` without force, the
-  next only once the one before was taken.
+  /usr/sbin/porelo-host forge issue-token`, which refuses a locked person or one no project holds.
+- **The central token.** It is the person's own token for pushing at the central forge, read from their vault on the
+  host. The command never asks for it: where the vault holds none, it names the `porelo credentials declare` command
+  that stores it.
+- **The push.** Before the first push, every chosen repository's central address is asked whether the token may write.
+  Then it pushes local `main` to each with a plain `git push` without force, the next only once the one before was
+  taken.
 - **Trust.** The config's `central-ca` names the authority the central forge is trusted by
   (`porelo_host_forge_central_ca`, the system's CA bundle by default). The local forge uses no TLS or CA. `up` retains
   `/etc/porelo-host/forge/central-ca.conf` (`0644`) for the packaged central check; `down` removes it.
@@ -606,7 +612,8 @@ the project and repositories.
 
 When central `main` holds commits local `main` lacks, the push is refused and nothing is lost on either forge.
 
-1. The command names those commits and brings central `main` to the local forge as the branch `central/main`.
+1. The command counts those commits, names the newest 20 and brings central `main` to the local forge as the branch
+   `central/main`.
 2. A task joins them on a branch of its own: it starts from `central/main` and merges local `main` into it with a
    commit worded by the shared rule on commit messages.
 3. That branch receives a local build and the person's merge decision, and local `main` reaches it by fast-forward,
@@ -626,7 +633,7 @@ automatically is not built.
   `PORELO_PUBLISHER_TOKEN`; it is not handed to tasks.
 - The host build reader's credential and a task's declared service credentials have their own routes, described in
   [Porelo's credential documentation](https://github.com/porelo-ai/porelo/blob/main/doc/credentials.md).
-- No token for the central forge lies on the host.
+- The host itself keeps no token for the central forge. A person's own one lies in their vault, encrypted.
 
 ### Measuring against central
 
@@ -648,8 +655,8 @@ approved `main` stands against the central forge, as one JSON object with `proje
 
 ### The central token
 
-- The gathered push asks for the central token with hidden input in the SSH terminal and stores it nowhere; git
-  receives it only as a header in its environment, never on a command line, and the command's output names no token.
+- The gathered push reads the person's central token from their own vault on the host. Git receives it only as a header
+  in its environment, never on a command line, and the command's output names no token.
 - The host takes a repository with the read key it carries for it, in any follow and without a token. It needs the token
   only for a repository it carries no key for, or whose key the central forge refuses. That token arrives only on
   `org refresh` standard input. A project stands as `waiting-for-token` until the host holds every repository.
@@ -694,7 +701,8 @@ approved `main` stands against the central forge, as one JSON object with `proje
 - Removing a project deletes its local private read keys; the recorded address retains an explicit SSH port for the
   removal comparison.
 - The repository name `repositories.json` is reserved for the read-key manifest.
-- Public deploy-key registrations on the central forge require separate removal with central administrative authority.
+- The public keys registered at the central forge stay until somebody who may administer the repositories removes them:
+  `porelo host give-up <host>` does it for a whole host given up for good.
 
 ### Reading the project's signed file
 
@@ -760,8 +768,9 @@ One taken before and named no longer is taken off by `porelo-host project take-o
 
 ### Bringing central's `main` in
 
-- The pending pull integration must bring central `main` locally as `central/main`, in the person's own account with
-  the central token on stdin. Local `main` reaches it by a pull request.
+- `porelo host pull <project> [<repository>...]` brings central `main` to the local forge as `central/main`, in the
+  person's own account with the token from their vault. It writes only where central holds commits local `main` lacks,
+  and never changes local `main`, which takes them by a pull request.
 - The project's own repository is the exception, as tasks read `project.yml` there: once Porelo's `project verify` has
   accepted central's file, the follow brings local `main` forward to it, past the branch rule and the push judge, as
   `main` stays closed to every push.
